@@ -1,0 +1,80 @@
+# NOOKHATCH — Game Design Document (v0.1)
+
+Studio/repo: **Toonz**. Platform: mobile web (three.js) → PWA/Capacitor. Landscape first.
+
+## Pitch
+When the Wilds' nursery nests overflow each season, the keepers of Nook village race out to bring spare eggs home.
+The Guardians know the game by heart and give chase when they spot a keeper carrying one of *their* eggs;
+neighbours can tag you on the trail and steal the egg from your arms. Once an egg reaches your hatchery mat it is safe forever,
+and what hatches becomes a creature you raise in your yard.
+
+Genre source: the #1 Roblox genre of 2025–26 ("Steal an Egg", ~1–1.5M CCU Nov 2026; "Steal a Brainrot", 25M CCU record).
+We keep the loop (grab → carry past a guardian → hatch → creature earns coins → upgrade → deeper biome) and drop its
+exploitative parts (pay-to-win speed, AFK treadmill, permanent base theft, reward feeds, streak punishment, meme IP).
+
+## Pillars
+1. **A readable dare.** Every run shows the egg, the Guardian, and two ways home (short+exposed / long+covered).
+2. **Commitment.** Picking up an egg changes how you move (-18% top speed, can't hide while running).
+3. **A prize you can point to.** Every hatch is a creature with a name, a quirk and a visible idle behaviour in your yard.
+4. **Fair reversals.** Rivals tag on the trail; the egg pops onto the path and anyone can scoop it. Nothing is lost for good.
+5. **Sincere, handmade tone.** Specific small details, imperfect characters, gentle humour. No "adorable/magical/journey".
+
+## Core run (60–90 s)
+- Leave your yard → village plaza → biome fork (checkpoint) → choose route → nest clearing.
+- Guardian states: `nap` (can't see; "zzz"), `patrol`, `notice` (0.75 s wind-up, "?" meter fills, sound tell),
+  `chase` (only if you carry one of *its* eggs; otherwise it just shoos you away), `search` (lost you: "something's missing…"),
+  `return`. Leash radius around its nest.
+- Caught while carrying → bonk, egg rolls back to its nest, you respawn at the biome fork (not home).
+- Escape unseen → **Clean Run** bonus (+50% hatch coins bonus & a stamp). Near-miss (< 1.5 m) → "phew" stamp.
+- Hide: tall grass/reeds hide you if you are walking (stick < 70%). Rocks/trees block sight.
+- **Berries** (consumable, 3 max): throw to distract a Guardian for 4 s.
+- Rivals (bots) run the same rules: Guardians chase them too. Tag (Action near a carrying rival) knocks their egg loose.
+  Tagged keeper gets 2 s grace. Loose eggs roll back to their nest after 20 s.
+- Deposit: crossing your hatchery mat banks the egg. Banked eggs are permanently safe.
+
+## Home loop
+- Incubators (1 → 3). Hatch time by rarity & biome, reduced by Warm Lamp. Ready eggs wait forever; tap to hatch (ceremony).
+- Pens (3 → 12). Each creature earns coins/sec. If pens are full the hatchling waits on the porch until you make room.
+- Pat a creature (Action near it) → bond hearts. Bond levels 1–5: +5% income per level, learns a yard trick at 3 and 5.
+- Retire to the Sanctuary: frees the pen, pays 30 s of its income ×10, keeps its Book entry.
+
+## Biomes (spokes around the village)
+| Biome | Guardian | Unlock | Notes |
+|---|---|---|---|
+| Cloverbank Meadow (N) | Mother Clover (huge hen-sheep, naps often) | start | footbridge (exposed) vs reed bend (cover) |
+| Glassreed Marsh (NE) | Old Pondmaw (big frog, sees far over water, hops in arcs) | project *Mend the Boardwalk* | boardwalk vs lily stones |
+| Moonpine Woods (NW) | Hushwing (owl: dozes by day, sharp at night) | project *Light the Lantern Path* | log bridge vs fern trail |
+| Cinderstep Bluffs (far N) | Grumbleram (ram: charges in straight lines; sidestep it) | project *Hang the Rope Ladder* | switchback vs goat track |
+
+Creatures (3 per biome; common / uncommon / rare) — see `src/data/creatures.ts`.
+
+## Systems that keep you playing (ethical retention)
+- **Always-visible next goal** (HUD goal chip): the nearest project / request / Book stamp.
+- **Village Board — Requests**: 3 open requests from named villagers ("Bring me a dewy egg", "Get one home unseen",
+  "Hatch two Tasselhops"). Rewards: coins, berries, stamps, cosmetics. A finished request is replaced immediately; no timers.
+- **Village Projects**: coin sinks that open biomes, shortcuts and yard features (community framing — you chip in).
+- **Book**: 12 species × 5 variants (plain + 4 mutations) = 60 stamps. Full rows give yard decorations.
+- **Weather & time** (in-game day ≈ 8 min: dawn → day → shower → dusk → night). Mutations depend on it:
+  `dewy` at dawn, `mossy` in rain, `starry` at night, `golden` rare anytime. The board shows a forecast ("Rain at dusk").
+- **Rival stories**: Tansy (whistles before ducking through the hedge shortcut), Bram (takes the wide path; jumps at
+  the guardian's snort), Nell (remembers your last escape and asks for a rematch). Each has 5 story beats unlocked by
+  dares (race them to a marked egg). Winning gives gifts and dialogue, never a penalty for losing.
+- **Runaway Egg** events: occasionally a golden egg rolls around a biome; chase it down.
+- **Migration** (prestige, later): send your grown creatures off on migration for Feathers (permanent small boosts, new
+  hats, season egg patterns).
+- **Offline**: incubators finish offline; creatures earn 50% income, capped at 8 h. On return a villager's letter summarises.
+- Never: streak resets, expiring rewards, energy, paid speed, interstitials, notification spam.
+
+## Controls (mobile)
+Floating left stick (dynamic origin, 12% dead zone, ~44 CSS px travel). Partial tilt walks (quiet, can hide), full tilt runs.
+Right side: one 72 px **Action** button (Grab / Tag / Pat / Hatch, auto-targets within 1.6 m) and a 56 px **Berry** button.
+Fixed-yaw camera, ~52° pitch, 150 ms follow easing, lead in travel direction. Desktop: WASD/arrows + Space/E + Q (berry).
+
+## Tech rules
+DPR ≤ 1.5 (adaptive down to 1), antialias on only when DPR ≤ 1, no shadow maps (blob shadows), MeshToonMaterial with a shared
+3-step gradient, inverted-hull outlines on characters only, < 150 draw calls, InstancedMesh for repeated props, fog.
+Pause + save on `visibilitychange`; clamp dt to 0.05. Versioned JSON save in localStorage, debounced.
+
+## Writing rules
+One specific, slightly embarrassing detail per character. Characters take small stakes very seriously. Nobody is hurt; guardians sigh
+and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, legendary (as adjective), "Oops!". No emoji in copy.

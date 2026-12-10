@@ -1,0 +1,207 @@
+// Boot + main loop + camera + lifecycle. Owns the Ctx. Gameplay lives in the modules it wires together.
+import * as THREE from 'three'
+import { Events, type GameEvents } from '../core/events'
+import { Input } from '../core/input'
+import { Rng } from '../core/rng'
+import type { OwnerId } from '../data/types'
+import { RIVALS } from '../data/types'
+import { createAudio } from '../audio/audio'
+import { createGuardians } from '../entities/guardian'
+import { createPlayer } from '../entities/player'
+import { createRivals } from '../entities/rival'
+import { createFx } from '../render/fx'
+import { dayAt } from '../systems/day'
+import { createEggSystem } from '../systems/eggs'
+import { Home } from '../systems/home'
+import { createUI } from '../ui/ui'
+import { buildWorld } from '../world/world'
+import { createYardView } from '../world/yardView'
+import type { Ctx, Interaction, InteractionProvider, Keeper, System } from './context'
+import { YARDS } from './layout'
+import { loadState, writeState } from './state'
+
+const DPR_MAX = 1.5
+
+export async function startGame(root: HTMLElement): Promise<void> {
+  // ---------- renderer
+  const lowEnd = (navigator.hardwareConcurrency ?? 4) <= 4 || /Android [4-8]/.test(navigator.userAgent)
+  const renderer = new THREE.WebGLRenderer({ antialias: window.devicePixelRatio <= 1, powerPreference: 'high-performance', stencil: false })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowEnd ? 1.25 : DPR_MAX))
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.domElement.className = 'game-canvas'
+  root.appendChild(renderer.domElement)
+
+  const hud = document.createElement('div')
+  hud.className = 'hud'
+  root.appendChild(hud)
+
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 260)
+
+  const events = new Events<GameEvents>()
+  const input = new Input(hud)
+  const state = loadState()
+  const rng = new Rng((Date.now() & 0xffffffff) >>> 0)
+
+  // ---------- keepers (records; models + brains are attached by player/rival modules)
+  const makeKeeper = (id: OwnerId): Keeper => {
+    const y = YARDS[id]
+    const object = new THREE.Group()
+    object.name = `keeper:${id}`
+    scene.add(object)
+    const k: Keeper = {
+      id, pos: object.position, facing: 0, speed: 0, running: false, hidden: false,
+      carrying: null, carryNest: null, seenThisRun: false, grace: 0, stunned: 0, object,
+    }
+    k.pos.set(y.rect.x, 0, y.rect.z - 2)
+    return k
+  }
+  const player = makeKeeper('player')
+  const keepers = [player, ...RIVALS.map(makeKeeper)]
+
+  const providers = new Set<InteractionProvider>()
+  let saveTimer = 0
+  const ctx: Ctx = {
+    renderer, scene, camera, hud, events, input, rng, state,
+    time: 0,
+    day: dayAt(0),
+    keepers, player,
+    access: (owner) => ({ projects: state.projects, rival: owner !== 'player' }),
+    addInteraction: (p) => {
+      providers.add(p)
+      return () => providers.delete(p)
+    },
+    currentInteraction: null,
+    save: () => {
+      if (!saveTimer) saveTimer = window.setTimeout(() => { saveTimer = 0; writeState(state) }, 1500)
+    },
+    modal: false,
+    quality: lowEnd || state.settings.lowQuality ? 'low' : 'high',
+    fx: createFx(scene),
+  }
+  // the day continues across sessions: derive from total play time so the forecast is stable
+  ctx.time = ((Date.now() - state.created) / 1000) % 100000
+
+  // ---------- modules (order matters for update)
+  const home = new Home(state, events, rng)
+  const offline = home.applyOffline(Date.now())
+  const world = buildWorld(ctx)
+  const eggs = createEggSystem(ctx)
+  const playerSys = createPlayer(ctx, eggs)
+  const rivals = createRivals(ctx, eggs)
+  const guardians = createGuardians(ctx, eggs)
+  const yard = createYardView(ctx, home)
+  const audio = createAudio(ctx)
+  const ui = createUI(ctx, home)
+  events.on('project:funded', () => world.refreshGates())
+  events.on('save', () => ctx.save())
+
+  const systems: System[] = [eggs, playerSys, rivals, guardians, yard, world, ctx.fx, audio, ui]
+
+  // ---------- camera follow (fixed yaw looking north, ~52° pitch, lead in travel direction)
+  const camOffset = new THREE.Vector3(0, 15.5, 12.2)
+  const lead = new THREE.Vector3()
+  const camTarget = new THREE.Vector3().copy(player.pos)
+  const placeCamera = (dt: number, snap = false) => {
+    const aspect = camera.aspect
+    // portrait phones: pull back so the run ahead stays visible
+    const pull = aspect < 1 ? 1.45 : aspect < 1.4 ? 1.15 : 1
+    const want = new THREE.Vector3(Math.sin(player.facing) * -2.2 * Math.min(1, player.speed / 5), 0, -Math.cos(player.facing) * 2.6 * Math.min(1, player.speed / 5))
+    lead.lerp(want, snap ? 1 : 1 - Math.exp(-dt * 2.5))
+    const goal = new THREE.Vector3().copy(player.pos).add(lead)
+    camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
+    camera.position.copy(camTarget).addScaledVector(camOffset, pull)
+    camera.lookAt(camTarget.x, camTarget.y + 0.6, camTarget.z - 1.5)
+  }
+
+  // ---------- resize (safe areas are handled in CSS; canvas is full-bleed)
+  const resize = () => {
+    const w = root.clientWidth
+    const h = root.clientHeight
+    renderer.setSize(w, h, false)
+    camera.aspect = w / Math.max(1, h)
+    camera.fov = camera.aspect < 1 ? 62 : 50
+    camera.updateProjectionMatrix()
+  }
+  window.addEventListener('resize', resize)
+  resize()
+  placeCamera(0, true)
+
+  // ---------- lifecycle
+  let paused = false
+  const setPaused = (p: boolean) => {
+    if (paused === p) return
+    paused = p
+    input.reset()
+    events.emit('pause', { paused: p })
+    if (p) writeState(state)
+  }
+  document.addEventListener('visibilitychange', () => setPaused(document.hidden))
+  window.addEventListener('pagehide', () => writeState(state))
+  renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setPaused(true) })
+  renderer.domElement.addEventListener('webglcontextrestored', () => setPaused(false))
+
+  // ---------- adaptive resolution: if frames stay slow, step DPR down
+  let slowTime = 0
+  const adapt = (dt: number) => {
+    if (dt > 0.022) slowTime += dt
+    else slowTime = Math.max(0, slowTime - dt * 0.5)
+    if (slowTime > 1.2) {
+      slowTime = 0
+      const pr = renderer.getPixelRatio()
+      if (pr > 1) {
+        renderer.setPixelRatio(Math.max(1, pr - 0.25))
+        resize()
+      } else if (ctx.quality === 'high') ctx.quality = 'low'
+    }
+  }
+
+  // ---------- title, then go
+  renderer.render(scene, camera)
+  await ui.title()
+  audio.unlock()
+  if (offline.seconds > 60) ui.welcomeBack(offline)
+
+  const clock = new THREE.Clock()
+  let autosave = 0
+  const frame = () => {
+    requestAnimationFrame(frame)
+    const raw = clock.getDelta()
+    if (paused) return
+    const dt = Math.min(raw, 0.05)
+    ctx.time += dt
+    const prevPhase = ctx.day.phase
+    ctx.day = dayAt(ctx.time)
+    if (ctx.day.phase !== prevPhase) events.emit('day:phase', { phase: ctx.day.phase, next: ctx.day.next, secondsLeft: ctx.day.secondsLeft })
+
+    input.enabled = !ctx.modal
+    input.update()
+
+    const now = Date.now()
+    home.tick(dt, now)
+    for (const s of systems) s.update(dt)
+
+    // pick the Action target: nearest in range, then lowest priority value
+    let best: Interaction | null = null
+    if (!ctx.modal) {
+      for (const p of providers) {
+        const it = p(player)
+        if (!it) continue
+        if (!best || it.dist + it.priority * 0.25 < best.dist + best.priority * 0.25) best = it
+      }
+    }
+    ctx.currentInteraction = best
+    if (input.consume('action') && best) best.run()
+
+    placeCamera(dt)
+    renderer.render(scene, camera)
+    adapt(raw)
+
+    autosave += dt
+    if (autosave > 10) {
+      autosave = 0
+      writeState(state, now)
+    }
+  }
+  requestAnimationFrame(frame)
+}

@@ -1,0 +1,42 @@
+/* Base layout + touch hygiene. UI panels live in src/ui/ui.css (owned by the UI module). */
+:root {
+  --ink: #2b1d3a;
+  --cream: #fff8ec;
+  --sun: #ffc928;
+  --tangerine: #ff8a3d;
+  --pink: #ff4d8d;
+  --leaf: #4cc552;
+  --sky: #5ec8ff;
+  --violet: #8e44ec;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  font-family: 'Baloo 2', 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; background: var(--sky);
+  overscroll-behavior: none; touch-action: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+#app { position: fixed; inset: 0; width: 100vw; height: 100dvh; }
+.game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.hud > * { pointer-events: auto; }
+
+/* floating joystick (src/core/input.ts) */
+.stick-zone { position: absolute; left: 0; top: 0; width: 50%; height: 100%; touch-action: none; z-index: 1; }
+.stick-base {
+  position: absolute; left: 0; top: 0; width: 104px; height: 104px; margin: -52px 0 0 -52px;
+  border-radius: 50%; background: rgba(255, 255, 255, 0.22); border: 3px solid rgba(255, 255, 255, 0.55);
+  opacity: 0; transition: opacity 0.12s; pointer-events: none;
+}
+.stick-base.active { opacity: 1; }
+.stick-knob {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; border-radius: 50%;
+  background: #fff; box-shadow: 0 4px 0 rgba(43, 29, 58, 0.25); transform: translate(-50%, -50%);
+}
+.fatal { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: var(--sky); color: #fff; font-size: 20px; padding: 24px; }
