@@ -94,3 +94,6 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
 - 2026-12-10 — Round 5: Migration (prestige) with Feathers (+5% income, +2% hatch speed each; 3 → hedge gap pre-built, 6 → two incubators,
   10 → double golden chance). Economy sim (tests/economy.test.ts) showed pacing 2–3× too fast; retuned to marsh ~4 min, woods ~18, bluffs ~51,
   Migration ~108 min (lanterns 40k/14 hatches, bigBell 500k/22, ladder 2.5M/34, Migration needs 65 hatches; feathers = floor(√(earned/1M))).
+- 2026-12-10 — Round 6–7: tutorial now finishes in ~2 min with a keyboard-only adaptive bot; Mother Clover sleeps and Tansy stays home until the
+  first bank. Touch e2e (CDP multi-touch) 40/40. Second-run route-driver playtest: straight run + instant grab → caught 2/2; reeds/sneak/nap/berry
+  → banked 4/4 — matches the design target. Added hit-stop/shake on catches, near-miss slow-mo, clean-run streak bonus.
