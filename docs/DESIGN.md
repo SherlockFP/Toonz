@@ -103,3 +103,6 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
 - 2026-12-10 — Round 10: photo mode (orbit, zoom, shutter → share sheet or download with a wordmark), creature nicknames (reveal card + Yard panel,
   tags near the player), Lantern Night every third night (starry ×2, faster nests, rivals gather at the plaza, paper + sky lanterns).
   Capacitor Android/iOS shells committed (landscape, app id com.toonz.nookhatch). three.js split into its own cached chunk.
+- 2026-12-10 — Round 12: four epics (Mistlewick dawn/meadow, Puddlequill shower/marsh, Lanterncub Lantern Night/woods, Starhoof night/bluffs);
+  1 in 12 nest eggs while the condition holds, never otherwise. Forecast chip announces upcoming epic windows. Portraits made with ChatGPT in the
+  browser (Codex quota out) using the anti-slop spec; Book now 16 species.

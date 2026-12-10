@@ -118,7 +118,7 @@ export class Requests {
     if (state.projects.includes('bigBell')) out.push({ kind: 'bringMutation', target: 'golden', need: 1, weight: 1 })
 
     out.push({ kind: 'cleanRun', target: '', need: rng.int(1, 2), weight: 2 })
-    for (const c of CREATURES) if (open.includes(c.biome) && c.rarity !== 'rare') out.push({ kind: 'hatchSpecies', target: c.id, need: rng.int(1, 2), weight: 1 })
+    for (const c of CREATURES) if (open.includes(c.biome) && c.rarity !== 'rare' && c.rarity !== 'epic') out.push({ kind: 'hatchSpecies', target: c.id, need: rng.int(1, 2), weight: 1 })
     if (state.tutorial >= 2 || state.tutorial === -1) out.push({ kind: 'tagRival', target: 'tansy', need: rng.int(1, 2), weight: 1.5 })
     out.push({ kind: 'patTimes', target: '', need: rng.int(5, 12), weight: 1.5 })
     return out

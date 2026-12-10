@@ -21,7 +21,7 @@ export interface CreatureRig {
   dispose(): void
 }
 
-type ParentName = 'body' | 'head'
+type ParentName = 'body' | 'head' | 'tail'
 interface Pend { name: string; pivot: V3; parent: ParentName; b: B; unlit: boolean }
 interface Lay { bc: V3; br: V3; hc: V3; hr: V3; L: number; floatH: number; top: number }
 
@@ -203,7 +203,8 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
 
   // =================================================================== archetypes
   let lay: Lay
-  const archKey: string =
+  const epic = has('dewWings') || has('raindropQuills') || has('lanternTail') || has('starSpots')
+  const archKey: string = epic ? 'epic' :
     has('buttonShell') ? 'beetle' : has('cloverAntlers') ? 'deer' : has('petalWings') ? 'moth' : has('spiralTail') ? 'squirrel'
       : has('bowlBill') ? 'wader' : has('diamondWings') ? 'finch' : has('featherTufts') ? 'owl' : has('lilyHat') || has('throatPouch') ? 'frog'
         : has('sail') || has('stonePads') ? 'lizard' : has('wool') && has('beak') ? 'hen' : has('wool') || has('fanHorns') || has('curlHorns') ? 'sheep'
@@ -212,6 +213,94 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   const earInner = shade(mix(A, '#ff9ab8', 0.5), 0.05)
 
   switch (archKey) {
+    case 'epic': {
+      // epic creatures: shared friendly quadruped body (look.body picks the proportions), plus one signature part
+      const long = look.body === 'long'
+      const by = long ? 0.6 : 0.52
+      const br: V3 = long ? [0.36, 0.36, 0.6] : look.body === 'bean' ? [0.38, 0.35, 0.5] : [0.44, 0.4, 0.44]
+      const hz = br[2] * 0.72
+      const hc: V3 = [0, by + 0.14, hz + 0.1]
+      const hr: V3 = [0.27, 0.25, 0.27]
+      lay = { bc: [0, by, 0], br, hc, hr, L: 0.2, floatH: 0, top: by + 0.7 }
+      bb.sph(M, lay.bc, br)
+      bb.sph(Bl, [0, by - 0.07, br[2] * 0.2], [br[0] * 0.78, br[1] * 0.8, br[2] * 0.8], { ol: false })
+      setHead([0, by + 0.05, hz])
+      hb.sph(M, hc, hr)
+      hb.sph(Bl, [0, hc[1] - 0.07, hc[2] + hr[2] * 0.78], [0.14, 0.1, 0.1], { ol: false })
+      hb.sph(INK, [0, hc[1] - 0.02, hc[2] + hr[2] * 1.02], [0.035, 0.028, 0.02], { ol: false })
+      eyes([0, hc[1] + 0.06, hc[2] + hr[2] * 0.8], 0.13, 0.1)
+      smile([0, hc[1] - 0.12, hc[2] + hr[2] * 0.92], 0.06)
+      ears(look.ears, hc, hr, M, earInner)
+      for (const [z, g] of [[br[2] * 0.55, 0], [-br[2] * 0.55, 1]] as const) for (const s of [-1, 1]) {
+        leg(((g + (s > 0 ? 1 : 0)) % 2) as 0 | 1, [s * br[0] * 0.55, by - 0.15, z], [s * br[0] * 0.58, 0, z + 0.02], 0.07, 0.06, M, Bl, 0.07, 1.2)
+      }
+      if (has('lanternTail')) {
+        // bushy tail rising from the rump; the bulb is a child bone so it sways with it
+        const tp: V3 = [0, by + 0.05, -br[2] * 0.9]
+        const tl = part('tail', tp, 'body')
+        const pts: V3[] = [[0, by + 0.02, -br[2] - 0.1], [0, by + 0.12, -br[2] - 0.3], [0, by + 0.3, -br[2] - 0.45], [0, by + 0.5, -br[2] - 0.5]]
+        chain(tl, M, pts, 0.1, 0.17, A)
+        const bp: V3 = [0, by + 0.7, -br[2] - 0.5]
+        const lamp = part('lamp', bp, 'tail', true)
+        lamp.sph('#ffd23f', bp, [0.18, 0.2, 0.18], { ao: 0, t: T * 0.7 })
+        lamp.sph('#fff6c8', [bp[0], bp[1] + 0.01, bp[2] + 0.03], [0.1, 0.12, 0.1], { ol: false, ao: 0 })
+      } else {
+        part('tail', [0, by, -br[2]], 'body').sph(Bl, [0, by + 0.05, -br[2] - 0.1], [0.12, 0.12, 0.14])
+      }
+      if (has('dewWings')) {
+        // pale glassy wings (unlit so they read as light) with droplet beads along the rim
+        const wg = part('wings', [0, by + 0.22, -0.05], 'body', true)
+        for (const s of [-1, 1]) {
+          wg.sph('#bfe9ff', [s * 0.5, by + 0.38, -0.1], [0.42, 0.36, 0.04], { ao: 0, t: T * 0.7 }, [0, s * 0.5, s * 0.4])
+          wg.sph('#d9f4ff', [s * 0.4, by + 0.1, -0.26], [0.26, 0.22, 0.035], { ao: 0, t: T * 0.7 }, [0, s * 0.5, s * 0.2])
+          wg.sph('#ffffff', [s * 0.5, by + 0.46, -0.06], [0.22, 0.1, 0.02], { ol: false, ao: 0 }, [0, s * 0.5, s * 0.4 + 0.3])
+          for (const [x, y, z] of [[0.86, 0.5, 0.02], [0.74, 0.7, -0.05], [0.46, 0.76, -0.1], [0.6, 0.16, -0.3]] as const) {
+            wg.sph('#4fc3ff', [s * x, by + y - 0.1, z], [0.055, 0.07, 0.055], { ao: 0, t: T * 0.6 })
+            wg.sph('#ffffff', [s * x - s * 0.015, by + y - 0.07, z + 0.03], [0.02, 0.02, 0.015], { ol: false, ao: 0 })
+          }
+        }
+        if (has('wool')) wool(lay.bc, br, 12, 0.12, 0.3, mix(Bl, '#ffffff', 0.3))
+      }
+      if (has('raindropQuills')) {
+        // rows of teardrops (round base, pointed tip) over the back
+        const qp = part('quills', [0, by + 0.2, 0], 'body')
+        const qc = [shade(M, 0.12), mix(M, '#ffffff', 0.5)]
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) {
+          const a = (c - 1) * 0.62
+          const z = br[2] * (0.5 - r * 0.38)
+          const q = qc[(r + c) % 2]
+          const px = br[0] * Math.sin(a) * 0.95
+          const py = by + br[1] * Math.cos(a) * 0.92
+          qp.sph(q, [px, py, z], [0.075, 0.085, 0.075], { ao: 0.15, t: T * 0.7 })
+          qp.cone(q, [px + Math.sin(a) * 0.12, py + Math.cos(a) * 0.12, z - 0.03], [0.05, 0.1, 0.05], [-0.3, 0, -a], { ao: 0.1, t: T * 0.7 })
+        }
+        patch(bb, A, lay.bc, br, [0, 0.9, -0.2], 0.16, 0.05)
+      }
+      if (has('starSpots')) {
+        const sp = part('stars', [0, by, 0], 'body', true)
+        const star = (b: B, p: V3, n: V3, sz: number, c: string) => {
+          const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[1], n[2]).normalize()))
+          b.add('oct', c, p, [sz, sz, sz * 0.3], [e.x, e.y, e.z], { ol: false, ao: 0 })
+          if (sz > 0.045) b.add('oct', c, p, [sz * 1.7, sz * 0.4, sz * 0.3], [e.x, e.y, e.z], { ol: false, ao: 0 })
+        }
+        for (const d of scatter(16, -0.2)) {
+          const p: V3 = [br[0] * d[0] * 1.02, by + br[1] * d[1] * 1.02, br[2] * d[2] * 1.02]
+          star(sp, p, [d[0] / br[0], d[1] / br[1], d[2] / br[2]], 0.025 + R() * 0.03, R() > 0.7 ? '#ffffff' : '#ffe680')
+        }
+        for (const d of scatter(4, 0.2)) {
+          const p: V3 = [hc[0] + hr[0] * d[0] * 1.0, hc[1] + hr[1] * d[1] * 1.0, hc[2] + hr[2] * Math.min(d[2], 0.2) * 1.0]
+          star(hb, p, d, 0.03, '#ffe680')
+        }
+      }
+      if (has('curlHorns')) {
+        for (const s of [-1, 1]) for (let i = 0; i < 7; i++) {
+          const a = i * 0.6
+          const r = 0.055 - i * 0.005
+          hb.sph('#ffe066', [s * (0.16 + 0.12 * Math.sin(a)), hc[1] + 0.2 + 0.1 * (1 - Math.cos(a)) - i * 0.005, hc[2] - 0.08], [r, r, r], { ao: 0.2, t: T * 0.8 })
+        }
+      }
+      break
+    }
     case 'beetle': {
       lay = { bc: [0, 0.38, 0], br: [0.5, 0.27, 0.45], hc: [0, 0.35, 0.5], hr: [0.27, 0.23, 0.25], L: 0.16, floatH: 0, top: 0.8 }
       bb.sph(D, lay.bc, lay.br)
@@ -676,8 +765,10 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   const live = pend.filter((p) => p.b.geos.length && (p.name !== 'glint' || hasGlint))
   const cap = guardian ? 12 : 6
   let calls = 2 + live.length
+  const keepAnim = has('lanternTail') ? 'tail' : has('dewWings') ? 'wings' : ''
   for (const name of ['tail', 'ears', 'ant', 'pouch', 'sail', 'wings']) {
     if (calls <= cap) break
+    if (name === keepAnim) continue
     const f = live.find((p) => p.name === name)
     if (!f) continue
     const dst = f.parent === 'head' ? hb : bb
@@ -712,7 +803,9 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   for (const p of pend) {
     if (p.name === 'glint' && !hasGlint) continue
     if (!p.b.geos.length) continue
-    const g = p.parent === 'head' ? mkBone(headG, p.pivot[0] - hp[0], p.pivot[1] - hp[1], p.pivot[2] - hp[2]) : mkBone(mover, p.pivot[0], p.pivot[1], p.pivot[2])
+    const tp = p.parent === 'tail' ? pend.find((q) => q.name === 'tail') : undefined
+    const g = tp && P.tail ? mkBone(P.tail, p.pivot[0] - tp.pivot[0], p.pivot[1] - tp.pivot[1], p.pivot[2] - tp.pivot[2])
+      : p.parent === 'head' ? mkBone(headG, p.pivot[0] - hp[0], p.pivot[1] - hp[1], p.pivot[2] - hp[2]) : mkBone(mover, p.pivot[0], p.pivot[1], p.pivot[2])
     skin(p.b, g, p.pivot, p.unlit)
     P[p.name] = g
   }
@@ -737,6 +830,10 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   const sailG = P.sail
   const antG = P.ant
   const glintG = P.glint
+  const lampG = P.lamp
+  const quillsG = P.quills
+  const starsG = P.stars
+  const dewFlutter = has('dewWings')
   const gait = look.gait
   const faceUp = guardian ? -0.26 : 0 // guardians tip their faces up a little so the high camera reads them
   const baseEyeY = eyesG ? eyesG.scale.y : 1
@@ -907,12 +1004,16 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
       if (gait === 'float') wk = crouch > 0.5 ? 0.3 : 0.55 + 0.45 * Math.sin(t * (9 + am * 4))
       else if (gait === 'hop') wk = 1 + clamp(vy * 0.05, 0, 0.35) + f.wing * 0.4
       wk = wk * (1 - f.wing * (gait === 'float' ? 0.7 : 0))
+      if (dewFlutter) wk = (0.72 + 0.28 * Math.sin(t * (moving ? 22 : 11))) * (1 - f.wing * 0.3)
       wingsG.scale.x = Math.max(0.12, wk)
       wingsG.rotation.z = gait === 'float' ? 0 : 0
     }
     if (pouchG) { const pp = 1 + Math.sin(t * 2.1) * 0.025 + f.pouch * 0.55; pouchG.scale.set(pp, pp, pp) }
     if (sailG) { const gs = 1 + f.glow * 0.18 + Math.sin(t * 2.4) * 0.025; sailG.scale.set(1, gs, gs) }
     if (antG) { antG.rotation.z = Math.sin(t * 4.1) * 0.12; antG.rotation.x = Math.sin(t * 3.3) * 0.08 }
+    if (lampG) { const lp = 1 + Math.sin(t * 2.6) * 0.12 + f.glow * 0.3; lampG.scale.set(lp, lp, lp) }
+    if (quillsG) { quillsG.rotation.z = Math.sin(t * 5.2) * 0.035; quillsG.rotation.x = Math.sin(t * 3.7) * 0.03 - clamp(vy * 0.03, -0.2, 0.2); quillsG.scale.y = 1 + Math.sin(t * 7) * 0.025 }
+    if (starsG) { const ts = 1 + Math.sin(t * 3.1) * 0.12; starsG.scale.set(ts, ts, ts) }
     if (glintG) {
       const gsc = 0.65 + 0.45 * Math.sin(t * 3.2)
       glintG.scale.set(gsc, gsc, gsc)

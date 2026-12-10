@@ -68,6 +68,27 @@ export const CREATURES: CreatureDef[] = [
     eggPattern: 'leaves', eggColors: ['#fff4ec', '#e63946'],
     look: { body: 'pear', size: 0.95, colors: { main: '#e63946', belly: '#fff1e6', accent: '#ffb703' }, eyes: 'big', legs: 2,
       extras: ['diamondWings', 'beak'], gait: 'hop' } },
+  // ---------------- Epics: only appear under one condition (see `only`), about 1 in 12 eggs while it holds
+  { id: 'mistlewick', name: 'Mistlewick', biome: 'meadow', rarity: 'epic', income: 30, hatchSeconds: 150, only: { phase: 'dawn' },
+    quirk: 'Only comes out at dawn. Shakes the dew off its wings onto whoever is nearest, then looks proud.', idle: 'practice',
+    eggPattern: 'speckle', eggColors: ['#fffbe6', '#7fd8ff'],
+    look: { body: 'blob', size: 0.75, colors: { main: '#ffe27a', belly: '#fff8dc', accent: '#7fd8ff' }, ears: 'round', eyes: 'big', legs: 4,
+      extras: ['dewWings', 'wool'], gait: 'hop' } },
+  { id: 'puddlequill', name: 'Puddlequill', biome: 'marsh', rarity: 'epic', income: 200, hatchSeconds: 240, only: { phase: 'shower' },
+    quirk: 'Its quills are shaped like raindrops. It stands in the rain on purpose and calls it a bath.', idle: 'rinse',
+    eggPattern: 'stripes', eggColors: ['#e6fbff', '#18b6c9'],
+    look: { body: 'bean', size: 0.8, colors: { main: '#18b6c9', belly: '#f2fffd', accent: '#ffd23f' }, ears: 'round', eyes: 'big', legs: 4,
+      extras: ['raindropQuills'], gait: 'scoot' } },
+  { id: 'lanterncub', name: 'Lanterncub', biome: 'woods', rarity: 'epic', income: 1500, hatchSeconds: 360, only: { festival: true },
+    quirk: 'Born on Lantern Night with a glowing tail tip. Follows any light, including the moon, which is far.', idle: 'glow',
+    eggPattern: 'rings', eggColors: ['#fff1de', '#ff8a1f'],
+    look: { body: 'bean', size: 0.85, colors: { main: '#ff8a1f', belly: '#fff3e0', accent: '#ffe066' }, ears: 'pointy', eyes: 'big', legs: 4,
+      extras: ['lanternTail'], gait: 'trot' } },
+  { id: 'starhoof', name: 'Starhoof', biome: 'bluffs', rarity: 'epic', income: 9000, hatchSeconds: 480, only: { phase: 'night' },
+    quirk: 'Its spots match the sky over the bluffs. It checks, every night, and they still do.', idle: 'lean',
+    eggPattern: 'speckle', eggColors: ['#1d1b4a', '#c9b8ff'],
+    look: { body: 'long', size: 0.95, colors: { main: '#2b2a6b', belly: '#c9b8ff', accent: '#ffe066' }, ears: 'floppy', eyes: 'big', legs: 4,
+      extras: ['starSpots', 'curlHorns'], gait: 'trot' } },
 ]
 
 export const CREATURE_BY_ID: Record<string, CreatureDef> = Object.fromEntries(CREATURES.map((c) => [c.id, c]))
@@ -99,16 +120,16 @@ export const GUARDIAN_BY_ID: Record<string, GuardianDef> = Object.fromEntries(GU
 
 export const BIOME_DEFS: Record<string, BiomeDef> = {
   meadow: { id: 'meadow', name: 'Cloverbank Meadow', ground: '#6fd65a', ground2: '#a6eb6a', accent: '#ffd23f', fog: '#bfe9ff',
-    rarityWeights: { common: 70, uncommon: 25, rare: 5 }, guardianId: 'motherClover', requires: null,
+    rarityWeights: { common: 70, uncommon: 25, rare: 5, epic: 0 }, guardianId: 'motherClover', requires: null,
     welcome: 'Cloverbank Meadow. Mind the snoring.' },
   marsh: { id: 'marsh', name: 'Glassreed Marsh', ground: '#4ccf9a', ground2: '#8fe8c0', accent: '#ff6fae', fog: '#c4f1ff',
-    rarityWeights: { common: 68, uncommon: 26, rare: 6 }, guardianId: 'oldPondmaw', requires: 'boardwalk',
+    rarityWeights: { common: 68, uncommon: 26, rare: 6, epic: 0 }, guardianId: 'oldPondmaw', requires: 'boardwalk',
     welcome: 'Glassreed Marsh. Pondmaw can see clear across the water.' },
   woods: { id: 'woods', name: 'Moonpine Woods', ground: '#3fae6b', ground2: '#6fd08f', accent: '#b57cff', fog: '#d9ccff',
-    rarityWeights: { common: 66, uncommon: 27, rare: 7 }, guardianId: 'hushwing', requires: 'lanterns',
+    rarityWeights: { common: 66, uncommon: 27, rare: 7, epic: 0 }, guardianId: 'hushwing', requires: 'lanterns',
     welcome: 'Moonpine Woods. Hushwing naps by day. Mostly.' },
   bluffs: { id: 'bluffs', name: 'Cinderstep Bluffs', ground: '#ffb36b', ground2: '#ffd29a', accent: '#ff4d4d', fog: '#ffe2c4',
-    rarityWeights: { common: 64, uncommon: 28, rare: 8 }, guardianId: 'grumbleram', requires: 'ladder',
+    rarityWeights: { common: 64, uncommon: 28, rare: 8, epic: 0 }, guardianId: 'grumbleram', requires: 'ladder',
     welcome: 'Cinderstep Bluffs. Grumbleram only charges in straight lines.' },
 }
 

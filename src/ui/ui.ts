@@ -92,7 +92,18 @@ const img = (path: string, alt = '') => {
   i.src = `${import.meta.env.BASE_URL}img/${path}`
   i.alt = alt
   i.draggable = false
+  if (path.startsWith('creatures/')) fallbackArt(i, path.slice(10, -5))
   return i
+}
+// no portrait file (yet): a silhouette in the creature's own colours instead of a broken image
+function fallbackArt(i: HTMLImageElement, id: string) {
+  i.onerror = () => {
+    i.onerror = null
+    const c = CREATURE_BY_ID[id]?.look.colors
+    const m = c?.main ?? '#b8a4e8', b = c?.belly ?? '#fff', a = c?.accent ?? '#ffd23f'
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${m}"/><stop offset="1" stop-color="${a}"/></linearGradient></defs><g stroke="#2b1d3a" stroke-width="3" stroke-linejoin="round"><ellipse cx="50" cy="94" rx="26" ry="4" fill="rgba(43,29,58,.2)" stroke="none"/><path d="M30 40L26 18l16 12zM70 40l4-22-16 12z" fill="${m}"/><ellipse cx="50" cy="62" rx="30" ry="28" fill="url(#g)"/><ellipse cx="50" cy="70" rx="17" ry="15" fill="${b}"/><circle cx="40" cy="52" r="4" fill="#2b1d3a" stroke="none"/><circle cx="60" cy="52" r="4" fill="#2b1d3a" stroke="none"/></g></svg>`
+    i.src = `data:image/svg+xml,${encodeURIComponent(svg)}`
+  }
 }
 const COLORS = ['#ffc928', '#ff8a3d', '#ff4d8d', '#5ec8ff', '#4cc552', '#8e44ec']
 const hue = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]
@@ -112,6 +123,9 @@ const FAREWELL_LINES = S.farewell
 type PanelKind = 'board' | 'book' | 'settings' | 'wardrobe'
 
 const BIOME_PROJECT: Partial<Record<string, ProjectId>> = { marsh: 'boardwalk', woods: 'lanterns', bluffs: 'ladder' }
+// epics whose phase condition is `ph` and whose biome is already open
+const epicsFor = (ph: string, projects: readonly string[]) => Object.values(CREATURE_BY_ID).filter((c) => c.only?.phase === ph && (!BIOME_PROJECT[c.biome] || projects.includes(BIOME_PROJECT[c.biome]!)))
+const lockHint = (def: { only?: { phase?: string; festival?: boolean } }) => (def.only ? T.onlyHint[def.only.festival ? 'festival' : def.only.phase ?? ''] ?? '' : '')
 // hat colours of the keeper models (src/entities/keeperModel.ts)
 const RIVAL_COL: Record<RivalId, string> = { tansy: '#ff3d6b', bram: '#2f7bff', nell: '#8fe05a' }
 const BUDDY_PERK = S.perks
@@ -153,6 +167,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const incSpan = h('small', '')
   coinPill.append(icon('coin'), coinNum, incSpan)
   const dayChip = h('div', 'daychip hit')
+const epicChip = h('div', 'pill sm epicsoon')
+epicChip.hidden = true
   const dayIcon = h('span', 'em')
   dayChip.append(dayIcon)
   const goalChip = h('button', 'chip goal hit')
@@ -172,7 +188,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const featherPill = h('div', 'pill sm feathers', h('span', 'em', '🪶'), featherNum)
   featherPill.hidden = true
   featherPill.title = T.feathers
-  topRow.append(coinPill, dayChip, featherPill, buddyChip)
+  topRow.append(coinPill, dayChip, epicChip, featherPill, buddyChip)
   tl.append(topRow, goalChip)
 
   const tr = h('div', 'tr hud-part')
@@ -300,6 +316,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
       buddyChip.hidden = !b
       if (b) {
         buddyImg.src = `${import.meta.env.BASE_URL}img/creatures/${b.defId}.webp`
+        fallbackArt(buddyImg, b.defId)
         buddyChip.title = `${T.buddyTitle}: ${b.nick ?? CREATURE_BY_ID[b.defId]?.name ?? ''}`
       }
     }
@@ -326,7 +343,10 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const mut = PHASE_MUT[ph]
       const label = soon ? T.soon(phaseName(ph)) : phaseName(ph)
       setText(dayIcon, PHASE_ICON[ph])
-      dayChip.title = mut ? `${label}: ${T.eggsOf(mutWord(mut))}` : label
+      const ep = soon ? epicsFor(ph, ctx.state.projects)[0] : undefined
+      setText(epicChip, ep ? T.epicSoon(phaseName(ph), ep.name, BIOME_DEFS[ep.biome].name) : '')
+      epicChip.hidden = !ep
+      dayChip.title = (mut ? `${label}: ${T.eggsOf(mutWord(mut))}` : label) + (ep ? `. ${epicChip.textContent}` : '')
       dayChip.classList.toggle('mut', !!mut)
     }
 
@@ -783,7 +803,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const g = h('div', 'grid tiles')
     for (const def of Object.values(CREATURE_BY_ID)) {
       const got = hatched(def.id)
-      const t = h('button', `tile${got ? '' : ' dark'}`, img(`creatures/${def.id}.webp`, got ? def.name : '?'), !got && h('span', 'q', '?'), got && h('span', 'nm', def.name))
+      const hint = !got && def.rarity === 'epic' ? lockHint(def) : ''
+      const t = h('button', `tile${got ? '' : ' dark'}${hint ? ' epic' : ''}`, img(`creatures/${def.id}.webp`, got ? def.name : '?'), !got && h('span', 'q', '?'), (got || hint) && h('span', 'nm', got ? def.name : hint))
       t.addEventListener('click', () => goBook(def.id))
       g.append(t)
     }
@@ -797,7 +818,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   function viewDetail(id: string) {
     const def = CREATURE_BY_ID[id]
     const got = hatched(id)
-    const por = h('div', `portrait${got ? '' : ' tile dark'}`, img(`creatures/${id}.webp`))
+    const por = h('div', `portrait${got ? '' : ' tile dark'}${!got && def.rarity === 'epic' ? ' epic' : ''}`, img(`creatures/${id}.webp`))
     const stamps = h('div', 'stamps')
     for (const m of MUTATIONS) {
       const n = st.book[`${id}:${m}`] ?? 0
@@ -816,7 +837,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
         h('div', '', icon('coin'), ` ${fmt(def.income)}/s`),
         h('div', 'small', T.mutationStamps),
         stamps)
-    } else info.append(h('h3', '', T.unknown), h('p', '', T.foundIn(BIOME_DEFS[def.biome].name)))
+    } else info.append(h('h3', '', T.unknown), h('p', '', T.foundIn(BIOME_DEFS[def.biome].name)), def.only ? h('p', 'small', lockHint(def)) : '')
     return h('div', '', back, h('div', 'detail', por, info))
   }
   function viewStamps() {
@@ -1043,7 +1064,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const m = c.mutation
     const mut = m !== 'plain'
     const tint = MUTATION_DEFS[m].tint
-    const RAR = { common: '#c8f3b8', uncommon: '#bfe6ff', rare: '#ffc4de' } as Record<string, string>
+    const RAR = { common: '#c8f3b8', uncommon: '#bfe6ff', rare: '#ffc4de', epic: '#c9a4ff' } as Record<string, string>
     const ok = h('button', 'btn leaf sm', T.welcomeHome)
     const nameIn = nickInput(c, T.nameIt, () => ok.click())
     nameIn.classList.add('rv-in')
@@ -1056,17 +1077,17 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const banner = h('div', 'rv-banner rv-in', mut ? S.up(MUTATION_DEFS[m].name) + '! ' : '', S.up(T.rarity[def.rarity] ?? def.rarity))
     banner.style.setProperty('--b', mut ? tint : (RAR[def.rarity] ?? '#fff'))
     const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', pick(Text.HATCH_LINES)), nameIn, ok)
-    const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : ''),
+    const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : '') + (def.rarity === 'epic' ? ' epic' : ''),
       h('div', 'rays'), banner, r.first && h('span', 'new rv-in', T.newInBook), h('div', 'rv-main', stage, text))
     card.style.setProperty('--tint', tint)
     // twinkles sit on the edges, clear of the banner and text
-    if (mut) TWINKLE.slice(0, m === 'golden' ? 8 : 5).forEach(([x, y], i) => { const t = h('i', 'tw'); t.style.cssText = `left:${x}%;top:${y}%;--d:${i * 0.37}s`; card.append(t) })
+    if (mut || def.rarity === 'epic') TWINKLE.slice(0, m === 'golden' || def.rarity === 'epic' ? 8 : 5).forEach(([x, y], i) => { const t = h('i', 'tw'); t.style.cssText = `left:${x}%;top:${y}%;--d:${i * 0.37}s`; card.append(t) })
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextReveal, 200) }, false)
     ok.addEventListener('click', () => { if (nameIn.value.trim()) setNick(c, nameIn.value); close() })
     // wobble -> crack -> flash (1s), then the pop and the bursts
     setTimeout(() => {
-      confetti(stage, 34, m === 'golden' ? GOLD : COLORS, mut)
+      confetti(stage, def.rarity === 'epic' ? 50 : 34, m === 'golden' || def.rarity === 'epic' ? GOLD : COLORS, mut || def.rarity === 'epic')
       if (mut) setTimeout(() => confetti(stage, 26, m === 'golden' ? GOLD : [tint, '#ffffff'], true), 380)
       if (st.settings.haptics) navigator.vibrate?.(m === 'golden' ? [30, 40, 30, 40, 60] : 25)
     }, 1000)
@@ -1149,7 +1170,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
   })
   ev.on('day:phase', ({ phase }) => {
     const m = PHASE_MUT[phase]
-    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${phaseName(phase)}${m ? `: ${T.eggsOf(mutWord(m))}` : ''}`), root, 2700)
+    const ep = epicsFor(phase, st.projects)[0]
+    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${phaseName(phase)}${m ? `: ${T.eggsOf(mutWord(m))}` : ''}${ep ? ` · ${ep.name}!` : ''}`), root, 2700)
   })
 
   // ---- unlocks, dares, story beats

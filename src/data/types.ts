@@ -3,8 +3,8 @@
 export type BiomeId = 'meadow' | 'marsh' | 'woods' | 'bluffs'
 export const BIOMES: readonly BiomeId[] = ['meadow', 'marsh', 'woods', 'bluffs']
 
-export type Rarity = 'common' | 'uncommon' | 'rare'
-export const RARITIES: readonly Rarity[] = ['common', 'uncommon', 'rare']
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic'
+export const RARITIES: readonly Rarity[] = ['common', 'uncommon', 'rare', 'epic']
 
 export type MutationId = 'plain' | 'dewy' | 'mossy' | 'starry' | 'golden'
 export const MUTATIONS: readonly MutationId[] = ['plain', 'dewy', 'mossy', 'starry', 'golden']
@@ -32,6 +32,7 @@ export type CreaturePart =
   | 'buttonShell' | 'cloverAntlers' | 'throatPouch' | 'bowlBill' | 'sail' | 'stonePads'
   | 'fanHorns' | 'diamondWings' | 'spiralTail' | 'featherTufts' | 'petalWings' | 'antennae'
   | 'beak' | 'lilyHat' | 'needleCape' | 'curlHorns' | 'scarf' | 'cloverSprig' | 'wool' | 'tail'
+  | 'dewWings' | 'raindropQuills' | 'lanternTail' | 'starSpots'
 
 export interface CreatureDef {
   id: string
@@ -49,6 +50,8 @@ export interface CreatureDef {
   /** shell pattern of its egg (a clue players learn) */
   eggPattern: 'spots' | 'stripes' | 'leaves' | 'speckle' | 'rings' | 'zigzag'
   eggColors: [string, string]
+  /** epic only: the condition its eggs need to appear (they never roll otherwise) */
+  only?: { phase?: DayPhase; festival?: boolean }
   /** portrait in public/img/creatures/<id>.webp */
   look: CreatureLook
 }

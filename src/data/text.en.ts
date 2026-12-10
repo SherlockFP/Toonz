@@ -543,6 +543,7 @@ export interface SysText {
   requestDone: (by: string) => string
   dareToast: (who: string, biome: string) => string
   runaway: (biome: string) => string
+  epicFirst: (name: string) => string
   homeSweet: string
   errand: (mut: string) => string
   needsFirst: (name: string) => string
@@ -575,6 +576,7 @@ export const SYS: SysText = {
   requestDone: (by) => `${by} is happy: request done!`,
   dareToast: (who, biome) => `${who} dares you: the ribbon egg in ${biome}.`,
   runaway: (biome) => `A runaway golden egg is hopping around ${biome}!`,
+  epicFirst: (name) => `A ${name}. Fennel says he has only ever seen a drawing of one.`,
   homeSweet: 'Home sweet yard',
   errand: (mut) => `${mut} errand`,
   needsFirst: (name) => `Needs "${name}" first.`,

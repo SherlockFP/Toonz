@@ -237,8 +237,13 @@ export class Home {
     this.addStamp(`hatch:${creature.defId}`)
     if (creature.mutation !== 'plain') this.addStamp(`first${cap(creature.mutation)}`)
     const def = CREATURE_BY_ID[creature.defId]
-    if (def && CREATURES.filter((c) => c.biome === def.biome).every((c) => s.stamps.includes(`hatch:${c.id}`))) {
+    if (def && CREATURES.filter((c) => c.biome === def.biome && c.rarity !== 'epic').every((c) => s.stamps.includes(`hatch:${c.id}`))) {
       this.addStamp(`all${cap(def.biome)}`)
+    }
+    if (def?.rarity === 'epic' && !s.stamps.includes(`epic:${def.id}`)) {
+      this.addStamp(`epic:${def.id}`)
+      this.events.emit('toast', { text: SYS.epicFirst(def.name), tone: 'good' })
+      if (CREATURES.filter((c) => c.rarity === 'epic').every((c) => s.stamps.includes(`epic:${c.id}`))) this.addStamp('allEpics')
     }
     if (s.tutorial === 3) s.tutorial = 4
 
@@ -476,6 +481,8 @@ const cap = (x: string): string => x[0].toLocaleUpperCase(LANG) + x.slice(1)
 export function stampLabel(id: string): string {
   if (STAMPS[id]) return STAMPS[id]
   if (id.startsWith('hatch:')) return `Hatched ${CREATURE_BY_ID[id.slice(6)]?.name ?? id.slice(6)}`
+  if (id.startsWith('epic:')) return `Met ${CREATURE_BY_ID[id.slice(5)]?.name ?? id.slice(5)}`
+  if (id === 'allEpics') return 'All the epics'
   const biome = BIOMES.find((b) => id === `all${cap(b)}`)
   if (biome) return `All of ${BIOME_DEFS[biome].name}`
   if (id.startsWith('first')) return `First ${id.slice(5)} hatch`

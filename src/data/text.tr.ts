@@ -547,6 +547,10 @@ export const QUIRK_TR: Record<string, string> = {
   motherClover: 'Yumurtalarını yüksek sesle sayar. Dörtte şaşırır, baştan başlar.',
   oldPondmaw: 'On bir yazdır aynı nilüfer şapkayı takıyor. Şapkanın adı var. Söylemiyor.',
   hushwing: 'Bütün gün uyur, yine de "gözlerimi dinlendiriyordum" der.',
+  mistlewick: 'Sadece şafakta çıkar. Kanatlarındaki çiyi en yakındakine silkeler, sonra gururla etrafa bakar.',
+  puddlequill: 'Dikenleri yağmur damlası biçiminde. Bilerek yağmurda durur ve buna banyo der.',
+  lanterncub: 'Fener Gecesi doğar, kuyruk ucu parlar. Her ışığın peşinden gider, uzaktaki ay dahil.',
+  starhoof: 'Benekleri Kayalık göğüyle aynı. Her gece kontrol eder, hâlâ aynılar.',
   grumbleram: 'Dümdüz çizgiler halinde hücum eder ve karşılaştığı her kayadan özür diler.',
 }
 
@@ -593,6 +597,7 @@ export const SYS: SysText = {
   requestDone: (by) => `${by} memnun: istek tamam!`,
   dareToast: (who, biome) => `${who} sana meydan okuyor: ${biome} bölgesindeki kurdelalı yumurta.`,
   runaway: (biome) => `${biome} bölgesinde kaçak bir altın yumurta zıplıyor!`,
+  epicFirst: (name) => `Bir ${name}. Fennel, bir tanesinin sadece çizimini görmüştü, diyor.`,
   homeSweet: 'Evim evim güzel evim',
   errand: (mut) => `${mut} görev`,
   needsFirst: (name) => `Önce "${name}" gerekli.`,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { Rng } from '../src/core/rng'
-import { BIOME_DEFS, CREATURE_BY_ID } from '../src/data/creatures'
+import { BIOME_DEFS, CREATURE_BY_ID, CREATURES } from '../src/data/creatures'
 import { BIOMES, RARITIES } from '../src/data/types'
 import { RIVAL_STORY } from '../src/data/text'
 import { freshState } from '../src/game/state'
-import { applyDareWin, DARE_BIOME, rollEgg, rollMutation, rollRarity } from '../src/systems/eggs'
+import { activeEpic, applyDareWin, DARE_BIOME, rollEgg, rollMutation, rollRarity } from '../src/systems/eggs'
 
 const N = 20000
 
@@ -12,7 +12,7 @@ describe('egg rolls', () => {
   it('rarity follows biome weights', () => {
     for (const b of BIOMES) {
       const rng = new Rng(7)
-      const hits = { common: 0, uncommon: 0, rare: 0 }
+      const hits = { common: 0, uncommon: 0, rare: 0, epic: 0 }
       for (let i = 0; i < N; i++) hits[rollRarity(rng, b)]++
       const w = BIOME_DEFS[b].rarityWeights
       const total = RARITIES.reduce((s, r) => s + w[r], 0)
@@ -50,6 +50,32 @@ describe('egg rolls', () => {
     expect(night.dewy).toBeUndefined()
     expect(count('dawn').dewy / N).toBeCloseTo(0.98 * 0.35, 1)
     expect(count('shower').mossy / N).toBeCloseTo(0.98 * 0.35, 1)
+  })
+})
+
+describe('epic eggs', () => {
+  const epicOf = (b: (typeof BIOMES)[number]) => CREATURES.find((c) => c.biome === b && c.rarity === 'epic')!
+  const rate = (b: (typeof BIOMES)[number], phase: Parameters<typeof rollEgg>[2], festival: boolean) => {
+    const rng = new Rng(5)
+    let n = 0
+    for (let i = 0; i < N; i++) if (rollEgg(rng, b, phase, 'e', 1, 1, festival).rarity === 'epic') n++
+    return n / N
+  }
+  it('never rolls outside its condition', () => {
+    expect(rate('meadow', 'day', true)).toBe(0)
+    expect(rate('marsh', 'dawn', true)).toBe(0)
+    expect(rate('woods', 'night', false)).toBe(0)
+    expect(rate('bluffs', 'shower', true)).toBe(0)
+    expect(activeEpic('woods', 'night', false)).toBeNull()
+  })
+  it('rolls about 1 in 12 inside it, with the right species', () => {
+    expect(rate('meadow', 'dawn', false)).toBeCloseTo(1 / 12, 1)
+    expect(rate('marsh', 'shower', false)).toBeCloseTo(1 / 12, 1)
+    expect(rate('woods', 'night', true)).toBeCloseTo(1 / 12, 1)
+    expect(rate('bluffs', 'night', false)).toBeCloseTo(1 / 12, 1)
+    const e = rollEgg(new Rng(1), 'woods', 'night', 'x', 1, 1, true)
+    for (let i = 0; i < 200 && e.rarity !== 'epic'; i++) Object.assign(e, rollEgg(new Rng(i), 'woods', 'night', 'x', 1, 1, true))
+    expect(e.creatureId).toBe(epicOf('woods').id)
   })
 })
 

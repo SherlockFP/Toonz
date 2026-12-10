@@ -169,11 +169,25 @@ function texture(pattern: string, c0: string, c1: string, mut: MutationId, rare:
 }
 
 const matCache = new Map<string, THREE.MeshToonMaterial>()
-function shellMat(tex: THREE.CanvasTexture, key: string, mut: MutationId): THREE.MeshToonMaterial {
+/** shared clock for the epic shimmer band, set per frame from the shell's onBeforeRender */
+const epicT = { value: 0 }
+function shellMat(tex: THREE.CanvasTexture, key: string, mut: MutationId, epic = false): THREE.MeshToonMaterial {
   let m = matCache.get(key)
   if (m) return m
   const gold = mut === 'golden'
   m = new THREE.MeshToonMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(gold ? 0x8a6400 : mut === 'starry' ? 0x2a2060 : 0x262626), gradientMap: toonRamp() })
+  if (epic) {
+    m.emissive.set(0x4a3470)
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = epicT
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vP = position;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;\nuniform float uT;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ float sw = vP.y * 2.2 + vP.x * 1.3 + vP.z * 0.9 - (fract(uT * 0.4) * 2.6 - 1.3);
+ totalEmissiveRadiance += vec3(1.0, 0.92, 0.7) * exp(-sw * sw * 26.0) * 0.85 + vec3(0.7, 0.5, 1.0) * 0.08 * (0.5 + 0.5 * sin(uT * 2.0 + vP.y * 12.0));`)
+    }
+    m.customProgramCacheKey = () => 'epicEgg'
+  }
   matCache.set(key, m)
   return m
 }
@@ -194,14 +208,17 @@ const glintMat = () => (glint ??= new THREE.MeshBasicMaterial({ vertexColors: tr
 
 /** Egg mesh ~0.55 m tall at scale 1, origin at its base. Shell pattern/colours from the creature def, look by mutation. */
 export function buildEgg(egg: EggData, scale = 1): THREE.Group {
+  const epic = egg.rarity === 'epic'
+  if (epic) scale *= 1.1 // epic eggs stand out in the nest
   const def = CREATURE_BY_ID[egg.creatureId]
   const g = new THREE.Group()
   const [c0, c1] = def ? def.eggColors : (['#fff6e0', '#ff9a3c'] as [string, string])
   const pattern = def ? def.eggPattern : 'spots'
   const rare = egg.rarity === 'rare'
   const tex = texture(pattern, c0, c1, egg.mutation, rare)
-  const key = `${pattern}|${c0}|${c1}|${egg.mutation}|${rare}`
-  const shell = new THREE.Mesh(shellGeo(), shellMat(tex, key, egg.mutation))
+  const key = `${pattern}|${c0}|${c1}|${egg.mutation}|${rare}|${epic}`
+  const shell = new THREE.Mesh(shellGeo(), shellMat(tex, key, egg.mutation, epic))
+  if (epic) shell.onBeforeRender = () => { epicT.value = performance.now() / 1000 }
   shell.scale.setScalar(scale)
   shell.position.y = (H / 2) * scale
   const hull = new THREE.Mesh(shellGeo(), hullMat())

@@ -17,7 +17,7 @@ function setup(tweak?: (s: ReturnType<typeof freshState>) => void) {
   tweak?.(state)
   const events = new Events<GameEvents>()
   const log: { type: string; payload: any }[] = []
-  for (const t of ['hatch', 'incubator:ready', 'coins', 'creature:pat', 'request:done', 'request:progress', 'project:funded', 'stamp', 'upgrade', 'creature:retire'] as const) {
+  for (const t of ['hatch', 'incubator:ready', 'coins', 'creature:pat', 'request:done', 'request:progress', 'project:funded', 'stamp', 'toast', 'upgrade', 'creature:retire'] as const) {
     events.on(t, (payload) => log.push({ type: t, payload }))
   }
   const home = new Home(state, events, new Rng(7))
@@ -181,6 +181,19 @@ describe('hatching', () => {
     for (const id of ['buttonback', 'tasselhop', 'cloverhorn']) home.hatch(0, ready(home, state, egg(id)))
     expect(state.stamps).toContain('allMeadow')
     expect(bookSummary(state).found).toBe(3)
+  })
+  it('epics: own stamp + toast on first hatch, allEpics at four, no allMeadow credit', () => {
+    const { home, state, log } = setup()
+    const ids = ['mistlewick', 'puddlequill', 'lanterncub', 'starhoof']
+    home.hatch(0, ready(home, state, { ...egg('mistlewick'), rarity: 'epic' }))
+    expect(state.stamps).toContain('epic:mistlewick')
+    expect(state.stamps).not.toContain('allMeadow')
+    expect(log.filter((l) => l.type === 'toast')).toHaveLength(1)
+    home.hatch(0, ready(home, state, { ...egg('mistlewick'), rarity: 'epic' }))
+    expect(log.filter((l) => l.type === 'toast')).toHaveLength(1)
+    expect(state.stamps).not.toContain('allEpics')
+    for (const id of ids.slice(1)) home.hatch(0, ready(home, state, { ...egg(id), rarity: 'epic' }))
+    expect(state.stamps).toContain('allEpics')
   })
   it('hatching pulls the next basket egg into the free slot', () => {
     const { home, state } = setup()

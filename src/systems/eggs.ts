@@ -81,7 +81,18 @@ export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1, starryMu
   return 'plain'
 }
 
-export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1, starryMult = 1): EggData {
+export const EPIC_CHANCE = 1 / 12
+
+/** The biome's epic, if its condition holds right now (phase match or festival on). */
+export function activeEpic(biome: BiomeId, phase: DayPhase, festival: boolean): string | null {
+  const c = CREATURES.find((x) => x.biome === biome && x.rarity === 'epic' && x.only)
+  if (!c?.only) return null
+  return (c.only.phase !== undefined && c.only.phase === phase) || (c.only.festival === true && festival) ? c.id : null
+}
+
+export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1, starryMult = 1, festival = false): EggData {
+  const epic = activeEpic(biome, phase, festival)
+  if (epic && rng.chance(EPIC_CHANCE)) return { id, creatureId: epic, biome, rarity: 'epic', mutation: rollMutation(rng, phase, goldenMult, starryMult) }
   const rarity = rollRarity(rng, biome)
   return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase, goldenMult, starryMult) }
 }
@@ -163,7 +174,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
 
   const festival = createFestival(ctx)
   const rollNestEgg = (biome: BiomeId) =>
-    rollEgg(rng, biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1, festival.on ? FESTIVAL_STARRY_MULT : 1)
+    rollEgg(rng, biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1, festival.on ? FESTIVAL_STARRY_MULT : 1, festival.on)
 
   const freeSlot = (n: NestRt) => n.slots.indexOf(null)
 

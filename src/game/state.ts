@@ -107,7 +107,7 @@ function egg(v: unknown): EggData | null {
     id: typeof v.id === 'string' ? v.id : `e${Math.random().toString(36).slice(2, 8)}`,
     creatureId: v.creatureId,
     biome: typeof v.biome === 'string' && v.biome in BIOME_DEFS ? (v.biome as EggData['biome']) : def.biome,
-    rarity: v.rarity === 'common' || v.rarity === 'uncommon' || v.rarity === 'rare' ? v.rarity : def.rarity,
+    rarity: v.rarity === 'common' || v.rarity === 'uncommon' || v.rarity === 'rare' || v.rarity === 'epic' ? v.rarity : def.rarity,
     mutation: mutationOf(v.mutation),
   }
   if (typeof v.ribbon === 'string' && (RIVALS as readonly string[]).includes(v.ribbon)) e.ribbon = v.ribbon as RivalId

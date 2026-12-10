@@ -83,6 +83,7 @@ button.chip:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 .egg { display: inline-block; width: 26px; height: 32px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; border: 3px solid var(--ink); background: linear-gradient(135deg, var(--a), var(--b)); flex: none; box-shadow: inset -3px -4px 0 rgba(43, 29, 58, 0.15); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 99px; border: 2px solid var(--ink); font-size: calc(12px * var(--fs, 1)); font-weight: 800; background: var(--tint, #fff); }
 .badge.rar-common { background: #c8f3b8; } .badge.rar-uncommon { background: #bfe6ff; } .badge.rar-rare { background: #ffc4de; }
+.badge.rar-epic { background: linear-gradient(135deg, #6a2fc4, #b07cf0 55%, #ffd23f); color: #fff; -webkit-text-stroke: 0.6px var(--ink); paint-order: stroke fill; }
 
 /* ---------- bottom-right controls ---------- */
 .br { position: absolute; right: calc(var(--safe-right) + 14px); bottom: calc(var(--safe-bottom) + 14px); display: flex; align-items: flex-end; gap: 14px; flex-direction: row; }
@@ -172,6 +173,7 @@ button.chip:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 .tile { aspect-ratio: 1; border: 3px solid var(--ink); border-radius: 18px; background: linear-gradient(160deg, #fff, #ffe9c2); box-shadow: 0 4px 0 var(--ink); padding: 0; cursor: pointer; display: grid; place-items: center; position: relative; overflow: hidden; transition: transform 0.15s cubic-bezier(.3, 2, .5, 1); }
 .tile:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .tile img, .portrait img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.tile.dark.epic { background: linear-gradient(160deg, #4a3a8c, #1f1646); }
 .tile.dark { background: linear-gradient(160deg, #a894d6, #7a64ac); }
 .tile.dark img { filter: brightness(0) opacity(0.4); }
 .tile .q { position: absolute; font-size: calc(38px * var(--fs, 1)); color: #fff; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
@@ -204,7 +206,7 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 .rays { position: absolute; left: 50%; top: 46%; width: 520px; height: 520px; margin: -260px 0 0 -260px; background: repeating-conic-gradient(rgba(255, 210, 63, 0.55) 0 10deg, transparent 10deg 20deg); border-radius: 50%; -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 68%); mask-image: radial-gradient(circle, #000 20%, transparent 68%); pointer-events: none; opacity: 0; animation: rayin 0.5s 1s forwards, spin 14s linear 1s infinite; }
 .rv-in { animation: rvin 0.45s var(--d, 1.25s) cubic-bezier(.3, 1.6, .5, 1) both; }
 .rv-banner { position: relative; z-index: 1; --d: 1s; --b: #fff; padding: 3px 12px; background: var(--b); border-bottom: 3px solid var(--ink); border-radius: 22px 22px 0 0; text-align: center; font-size: calc(15px * var(--fs, 1)); font-weight: 800; letter-spacing: 1.5px; }
-.reveal .new { position: absolute; z-index: 3; right: 10px; top: 32px; --d: 1.5s; display: inline-block; background: var(--pink); color: #fff; border: 3px solid var(--ink); border-radius: 99px; padding: 0 12px; font-size: calc(14px * var(--fs, 1)); rotate: 4deg; animation: rvin 0.45s 1.5s cubic-bezier(.3, 1.6, .5, 1) both, bump 0.8s 2.2s infinite; }
+.reveal .new { position: absolute; z-index: 3; right: 22px; top: -16px; --d: 1.5s; display: inline-block; background: var(--pink); color: #fff; border: 3px solid var(--ink); border-radius: 99px; padding: 0 12px; font-size: calc(14px * var(--fs, 1)); rotate: 4deg; animation: rvin 0.45s 1.5s cubic-bezier(.3, 1.6, .5, 1) both, bump 0.8s 2.2s infinite; }
 .rv-main { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 16px 0; text-align: center; }
 .stage { position: relative; flex: none; width: min(180px, 34vh); aspect-ratio: 1; display: grid; place-items: center; }
 .stage > * { grid-area: 1 / 1; }
@@ -514,3 +516,11 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 .note.festival { background: #ffe3a3; white-space: normal; border-radius: 18px; text-align: center; max-width: min(520px, 92vw); padding: 6px 16px; }
 .note.festival b { font-size: calc(15px * var(--fs, 1)); font-weight: 700; }
 .pill.lantern { background: #ffe3a3; animation: bump 2s infinite; }
+
+/* epic reveal flourish */
+.reveal.epic { box-shadow: 0 8px 0 var(--ink), 0 0 0 5px #b07cf0, 0 0 40px 10px rgba(176, 124, 240, 0.8); }
+.reveal.epic .rv-banner { background: linear-gradient(100deg, #6a2fc4, #b07cf0, #ffd23f, #b07cf0, #6a2fc4); background-size: 250% 100%; color: #fff; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; animation: epicshine 2.4s linear infinite; }
+.reveal.epic .rays { background: repeating-conic-gradient(rgba(176, 124, 240, 0.6) 0 10deg, rgba(255, 210, 63, 0.5) 10deg 20deg); }
+@keyframes epicshine { to { background-position: -250% 0; } }
+.epicsoon { position: fixed; left: 12px; top: 68px; max-width: 34vw; white-space: normal; line-height: 1.15; background: #efe1ff; z-index: 5; }
+@media (prefers-reduced-motion: reduce) { .reveal.epic .rv-banner { animation: none; } }
