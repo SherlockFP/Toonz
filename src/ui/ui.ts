@@ -9,7 +9,7 @@ import { BIOMES, MUTATIONS } from '../data/types'
 import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
 import { SAVE_KEY, freshState } from '../game/state'
-import { stampLabel, type Home, type OfflineReport } from '../systems/home'
+import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../systems/home'
 import { S } from './i18n'
 import './ui.css'
 
@@ -107,7 +107,6 @@ const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗
 interface MigrationPreview { available: boolean; reason: string; feathersGain: number; keeps: string[]; resets: string[] }
 type HomeMigration = { migrationPreview(): MigrationPreview; migrate(): void }
 const MIGRATE_BIOME_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
-const MIGRATE_HATCHES = 25
 const FAREWELL_LINES = S.farewell
 
 type PanelKind = 'board' | 'book' | 'settings' | 'wardrobe'

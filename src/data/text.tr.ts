@@ -558,20 +558,20 @@ export const WELCOME_TR: Record<string, string> = {
 }
 
 /** Village projects and yard upgrades (names + blurbs), applied by src/data/economy.ts when LANG === 'tr'. */
-export const PROJECT_TR: Record<string, { name: string; blurb: string }> = {
-  hedgeGap: { name: 'Çit Aralığını Buda', blurb: 'Tansy çitin içinden kestirme olduğuna yemin ediyor. Var. Sadece epey dikenli.' },
-  boardwalk: { name: 'İskeleyi Onar', blurb: 'Üç tahta eksik, biri de aslında kapı. Onar, bataklık açılsın.' },
-  porchSwing: { name: 'Sundurma Salıncağı Yap', blurb: 'Ağıl bekleyen yaratıklar güzel bir yerde otursun. Hollis\'in salıncaklar hakkında fikirleri var.' },
-  lanterns: { name: 'Fener Yolunu Yak', blurb: 'Nell bahardan beri bunun için reçel kavanozu biriktiriyor. Orman açılsın.' },
-  bigBell: { name: 'Büyük Çanı As', blurb: 'Çalınca kaçak altın yumurtalar ortaya çıkmaya başlar. Kimse nedenini bilmiyor. Pim gelenek diyor.' },
-  ladder: { name: 'İp Merdiveni As', blurb: 'Bram uçurumu iki kez, ipi üç kez ölçtü. Kayalıklar açılsın.' },
+export const PROJECT_TR: Record<string, { name: string; blurb: string; by?: string }> = {
+  hedgeGap: { by: 'Tansy', name: 'Çit Aralığını Buda', blurb: 'Tansy çitin içinden kestirme olduğuna yemin ediyor. Var. Sadece epey dikenli.' },
+  boardwalk: { by: 'Kayıkçı Wren', name: 'İskeleyi Onar', blurb: 'Üç tahta eksik, biri de aslında kapı. Onar, bataklık açılsın.' },
+  porchSwing: { by: 'Hollis Dede', name: 'Sundurma Salıncağı Yap', blurb: 'Ağıl bekleyen yaratıklar güzel bir yerde otursun. Hollis\'in salıncaklar hakkında fikirleri var.' },
+  lanterns: { by: 'Nell', name: 'Fener Yolunu Yak', blurb: 'Nell bahardan beri bunun için reçel kavanozu biriktiriyor. Orman açılsın.' },
+  bigBell: { by: 'Muhtar Pim', name: 'Büyük Çanı As', blurb: 'Çalınca kaçak altın yumurtalar ortaya çıkmaya başlar. Kimse nedenini bilmiyor. Pim gelenek diyor.' },
+  ladder: { by: 'Bram', name: 'İp Merdiveni As', blurb: 'Bram uçurumu iki kez, ipi üç kez ölçtü. Kayalıklar açılsın.' },
 }
 export const UPGRADE_TR: Record<string, { name: string; blurb: string }> = {
   pens: { name: 'Bir Ağıl Daha', blurb: 'Bahçende bir yaratığa daha yer.' },
   nursery: { name: 'İkinci El Kuluçka Makinesi', blurb: 'Aynı anda iki yumurta kuluçkala. Sonra üç.' },
   lamp: { name: 'Sıcak Lamba', blurb: 'Her seviyede yumurtalar %12 daha hızlı çatlar.' },
   paws: { name: 'Sessiz Patiler', blurb: 'Bekçiler seni daha geç fark eder.' },
-  pockets: { name: 'Derin Cepler', blurb: 'Bir berry daha taşı.' },
+  pockets: { name: 'Derin Cepler', blurb: 'Bir böğürtlen daha taşı.' },
 }
 
 export const SYS: SysText = {
