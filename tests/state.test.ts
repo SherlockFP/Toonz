@@ -252,3 +252,23 @@ describe('loadState / writeState', () => {
     expect(() => writeState(freshState(NOW), NOW)).not.toThrow()
   })
 })
+
+describe('post-launch fields survive a reload', () => {
+  it('keeps quest, milestones, counters, finds, decor and daily', () => {
+    const s = freshState(T0_RELOAD)
+    s.quest = 3
+    s.milestones = ['clean1']
+    s.counters = { photos: 2 }
+    s.finds = { pebble: 1 }
+    s.decor = { owned: ['lantern'], placed: [{ item: 'lantern', slot: 2, rot: 1 }] }
+    s.daily = { last: '2026-12-10', stored: 2 }
+    const back = migrate(JSON.parse(JSON.stringify(s)), T0_RELOAD)
+    expect(back.quest).toBe(3)
+    expect(back.milestones).toEqual(['clean1'])
+    expect(back.counters).toEqual({ photos: 2 })
+    expect(back.finds).toEqual({ pebble: 1 })
+    expect(back.decor).toEqual({ owned: ['lantern'], placed: [{ item: 'lantern', slot: 2, rot: 1 }] })
+    expect(back.daily).toEqual({ last: '2026-12-10', stored: 2 })
+  })
+})
+const T0_RELOAD = 1_700_000_000_000

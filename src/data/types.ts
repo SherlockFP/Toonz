@@ -136,6 +136,8 @@ export interface EggData {
   biome: BiomeId
   rarity: Rarity
   mutation: MutationId
+  /** risk dial: heavy (x3 hatch coins, slower carry, louder), shiny (seen from twice as far), wobbly (drops on a full-tilt dash) */
+  quirk?: 'heavy' | 'shiny' | 'wobbly'
   /** dare egg: a ribbon tied by this rival; banking it first wins the dare */
   ribbon?: RivalId
 }

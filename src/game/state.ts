@@ -51,6 +51,12 @@ export interface GameState {
   /** prestige: feathers earned from Migrations (permanent), and how many Migrations so far */
   feathers: number
   season: number
+  /** yard decorations placed on lawn slots; owned = decoration ids unlocked */
+  decor: { placed: { item: string; slot: number; rot: number }[]; owned: string[] }
+  /** daily basket: last local date picked (YYYY-MM-DD) and stored picks (max 2) */
+  daily: { last: string; stored: number }
+  /** pocket finds collected: id -> count */
+  finds: Record<string, number>
   /** first-10-minutes quest strip step (0..6), -1 = finished */
   quest: number
   /** earned milestone ids */
@@ -89,6 +95,9 @@ export function freshState(now = Date.now()): GameState {
     },
     stats: { hatches: 0, cleanRuns: 0, catches: 0, tags: 0, pats: 0, runs: 0 },
     buddy: null,
+    decor: { placed: [], owned: [] },
+    daily: { last: '', stored: 1 },
+    finds: {},
     quest: 0,
     milestones: [],
     counters: {},
@@ -186,6 +195,21 @@ export function migrate(raw: unknown, now = Date.now()): GameState {
     s.wardrobe = { hat, colour: typeof w.colour === 'string' && /^#[0-9a-f]{6}$/i.test(w.colour) ? w.colour : base.wardrobe.colour, owned: [...owned] }
     const buddy = typeof raw.buddy === 'string' ? raw.buddy : null
     s.buddy = buddy && s.pens.some((c) => c.uid === buddy) ? buddy : null
+    // fields added after v1 launch: keep them across reloads (missing -> fresh defaults)
+    s.quest = typeof raw.quest === 'number' && Number.isInteger(raw.quest) && raw.quest >= -1 && raw.quest <= 6 ? raw.quest : base.quest
+    s.milestones = strs(raw.milestones)
+    s.counters = {}
+    if (isObj(raw.counters)) for (const [k, n] of Object.entries(raw.counters)) if (typeof n === 'number' && Number.isFinite(n) && n >= 0) s.counters[k] = Math.floor(n)
+    s.finds = {}
+    if (isObj(raw.finds)) for (const [k, n] of Object.entries(raw.finds)) if (typeof n === 'number' && Number.isFinite(n) && n > 0) s.finds[k] = Math.floor(n)
+    const dc = isObj(raw.decor) ? raw.decor : {}
+    s.decor = {
+      owned: strs(dc.owned),
+      placed: list(dc.placed).filter(isObj).filter((p) => typeof p.item === 'string' && Number.isInteger(p.slot) && (p.slot as number) >= 0)
+        .map((p) => ({ item: p.item as string, slot: p.slot as number, rot: num(p.rot, 0) })),
+    }
+    const dy = isObj(raw.daily) ? raw.daily : {}
+    s.daily = { last: typeof dy.last === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dy.last) ? dy.last : '', stored: Math.min(2, count(dy.stored, base.daily.stored)) }
     s.tutorial = typeof raw.tutorial === 'number' && Number.isInteger(raw.tutorial) && raw.tutorial >= -1 && raw.tutorial <= 4 ? raw.tutorial : 0
     const se = isObj(raw.settings) ? raw.settings : {}
     for (const k of Object.keys(base.settings) as (keyof GameState['settings'])[]) {

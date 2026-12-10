@@ -58,6 +58,10 @@ export interface GameEvents {
   'sprint': { carrying: boolean }
   'quest:step': { step: number; total: number }
   'milestone': { id: string; label: string }
+  'find': { id: string; label: string; at: Vec2 }
+  'decor': { owned: string[] }
+  'daily': { reward: string }
+  'villager:talk': { id: string; line: string }
   'buddy:set': { uid: string | null }
   'wardrobe': { hat: string; colour: string }
   'unlock': { item: string; label: string }
