@@ -111,8 +111,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const systems: System[] = [eggs, playerSys, rivals, guardians, villagers, yard, world, daily, finds, statues, ctx.fx, audio, ui]
 
-  // ---------- camera follow (fixed yaw looking north, ~52° pitch, lead in travel direction)
-  const camOffset = new THREE.Vector3(0, 11.5, 9)
+  // ---------- camera follow (~42° pitch, player-orbitable yaw + zoom, lead in travel direction)
+  const camOffset = new THREE.Vector3(0, 9.5, 10.5)
+  const UP = new THREE.Vector3(0, 1, 0)
+  let camYaw = 0
+  let camZoom = 1
   const lead = new THREE.Vector3()
   const camTarget = new THREE.Vector3().copy(player.pos)
   const placeCamera = (dt: number, snap = false) => {
@@ -121,9 +124,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const pull = aspect < 1 ? 1.45 : aspect < 1.4 ? 1.15 : 1
     const want = new THREE.Vector3(Math.sin(player.facing) * -2.2 * Math.min(1, player.speed / 5), 0, -Math.cos(player.facing) * 2.6 * Math.min(1, player.speed / 5))
     lead.lerp(want, snap ? 1 : 1 - Math.exp(-dt * 2.5))
-    // look ahead (north): the danger is up-screen, so keep the keeper in the lower third
-    const goal = new THREE.Vector3().copy(player.pos).add(lead)
-    goal.z -= 2
+    // look ahead along the camera's forward so the keeper sits in the lower third
+    const fwd = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw))
+    const goal = new THREE.Vector3().copy(player.pos).add(lead).addScaledVector(fwd, 2)
     // near a guardian, frame both of you so its cone and '?' stay on screen
     let near: THREE.Vector3 | null = null
     let nd = 14
@@ -134,7 +137,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (near) goal.lerp(near, 0.25 * (1 - nd / 14) + 0.05)
     camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
     if (focusAt) camTarget.lerp(focusAt, focusW * (1 - Math.exp(-dt * 6)))
-    camera.position.copy(camTarget).addScaledVector(camOffset, pull * (1 - dollyNow))
+    camera.position.copy(camTarget).addScaledVector(camOffset.clone().applyAxisAngle(UP, camYaw), pull * camZoom * (1 - dollyNow))
     if (ctx.photo.on) {
       // photo mode: orbit around the keeper at a lower, closer angle (zoom 0.45..1.4, yaw in radians)
       const z = THREE.MathUtils.clamp(ctx.photo.zoom, 0.45, 1.4)
@@ -148,7 +151,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       camera.position.x += (Math.random() - 0.5) * a
       camera.position.y += (Math.random() - 0.5) * a
     }
-    camera.lookAt(camTarget.x, camTarget.y + 0.6, camTarget.z - 1.5)
+    camera.lookAt(camTarget.x + fwd.x * 1.5, camTarget.y + 0.6, camTarget.z + fwd.z * 1.5)
   }
 
   // ---------- juice: hit-stop + shake on a catch, a breath of slow-mo on a near miss
@@ -256,6 +259,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
     input.enabled = !ctx.modal
     input.setLeftHanded(state.settings.leftHanded)
+    if (!ctx.modal && !ctx.photo.on) {
+      const look = input.consumeLook(raw)
+      camYaw += look.yaw
+      camZoom = THREE.MathUtils.clamp(camZoom + look.zoom, 0.7, 1.4)
+    } else input.consumeLook(raw)
+    input.camYaw = camYaw
     input.update()
 
     const now = Date.now()

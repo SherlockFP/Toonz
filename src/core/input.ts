@@ -18,6 +18,13 @@ export class Input {
   private origin = { x: 0, y: 0 }
   private stickVec = { x: 0, y: 0 }
   private zone: HTMLDivElement
+  /** right half: drag to orbit the camera, pinch to zoom */
+  private lookZone: HTMLDivElement
+  private lookPts = new Map<number, { x: number; y: number }>()
+  private lookYaw = 0
+  private lookZoom = 0
+  /** camera yaw set by Game: the stick is camera-relative */
+  camYaw = 0
   private base: HTMLDivElement
   private knob: HTMLDivElement
 
@@ -31,6 +38,35 @@ export class Input {
     this.base.appendChild(this.knob)
     this.zone.appendChild(this.base)
     root.appendChild(this.zone)
+    this.lookZone = document.createElement('div')
+    this.lookZone.className = 'look-zone'
+    root.appendChild(this.lookZone)
+    this.lookZone.addEventListener('pointerdown', (e) => {
+      if (!this.enabled) return
+      this.lookZone.setPointerCapture(e.pointerId)
+      this.lookPts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    })
+    this.lookZone.addEventListener('pointermove', (e) => {
+      const p = this.lookPts.get(e.pointerId)
+      if (!p) return
+      if (this.lookPts.size === 1) this.lookYaw -= (e.clientX - p.x) * 0.008
+      else {
+        const [a, b] = [...this.lookPts.values()]
+        const before = Math.hypot(a.x - b.x, a.y - b.y)
+        p.x = e.clientX
+        p.y = e.clientY
+        const [c, d] = [...this.lookPts.values()]
+        this.lookZoom -= (Math.hypot(c.x - d.x, c.y - d.y) - before) * 0.004
+        return
+      }
+      p.x = e.clientX
+      p.y = e.clientY
+    })
+    const endLook = (e: PointerEvent) => this.lookPts.delete(e.pointerId)
+    this.lookZone.addEventListener('pointerup', endLook)
+    this.lookZone.addEventListener('pointercancel', endLook)
+    this.lookZone.addEventListener('lostpointercapture', endLook)
+    window.addEventListener('wheel', (e) => { if (this.enabled) this.lookZoom += e.deltaY * 0.0012 }, { passive: true })
 
     this.zone.addEventListener('pointerdown', this.onDown)
     this.zone.addEventListener('pointermove', this.onMove)
@@ -55,6 +91,19 @@ export class Input {
 
   setLeftHanded(on: boolean): void {
     this.zone.classList.toggle('right', on)
+    this.lookZone.classList.toggle('left', on)
+  }
+
+  /** camera input since the last call: yaw radians (drag / Z,C keys) and zoom delta (pinch / wheel) */
+  consumeLook(dt: number): { yaw: number; zoom: number } {
+    let yaw = this.lookYaw
+    if (this.enabled) {
+      if (this.keys.has('KeyZ')) yaw += dt * 2.2
+      if (this.keys.has('KeyC')) yaw -= dt * 2.2
+    }
+    const out = { yaw, zoom: this.lookZoom }
+    this.lookYaw = this.lookZoom = 0
+    return out
   }
 
   /** Called by HUD buttons and keyboard. Consumed once by `consume`. */
@@ -69,6 +118,7 @@ export class Input {
 
   /** Clear everything (app backgrounded, modal opened, respawn). */
   reset(): void {
+    this.lookPts.clear()
     this.pressed.clear()
     this.keys.clear()
     this.stickId = null
@@ -110,8 +160,10 @@ export class Input {
     }
     // remap so dead zone edge = 0
     const m = (mag - DEAD) / (1 - DEAD)
-    this.move.x = (x / mag) * m
-    this.move.z = (y / mag) * m
+    // stick is screen-relative: rotate by the camera yaw (0 = looking north)
+    const c = Math.cos(this.camYaw), s = Math.sin(this.camYaw)
+    this.move.x = ((x * c + y * s) / mag) * m
+    this.move.z = ((-x * s + y * c) / mag) * m
     this.move.mag = m
   }
 

@@ -114,3 +114,5 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
   five talkable villagers with idle tells and context barks, yard decorations (12 items, 8 lawn slots, cosmetic only) + bonded creatures wander,
   sleep at night and bring small gifts, daily basket (one pick per local day, stores 2, nothing expires), Pocket Finds (6 per biome, weather-gated,
   sets unlock decorations). Balance: heavy straight runs from 8 m caught ~77%, with a berry ~12%.
+- 2026-12-10 — Camera: player feedback "can't look around". Lower pitch (~42°), right-half drag orbits the camera (Z/C keys, mouse drag),
+  pinch / wheel zoom 0.7–1.4, stick is camera-relative. Photo mode keeps its own orbit.

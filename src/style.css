@@ -41,3 +41,6 @@ html, body {
   background: #fff; box-shadow: 0 4px 0 rgba(43, 29, 58, 0.25); transform: translate(-50%, -50%);
 }
 .fatal { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: var(--sky); color: #fff; font-size: 20px; padding: 24px; }
+/* right half: drag to look around, pinch to zoom (src/core/input.ts) */
+.look-zone { position: absolute; right: 0; top: 0; width: 50%; height: 100%; touch-action: none; z-index: 1; }
+.look-zone.left { right: auto; left: 0; }
