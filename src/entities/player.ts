@@ -4,7 +4,7 @@ import { RUN_THRESHOLD } from '../core/input'
 import { MOVE } from '../data/economy'
 import type { BiomeId } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
-import { BIOME_LAYOUT, biomeAt, inHidingCover, moveWithin } from '../game/layout'
+import { BIOME_LAYOUT, inHidingCover, keeperBiomeAt, moveWithin } from '../game/layout'
 import { flat } from '../render/toon'
 import type { EggSystem } from '../systems/eggs'
 import { installSignposts } from '../systems/runSignposts'
@@ -30,6 +30,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
   const buddy = createBuddy(ctx)
   events.on('wardrobe', () => {
     body.remove(rig.root)
+    rig.dispose()
     rig = buildKeeper(outfit())
     body.add(rig.root)
     carriedId = null // update() hands the carried egg to the new rig
@@ -59,7 +60,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
   events.on('guardian:catch', (e) => {
     if (e.target !== 'player' || respawning) return
     respawning = true
-    const cb = biomeAt(k.pos.x, k.pos.z)
+    const cb = keeperBiomeAt(k.pos.x, k.pos.z)
     if (cb !== 'village') caughtIn = cb
     k.stunned = 1
     ctx.state.stats.catches++
@@ -198,7 +199,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     }
 
     // ---- biome
-    const b = biomeAt(k.pos.x, k.pos.z)
+    const b = keeperBiomeAt(k.pos.x, k.pos.z)
     if (b !== lastBiome) {
       lastBiome = b
       events.emit('player:enterBiome', { biome: b })

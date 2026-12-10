@@ -19,6 +19,8 @@ export interface KeeperRig {
   /** parent an egg mesh into the arms (null clears) */
   setCarried(egg: THREE.Object3D | null): void
   emote(kind: 'happy' | 'shock' | 'whistle' | 'wave' | 'dizzy'): void
+  /** free the rig's geometry (materials and the egg-rim shell are shared); detaches any carried egg first */
+  dispose(): void
 }
 
 const INK = '#2b1d3a'
@@ -291,6 +293,10 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     emote(kind) {
       const dur = { happy: 0.75, shock: 0.9, whistle: 1.2, wave: 1.5, dizzy: 1.6 }[kind]
       em = { kind, t: 0, dur }
+    },
+    dispose() {
+      this.setCarried(null)
+      root.traverse((o) => { if (o !== rim && (o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose() })
     },
   }
 }

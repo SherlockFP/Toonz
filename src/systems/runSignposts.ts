@@ -1,6 +1,7 @@
 // Signposts: empty-handed fast travel between the player yard and the forks of biomes entered this session.
 import * as THREE from 'three'
 import { BIOME_DEFS } from '../data/creatures'
+import { SYS } from '../data/text'
 import { BIOMES, type BiomeId } from '../data/types'
 import type { Ctx } from '../game/context'
 import { BIOME_GATE, BIOME_LAYOUT } from '../game/layout'
@@ -67,7 +68,7 @@ export function installSignposts(ctx: Ctx, teleport: (x: number, z: number) => v
       if (s.biome && !isOpen(s.biome)) continue
       const d = Math.hypot(p.pos.x - s.x, p.pos.z - s.z)
       if (d > REACH) continue
-      if (s.biome) return { label: 'Home', priority: 1, dist: d, run: () => go(HOME_AT.x, HOME_AT.z, s.biome!, 'Home sweet yard') }
+      if (s.biome) return { label: 'Home', priority: 1, dist: d, run: () => go(HOME_AT.x, HOME_AT.z, s.biome!, SYS.homeSweet) }
       const dests = BIOMES.filter((b) => visited.has(b) && isOpen(b))
       if (!dests.length) return null
       return {

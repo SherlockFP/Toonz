@@ -175,7 +175,7 @@ export function migrate(raw: unknown, now = Date.now()): GameState {
     s.wardrobe = { hat, colour: typeof w.colour === 'string' && /^#[0-9a-f]{6}$/i.test(w.colour) ? w.colour : base.wardrobe.colour, owned: [...owned] }
     const buddy = typeof raw.buddy === 'string' ? raw.buddy : null
     s.buddy = buddy && s.pens.some((c) => c.uid === buddy) ? buddy : null
-    s.tutorial = typeof raw.tutorial === 'number' && Number.isInteger(raw.tutorial) && raw.tutorial >= -1 ? raw.tutorial : 0
+    s.tutorial = typeof raw.tutorial === 'number' && Number.isInteger(raw.tutorial) && raw.tutorial >= -1 && raw.tutorial <= 4 ? raw.tutorial : 0
     const se = isObj(raw.settings) ? raw.settings : {}
     for (const k of Object.keys(base.settings) as (keyof GameState['settings'])[]) {
       if (k === 'textSize') continue
@@ -219,8 +219,11 @@ export function writeState(s: GameState, now = Date.now()): void {
   s.lastSeen = now
   try {
     const prev = localStorage.getItem(SAVE_KEY)
-    if (prev && parse(prev, now)) localStorage.setItem(SAVE_KEY + '.prev', prev)
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
+    // backup second: a quota failure here must never cost the real save
+    if (prev && parse(prev, now)) {
+      try { localStorage.setItem(SAVE_KEY + '.prev', prev) } catch { /* no room for a backup */ }
+    }
   } catch {
     // storage full or blocked (private mode): keep playing, nothing else to do
   }

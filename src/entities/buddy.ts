@@ -43,7 +43,7 @@ export function createBuddy(ctx: Ctx) {
 
   const snap = () => { pos.set(k.pos.x + Math.sin(k.facing) * FOLLOW, 0, k.pos.z + Math.cos(k.facing) * FOLLOW) }
   const rebuild = () => {
-    if (rig) { holder.remove(rig.root); rig = null }
+    if (rig) { holder.remove(rig.root); rig.dispose(); rig = null }
     uid = ctx.state.buddy
     const c = ctx.state.pens.find((p) => p.uid === uid)
     const def = c && CREATURE_BY_ID[c.defId]

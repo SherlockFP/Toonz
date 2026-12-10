@@ -552,7 +552,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       }
     }
     const finish = () => {
-      for (const s of shells) root.remove(s.mesh)
+      for (const s of shells) { root.remove(s.mesh); s.mesh.geometry.dispose() }
       if (cer.pop) drop(cer.pop)
       slot.cer = null
       const at = cer.pop?.holder.position
@@ -654,7 +654,12 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const inc = state.incubators[s.i]
     const egg = inc?.egg ?? null
     if ((egg?.id ?? null) !== s.eggId) {
-      if (s.egg) { s.group.remove(s.egg); s.egg = null }
+      if (s.egg) {
+        s.group.remove(s.egg)
+        // shared shell is a LatheGeometry; only per-egg decor is disposable
+        s.egg.traverse((o) => { if (o instanceof THREE.Mesh && !(o.geometry instanceof THREE.LatheGeometry)) o.geometry.dispose() })
+        s.egg = null
+      }
       s.eggId = egg?.id ?? null
       if (egg) {
         s.egg = buildEgg(egg, 1.1)

@@ -28,3 +28,4 @@ export const HATCH_LINES: typeof EN.HATCH_LINES = T.HATCH_LINES
 export const LETTER: typeof EN.LETTER = T.LETTER
 export const STAMPS: typeof EN.STAMPS = T.STAMPS
 export const UI_TEXT: typeof EN.UI_TEXT = T.UI_TEXT
+export const SYS: typeof EN.SYS = T.SYS

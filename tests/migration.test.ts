@@ -125,6 +125,14 @@ describe('migrate', () => {
     expect(home.buyUpgrade('nursery')).toBe(true)
     expect(state.incubators).toHaveLength(3)
   })
+  it('with 6 feathers the nursery stops at the 3 incubator slots the yard has', () => {
+    const { state, home } = setup((s) => { s.feathers = 4 })
+    home.migrate()
+    state.coins = 1e6
+    expect(home.buyUpgrade('nursery')).toBe(true)
+    expect(home.buyUpgrade('nursery')).toBe(false)
+    expect(state.incubators).toHaveLength(3)
+  })
   it('10 feathers double the golden chance', () => {
     const { state, home } = setup()
     expect(home.goldenChanceMult()).toBe(1)

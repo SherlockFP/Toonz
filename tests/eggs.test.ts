@@ -72,8 +72,9 @@ describe('dare bookkeeping', () => {
     for (let i = 0; i < 7; i++) applyDareWin(st, 'nell')
     expect(st.rivals.nell.beat).toBe(5)
     expect(applyDareWin(st, 'nell').unlock).toBeNull()
+    expect(applyDareWin(st, 'nell').story).toBeNull() // finale card plays once
     expect(new Set(st.wardrobe.owned).size).toBe(st.wardrobe.owned.length)
     expect(DARE_BIOME.nell).toBe('woods')
-    expect(st.coins).toBe(1600 * 8)
+    expect(st.coins).toBe(1600 * 9)
   })
 })

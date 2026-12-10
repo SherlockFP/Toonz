@@ -450,6 +450,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
 
   /** generic backdrop + card; returns close fn */
   const showCard = (card: HTMLElement, onClose?: () => void, dismissOnBackdrop = true) => {
+    if (ctx.photo.on) setPhoto(false) // cards are hidden in photo mode
     const bd = h('div', 'backdrop')
     bd.appendChild(card)
     root.appendChild(bd)
@@ -575,7 +576,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (panel) panel.close()
     kind = k
     if (tb) tab[k] = tb
-    bookDetail = null; confirmUid = null; editUid = null; resetStep = 0
+    bookDetail = null; confirmUid = null; editUid = null; resetStep = 0; migConfirm = false
     const card = h('div', `panel${k === 'settings' ? ' narrow' : k === 'wardrobe' ? ' narrow wardpanel' : ' fixed'}`)
     titleEl = h('h2')
     tabsEl = h('div', 'tabs')
@@ -606,7 +607,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     tabsEl.replaceChildren(
       ...TABS[kind].map(([id, label]) => {
         const b = h('button', `tab${tab[kind] === id ? ' on' : ''}`, label)
-        b.addEventListener('click', () => { tab[kind] = id; bookDetail = null; confirmUid = null; renderPanel(true) })
+        b.addEventListener('click', () => { tab[kind] = id; bookDetail = null; confirmUid = null; migConfirm = false; renderPanel(true) })
         return b
       }),
     )
@@ -697,7 +698,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const g = h('div', 'grid')
     for (const u of Object.values(UPGRADES)) {
       const lvl = st.upgrades[u.id]
-      const maxed = lvl >= u.maxLevel
+      const maxed = lvl >= u.maxLevel || !Number.isFinite(home.upgradeCost(u.id))
       const cost = home.upgradeCost(u.id)
       const pips = h('div', 'pips')
       for (let i = 0; i < u.maxLevel; i++) pips.append(h('i', i < lvl ? 'on' : ''))
@@ -774,7 +775,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     sky.append(lines, done)
     overlays++; syncModal()
     root.append(sky)
-    ok.addEventListener('click', () => { sky.classList.add('out'); setTimeout(() => sky.remove(), 400); overlays--; syncModal() })
+    ok.addEventListener('click', () => { sky.classList.add('out'); setTimeout(() => sky.remove(), 400); overlays--; syncModal() }, { once: true })
   })
 
   // ---- Book
@@ -988,7 +989,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
         if (resetStep === 1) { resetStep = 2; renderPanel(); return }
         // overwrite live state first so the pagehide autosave cannot bring the old save back
         Object.assign(st, freshState())
-        try { localStorage.removeItem(SAVE_KEY) } catch { /* storage blocked: nothing to remove */ }
+        try { for (const k of [SAVE_KEY, SAVE_KEY + '.prev', SAVE_KEY + '.corrupt']) localStorage.removeItem(k) } catch { /* storage blocked: nothing to remove */ }
         location.reload()
       })
       no.addEventListener('click', () => { resetStep = 0; renderPanel() })
@@ -1006,8 +1007,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
   })
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && panel) panel.close()
-    // keyboard players confirm the hatch reveal with the same key they hatch with
-    if (e.code === 'Space' || e.code === 'Enter') document.querySelector<HTMLElement>('.reveal .btn')?.click()
+    // keyboard players confirm the hatch reveal / letter / story beat with the same key they hatch with
+    if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) document.querySelector<HTMLElement>('.reveal .btn, .letter .btn, .comic')?.click()
   })
 
   // ================= event feedback =================
@@ -1328,7 +1329,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
         setText(walletCoins, fmt(st.coins))
         setText(walletBerries, `${st.berries}/${home.berriesMax()}`)
         panelTimer -= dt
-        if (panelTimer <= 0) { panelTimer = 0.3; if (panelSig() !== lastSig) renderPanel(); else syncFade() }
+        if (panelTimer <= 0) { panelTimer = 0.3; if (editUid === null && panelSig() !== lastSig) renderPanel(); else syncFade() }
       }
     },
   }

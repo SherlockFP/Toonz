@@ -341,6 +341,22 @@ describe('requests', () => {
     expect(state.requests.some((r) => r.kind === 'tagRival')).toBe(false)
     expect(state.requests.every((r) => r.kind !== 'bringBiome' || r.target === 'meadow')).toBe(true)
   })
+  it('a berry reward never lowers berries held above the cap', () => {
+    const { state, events, home } = setup()
+    state.berries = home.berriesMax() + 1
+    put(state, { need: 1, reward: { berries: 1 } })
+    events.emit('creature:pat', { uid: 'u', bondLevelUp: false })
+    expect(state.berries).toBe(home.berriesMax() + 1)
+  })
+  it('re-renders open request text and giver name for the current language', () => {
+    const state = freshState(T0)
+    state.tutorial = -1
+    state.requests = [{ id: 'r0', kind: 'bringMutation', by: 'Muhtar Pim', text: 'stale', target: 'dewy', need: 1, have: 0, reward: {} }]
+    const home = new Home(state, new Events<GameEvents>(), new Rng(1))
+    expect(state.requests[0].text).not.toBe('stale')
+    expect(state.requests[0].by).toBe('Mayor Pim')
+    expect(home.requests.open()).toHaveLength(3)
+  })
   it('completes, pays out, and replaces immediately', () => {
     const { state, events, log } = setup()
     state.berries = 0

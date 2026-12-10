@@ -16,6 +16,7 @@ interface Gate {
   /** 0 = fully closed look, 1 = fully open look */
   t: number
   onOpen?: () => void
+  onClose?: () => void
 }
 
 export interface Gates {
@@ -144,6 +145,7 @@ export function buildGates(ctx: Ctx, lamps: Lamp[], addMesh: (o: THREE.Object3D)
     const closed = mk(ps, cx, cz, 0.08, THREE.DoubleSide)
     const g: Gate = { project: 'lanterns', closed, opened: null, at: new THREE.Vector3(cx, 1.5, cz), burst: 'sparkle', isOpen: false, t: 0 }
     g.onOpen = () => lamps.filter((l) => l.group === 'woods').forEach((l) => (l.on = true))
+    g.onClose = () => lamps.filter((l) => l.group === 'woods').forEach((l) => (l.on = false))
     gates.push(g)
   }
 
@@ -258,6 +260,9 @@ export function buildGates(ctx: Ctx, lamps: Lamp[], addMesh: (o: THREE.Object3D)
         ctx.fx.burst(g.burst, g.at, 18)
         ctx.fx.burst('sparkle', g.at, 10)
         g.onOpen?.()
+      } else if (!want && g.isOpen) {
+        g.isOpen = false
+        g.onClose?.()
       }
     }
   }

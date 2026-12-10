@@ -188,6 +188,10 @@ function toonRamp(): THREE.DataTexture {
   return ramp
 }
 
+const decoCache = new Map<string, THREE.Mesh>()
+let glint: THREE.MeshBasicMaterial | null = null
+const glintMat = () => (glint ??= new THREE.MeshBasicMaterial({ vertexColors: true }))
+
 /** Egg mesh ~0.55 m tall at scale 1, origin at its base. Shell pattern/colours from the creature def, look by mutation. */
 export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   const def = CREATURE_BY_ID[egg.creatureId]
@@ -208,47 +212,54 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   shell.userData.noOutline = true
   g.add(shell)
 
-  // 3D bits: dew drops, moss tufts, golden glints
-  const R = rng(egg.creatureId.length * 131 + 7)
-  const b = new B(0, 0, 0, 0)
-  const at = (h: number, a: number, off = 1.0): [number, number, number] => [Math.cos(a) * radiusAt(h) * off * scale, h * H * scale, Math.sin(a) * radiusAt(h) * off * scale]
-  if (egg.mutation === 'dewy') {
-    for (let i = 0; i < 7; i++) {
-      const h = 0.25 + R() * 0.6
-      const a = R() * 6.28
-      const p = at(h, a, 0.97)
-      const r = (0.02 + R() * 0.018) * scale
-      b.sph('#d6f6ff', p, [r, r * 1.25, r], { ol: false, ao: 0 })
-      b.sph('#ffffff', [p[0] + Math.cos(a) * 0.01 * scale, p[1] + r * 0.4, p[2] + Math.sin(a) * 0.01 * scale], [r * 0.3, r * 0.3, r * 0.3], { ol: false, ao: 0 })
+  // 3D bits: dew drops, moss tufts, golden glints (the merged mesh is cached: eggs come and go, geometry must not leak)
+  const decoKey = `${egg.mutation}|${egg.creatureId.length}|${scale}`
+  let deco = decoCache.get(decoKey)
+  if (!deco && egg.mutation !== 'plain') {
+    const R = rng(egg.creatureId.length * 131 + 7)
+    const b = new B(0, 0, 0, 0)
+    const at = (h: number, a: number, off = 1.0): [number, number, number] => [Math.cos(a) * radiusAt(h) * off * scale, h * H * scale, Math.sin(a) * radiusAt(h) * off * scale]
+    if (egg.mutation === 'dewy') {
+      for (let i = 0; i < 7; i++) {
+        const h = 0.25 + R() * 0.6
+        const a = R() * 6.28
+        const p = at(h, a, 0.97)
+        const r = (0.02 + R() * 0.018) * scale
+        b.sph('#d6f6ff', p, [r, r * 1.25, r], { ol: false, ao: 0 })
+        b.sph('#ffffff', [p[0] + Math.cos(a) * 0.01 * scale, p[1] + r * 0.4, p[2] + Math.sin(a) * 0.01 * scale], [r * 0.3, r * 0.3, r * 0.3], { ol: false, ao: 0 })
+      }
+    } else if (egg.mutation === 'mossy') {
+      for (let i = 0; i < 6; i++) {
+        const h = 0.04 + R() * 0.3
+        const a = R() * 6.28
+        const p = at(h, a, 0.95)
+        const r = (0.04 + R() * 0.035) * scale
+        b.sph(R() > 0.5 ? '#5fae3a' : '#86d44e', p, [r, r * 0.8, r], { ol: false, ao: 0.2 })
+      }
+    } else if (egg.mutation === 'starry' || egg.mutation === 'golden') {
+      const c = egg.mutation === 'golden' ? '#fff3a0' : '#fff2a6'
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * 6.28 + 0.5
+        const h = 0.35 + 0.2 * i
+        const p = at(h, a, 1.12)
+        const r = 0.035 * scale
+        b.oct(c, p, [r, r * 1.5, r * 0.4], [0, -a, 0.2], { ol: false, ao: 0 })
+        b.oct(c, p, [r * 1.5, r * 0.5, r * 0.4], [0, -a, 0.2], { ol: false, ao: 0 })
+      }
     }
-  } else if (egg.mutation === 'mossy') {
-    for (let i = 0; i < 6; i++) {
-      const h = 0.04 + R() * 0.3
-      const a = R() * 6.28
-      const p = at(h, a, 0.95)
-      const r = (0.04 + R() * 0.035) * scale
-      b.sph(R() > 0.5 ? '#5fae3a' : '#86d44e', p, [r, r * 0.8, r], { ol: false, ao: 0.2 })
-    }
-  } else if (egg.mutation === 'starry' || egg.mutation === 'golden') {
-    const c = egg.mutation === 'golden' ? '#fff3a0' : '#fff2a6'
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * 6.28 + 0.5
-      const h = 0.35 + 0.2 * i
-      const p = at(h, a, 1.12)
-      const r = 0.035 * scale
-      b.oct(c, p, [r, r * 1.5, r * 0.4], [0, -a, 0.2], { ol: false, ao: 0 })
-      b.oct(c, p, [r * 1.5, r * 0.5, r * 0.4], [0, -a, 0.2], { ol: false, ao: 0 })
-    }
+    const built = b.build(egg.mutation === 'starry' || egg.mutation === 'golden' ? glintMat() : vcMat(0.2), null)
+    if (built) { decoCache.set(decoKey, built); deco = built }
   }
-  const deco = b.build(egg.mutation === 'starry' || egg.mutation === 'golden' ? new THREE.MeshBasicMaterial({ vertexColors: true }) : vcMat(0.2), null)
-  if (deco) g.add(deco)
+  if (deco) g.add(deco.clone())
   void mix
   return g
 }
 
 /** Pale backface shell a little larger than the egg's ink hull: gives a carried egg a soft white rim. Centred on the egg body. */
+let rimMat: THREE.MeshBasicMaterial | null = null
 export function eggRim(scale = 1): THREE.Mesh {
-  const m = new THREE.Mesh(shellGeo(), new THREE.MeshBasicMaterial({ color: '#fff4d8', side: THREE.BackSide }))
+  rimMat ??= new THREE.MeshBasicMaterial({ color: '#fff4d8', side: THREE.BackSide })
+  const m = new THREE.Mesh(shellGeo(), rimMat)
   m.scale.setScalar(scale * (1 + 0.075 / RMAX))
   m.position.y = (H / 2) * scale
   m.userData.noOutline = true

@@ -143,7 +143,7 @@ export const BIOME_LAYOUT: Record<BiomeId, BiomeLayout> = {
     covers: [
       hide('reeds', 30, -4, 2.2), hide('reeds', 42, -3, 2.3), hide('reeds', 54, -12, 2),
       hide('reeds', 55, -37, 2.5), hide('reeds', 71, -25, 2.5), hide('reeds', 60, -22, 1.8),
-      solid('stump', 67, -37, 1.4), solid('rock', 56, -27, 1.2), solid('bush', 36, -8, 1.3),
+      solid('stump', 67, -37, 1.4), solid('rock', 58, -33, 1.2), solid('bush', 36, -8, 1.3),
     ],
   },
   woods: {
@@ -306,6 +306,20 @@ export function biomeAt(x: number, z: number): BiomeId | 'village' {
   if (x < -17 && z < -6) return 'woods'
   if (z < -18) return 'meadow' // the fork counts as meadow (signpost travel unlocks there)
   return 'village'
+}
+
+/** biomeAt, but standing on a route (outside its fork) counts as that route's biome: the Reed Bend and Lily Stones cross the rectangle borders. */
+export function keeperBiomeAt(x: number, z: number): BiomeId | 'village' {
+  for (const r of ALL_ROUTES) {
+    const fork = BIOME_LAYOUT[r.biome].fork
+    if (Math.hypot(x - fork.x, z - fork.z) <= fork.r) continue
+    for (let i = 0; i < r.points.length - 1; i++) {
+      const a = r.points[i]
+      const c = r.points[i + 1]
+      if (segDist(x, z, a.x, a.z, c.x, c.z) <= r.r) return r.biome
+    }
+  }
+  return biomeAt(x, z)
 }
 
 export function insideYard(owner: OwnerId, x: number, z: number): boolean {

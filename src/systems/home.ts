@@ -3,10 +3,11 @@ import { uid } from '../core/rng'
 import type { Rng } from '../core/rng'
 import { BIOME_DEFS, CREATURE_BY_ID, GUARDIANS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
-import { LANG, STAMPS, TUTORIAL } from '../data/text'
+import { LANG, STAMPS, SYS, TUTORIAL } from '../data/text'
 import { BIOMES } from '../data/types'
 import type { CreatureInstance, EggData, HatKind, ProjectId, UpgradeId } from '../data/types'
 import type { GameState } from '../game/state'
+import { YARDS } from '../game/layout'
 import { Requests } from './requests'
 
 export interface OfflineReport { seconds: number; coins: number; readyEggs: number }
@@ -32,25 +33,19 @@ const MIN_HATCH_FACTOR = 0.3
 export const FEATHER = { income: 0.05, hatch: 0.02, hedgeAt: 3, twoIncubatorsAt: 6, goldenAt: 10, coinsPerSquare: 1_000_000 }
 export const MIGRATE_HATCHES = 65
 const MIGRATE_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
-/** stamp id -> wardrobe item it unlocks, with the label shown in the toast */
-const STAMP_UNLOCKS: Record<string, [string, string]> = {
-  firstGolden: ['colour:#ffd23f', 'Sunflower beanie colour'],
-  allMeadow: ['colour:#7ed957', 'Clover beanie colour'],
-  allMarsh: ['colour:#3d8bff', 'Puddle beanie colour'],
-  allWoods: ['colour:#8e44ec', 'Dusk beanie colour'],
-  allBluffs: ['colour:#ff6b35', 'Ember beanie colour'],
-  bond5: ['colour:#ffffff', 'Cloud beanie colour'],
-  nearMiss: ['colour:#2b1d3a', 'Close-call beanie colour'],
+/** stamp id -> wardrobe item it unlocks (the toast label lives in SYS.unlock) */
+const STAMP_UNLOCKS: Record<string, string> = {
+  firstGolden: 'colour:#ffd23f',
+  allMeadow: 'colour:#7ed957',
+  allMarsh: 'colour:#3d8bff',
+  allWoods: 'colour:#8e44ec',
+  allBluffs: 'colour:#ff6b35',
+  bond5: 'colour:#ffffff',
+  nearMiss: 'colour:#2b1d3a',
 }
 
 /** clean-run coin bonus multiplier for a streak: 2 = +10%, 3 = +20%, 4+ = +30% */
 export const streakMult = (n: number): number => 1 + 0.1 * Math.min(3, Math.max(0, n - 1))
-const STREAK_TOAST: Record<string, string> = {
-  motherClover: 'Three in a row. Mother Clover is starting to take it personally.',
-  oldPondmaw: 'Three in a row. Old Pondmaw has checked his lily pad hat twice.',
-  hushwing: 'Three in a row. Hushwing did not hear a thing. Again.',
-  grumbleram: 'Three in a row. Grumbleram is stamping at the wrong patch of grass.',
-}
 
 export class Home {
   readonly state: GameState
@@ -94,7 +89,7 @@ export class Home {
         if (this.streak >= 3 && !this.streakToasted) {
           this.streakToasted = true
           const g = GUARDIANS.find((x) => x.biome === egg.biome)
-          const text = (g && STREAK_TOAST[g.id]) ?? STREAK_TOAST.motherClover
+          const text = (g && SYS.streak[g.id]) ?? SYS.streak.motherClover
           this.events.emit('toast', { text, tone: 'good' })
         }
       }
@@ -106,9 +101,9 @@ export class Home {
     events.on('stamp', ({ id }) => {
       const u = STAMP_UNLOCKS[id]
       const owned = this.state.wardrobe.owned
-      if (!u || owned.includes(u[0])) return
-      owned.push(u[0])
-      this.events.emit('unlock', { item: u[0], label: u[1] })
+      if (!u || owned.includes(u)) return
+      owned.push(u)
+      this.events.emit('unlock', { item: u, label: SYS.unlock[id] })
       this.events.emit('save', {})
     })
     events.on('egg:grab', ({ who }) => {
@@ -319,7 +314,10 @@ export class Home {
 
   upgradeCost(id: UpgradeId): number {
     const lvl = this.state.upgrades[id]
-    return lvl >= UPGRADES[id].maxLevel ? Infinity : UPGRADES[id].cost(lvl)
+    if (lvl >= UPGRADES[id].maxLevel) return Infinity
+    // the yard only has slots for so many incubators; a further level would feed an egg that can never hatch
+    if (id === 'nursery' && this.baseIncubators() + lvl >= YARDS.player.incubators.length) return Infinity
+    return UPGRADES[id].cost(lvl)
   }
 
   buyUpgrade(id: UpgradeId): boolean {
@@ -340,11 +338,11 @@ export class Home {
   canFund(id: ProjectId): { ok: boolean; reason?: string } {
     const p = PROJECTS[id]
     const s = this.state
-    if (!p) return { ok: false, reason: 'Unknown project.' }
-    if (s.projects.includes(id)) return { ok: false, reason: 'Already done.' }
-    if (p.requires && !s.projects.includes(p.requires)) return { ok: false, reason: `Needs "${PROJECTS[p.requires].name}" first.` }
-    if (s.stats.hatches < p.needsHatches) return { ok: false, reason: `Hatch ${p.needsHatches} creatures first (${s.stats.hatches}/${p.needsHatches}).` }
-    if (s.coins < p.cost) return { ok: false, reason: `Needs ${p.cost} coins.` }
+    if (!p) return { ok: false, reason: SYS.unknownProject }
+    if (s.projects.includes(id)) return { ok: false, reason: SYS.already }
+    if (p.requires && !s.projects.includes(p.requires)) return { ok: false, reason: SYS.needsFirst(PROJECTS[p.requires].name) }
+    if (s.stats.hatches < p.needsHatches) return { ok: false, reason: SYS.hatchFirst(p.needsHatches, s.stats.hatches) }
+    if (s.coins < p.cost) return { ok: false, reason: SYS.needsCoins(p.cost) }
     return { ok: true }
   }
 
@@ -353,7 +351,7 @@ export class Home {
     this.spend(PROJECTS[id].cost)
     this.state.projects.push(id)
     this.events.emit('project:funded', { id })
-    this.events.emit('toast', { text: `${PROJECTS[id].name}: done!`, tone: 'good' })
+    this.events.emit('toast', { text: SYS.projectDone(PROJECTS[id].name), tone: 'good' })
     this.events.emit('save', {})
     return true
   }
@@ -376,19 +374,19 @@ export class Home {
     const missing = MIGRATE_PROJECTS.filter((id) => !s.projects.includes(id)).map((id) => PROJECTS[id].name)
     const feathersGain = this.feathersGain()
     let reason = ''
-    if (missing.length) reason = `Still to do: ${missing.join(', ')}.`
-    else if (s.stats.hatches < MIGRATE_HATCHES) reason = `Hatch ${MIGRATE_HATCHES} creatures first (${s.stats.hatches}/${MIGRATE_HATCHES}).`
-    else if (feathersGain < 1) reason = 'The flock has not earned a feather yet. Keep the pens busy a little longer.'
+    if (missing.length) reason = SYS.stillToDo(missing.join(', '))
+    else if (s.stats.hatches < MIGRATE_HATCHES) reason = SYS.hatchFirst(MIGRATE_HATCHES, s.stats.hatches)
+    else if (feathersGain < 1) reason = SYS.noFeather
     const next = s.feathers + feathersGain
-    const resets = ['Coins and berries', 'Pens, porch and incubators', 'Village projects', 'Upgrades except Deeper Pockets and Quiet Paws', 'Open requests']
+    const resets = SYS.resets
     const perks = [
-      next >= FEATHER.hedgeAt && 'The hedge gap starts trimmed',
-      next >= FEATHER.twoIncubatorsAt && 'Start with two incubators',
-      next >= FEATHER.goldenAt && 'Golden eggs twice as likely',
+      next >= FEATHER.hedgeAt && SYS.perks[0],
+      next >= FEATHER.twoIncubatorsAt && SYS.perks[1],
+      next >= FEATHER.goldenAt && SYS.perks[2],
     ].filter((x): x is string => !!x)
     return {
       available: !reason, reason, feathersGain,
-      keeps: ['Book and stamps', 'Wardrobe', 'Buddy history', 'Rival stories', 'Feathers: +5% income, +2% hatch speed each', ...perks],
+      keeps: [...SYS.keeps, ...perks],
       resets,
     }
   }
@@ -473,7 +471,7 @@ function coinGoal(name: string, coins: number, cost: number): Goal {
   return { text: `${name}: ${cur}/${cost} ${G.coins}${fund ? G.toFund : ''}`, short: `${name} ${cur}/${cost}`, progress: Math.min(1, coins / cost), fund }
 }
 
-const cap = (x: string): string => x[0].toUpperCase() + x.slice(1)
+const cap = (x: string): string => x[0].toLocaleUpperCase(LANG) + x.slice(1)
 
 export function stampLabel(id: string): string {
   if (STAMPS[id]) return STAMPS[id]
@@ -482,6 +480,6 @@ export function stampLabel(id: string): string {
   if (biome) return `All of ${BIOME_DEFS[biome].name}`
   if (id.startsWith('first')) return `First ${id.slice(5)} hatch`
   if (id === 'bond5') return 'Best Friends'
-  if (id.startsWith('errand:')) return `${cap(id.slice(7))} errand`
+  if (id.startsWith('errand:')) return SYS.errand(MUTATION_DEFS[id.slice(7)]?.name ?? cap(id.slice(7)))
   return id
 }

@@ -96,6 +96,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const audio = createAudio(ctx)
   const ui = createUI(ctx, home)
   events.on('project:funded', () => world.refreshGates())
+  events.on('migrate', () => world.refreshGates())
   events.on('save', () => ctx.save())
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nook = { ctx, home, eggs, guardians, world }
 
@@ -179,7 +180,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   document.addEventListener('visibilitychange', () => setPaused(document.hidden))
   window.addEventListener('pagehide', () => writeState(state))
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setPaused(true) })
-  renderer.domElement.addEventListener('webglcontextrestored', () => setPaused(false))
+  renderer.domElement.addEventListener('webglcontextrestored', () => setPaused(document.hidden))
 
   // ---------- adaptive resolution: if frames stay slow, step DPR down
   let slowTime = 0
@@ -200,6 +201,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
   renderer.render(scene, camera)
   await ui.title()
   audio.unlock()
+  // time spent on the title screen is not ticked: credit it like time away
+  const idle = home.applyOffline(Date.now())
+  offline.seconds += idle.seconds
+  offline.coins += idle.coins
+  offline.readyEggs = idle.readyEggs
   if (offline.seconds > 60) ui.welcomeBack(offline)
 
   let last = performance.now()
@@ -223,7 +229,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.update()
 
     const now = Date.now()
-    home.tick(dt, now)
+    // income and hatching follow real time (capped), not the clamped/slowed game dt
+    home.tick(Math.min(raw, 1), now)
     for (const s of systems) s.update(dt)
 
     // pick the Action target: nearest in range, then lowest priority value

@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { uid, type Rng } from '../core/rng'
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { MOVE } from '../data/economy'
-import { RIVAL_INFO, RIVAL_STORY } from '../data/text'
+import { RIVAL_INFO, RIVAL_STORY, SYS } from '../data/text'
 import type { BiomeId, DayPhase, EggData, MutationId, Rarity, RivalId } from '../data/types'
 import { BIOMES } from '../data/types'
 import { buildEgg } from '../entities/eggModel'
@@ -42,23 +42,24 @@ export const DARE_COINS: Record<BiomeId, number> = { meadow: 100, marsh: 400, wo
 export const DARE_COOLDOWN = 240
 const DARE_TIMEOUT = 420
 const DARE_COLOUR: Record<RivalId, number> = { tansy: 0xff4d6d, bram: 0x3d8bff, nell: 0x7ed957 }
-export const DARE_UNLOCKS: Record<RivalId, { item: string; label: string }[]> = {
-  tansy: [{ item: 'hat:bow', label: 'Tansy\'s bow' }, { item: 'colour:#ff4d6d', label: 'Strawberry pink' }, { item: 'colour:#3fd0c9', label: 'Pond teal' }],
-  bram: [{ item: 'hat:cap', label: 'Bram\'s flat cap' }, { item: 'colour:#3d8bff', label: 'Boardwalk blue' }, { item: 'colour:#ffd23f', label: 'Mustard yellow' }],
-  nell: [{ item: 'hat:straw', label: 'Nell\'s straw hat' }, { item: 'colour:#7ed957', label: 'Fern green' }, { item: 'colour:#e0359b', label: 'Berry magenta' }],
+export const DARE_UNLOCKS: Record<RivalId, { item: string }[]> = {
+  tansy: [{ item: 'hat:bow' }, { item: 'colour:#ff4d6d' }, { item: 'colour:#3fd0c9' }],
+  bram: [{ item: 'hat:cap' }, { item: 'colour:#3d8bff' }, { item: 'colour:#ffd23f' }],
+  nell: [{ item: 'hat:straw' }, { item: 'colour:#7ed957' }, { item: 'colour:#e0359b' }],
 }
 
 /** Player banked the ribbon egg first: bump the rival's tally and story beat, pay coins, unlock the next wardrobe item. Mutates state. */
 export function applyDareWin(state: GameState, id: RivalId) {
   const r = state.rivals[id]
   r.daresWon++
+  const advanced = r.beat < 5
   r.beat = Math.min(r.beat + 1, 5)
   const coins = DARE_COINS[DARE_BIOME[id]]
   state.coins += coins
   state.totalEarned += coins
   const unlock = DARE_UNLOCKS[id][r.daresWon - 1] ?? null
   if (unlock && !state.wardrobe.owned.includes(unlock.item)) state.wardrobe.owned.push(unlock.item)
-  const story = RIVAL_STORY[id][r.beat - 1]
+  const story = advanced ? RIVAL_STORY[id][r.beat - 1] : null // the finale card plays once
   return { coins, beat: r.beat, story, unlock }
 }
 
@@ -229,8 +230,12 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     if (!dare) return
     const d = dare
     dare = null
-    ribbon?.removeFromParent()
-    ribbon = null
+    if (ribbon) {
+      ribbon.removeFromParent()
+      ribbon.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose() })
+      ;((ribbon.children[0] as THREE.Mesh).material as THREE.Material).dispose() // one material shared by every part
+      ribbon = null
+    }
     if (beam) {
       beam.removeFromParent()
       beam.geometry.dispose()
@@ -246,7 +251,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     // story card waits until the 'Dare won!' card has had its moment
     const story = w.story
     if (story) window.setTimeout(() => events.emit('story:beat', { who: d.by, beat: w.beat, title: story.title, lines: story.lines }), 2800)
-    if (w.unlock) events.emit('unlock', w.unlock)
+    if (w.unlock) events.emit('unlock', { item: w.unlock.item, label: SYS.unlock[`dare:${w.unlock.item}`] })
   }
 
   const startDare: EggSystem['startDare'] = (by) => {
@@ -275,7 +280,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     scene.add(beam)
     dare = { by, eggId: egg.id, biome: n.info.biome, t: 0 }
     events.emit('dare:start', { by, eggId: egg.id, biome: n.info.biome })
-    events.emit('toast', { text: `${RIVAL_INFO[by].name} dares you: the ribbon egg in ${BIOME_DEFS[n.info.biome].name}.`, tone: 'good' })
+    events.emit('toast', { text: SYS.dareToast(RIVAL_INFO[by].name, BIOME_DEFS[n.info.biome].name), tone: 'good' })
     return true
   }
 
@@ -312,6 +317,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     const rec = recs.get(eggId)
     if (!rec || k.carrying || (rec.state !== 'nest' && rec.state !== 'loose')) return false
     if (dist2d(k.pos, rec.mesh.position) > grabReach) return false
+    const fromNest = rec.state === 'nest'
     if (rec.state === 'nest') {
       const n = nestById(rec.nestId)!
       n.info.eggs.splice(n.info.eggs.indexOf(rec.egg), 1)
@@ -334,7 +340,8 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     rec.mesh.scale.setScalar(1)
     k.carrying = rec.egg
     k.carryNest = rec.nestId
-    k.seenThisRun = false
+    // a loose egg dropped by a tag is the same run: a guardian sighting still counts
+    if (fromNest) k.seenThisRun = false
     ctx.fx.burst('sparkle', rec.mesh.position, 4)
     events.emit('egg:grab', { who: k.id, egg: rec.egg, nestId: rec.nestId, at: { x: k.pos.x, z: k.pos.z } })
     return true
@@ -434,7 +441,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       runawayId = egg.id
       ctx.fx.burst('sparkle', at, 10)
       events.emit('runaway:start', { biome: b })
-      events.emit('toast', { text: `A runaway golden egg is hopping around ${BIOME_DEFS[b].name}!`, tone: 'good' })
+      events.emit('toast', { text: SYS.runaway(BIOME_DEFS[b].name), tone: 'good' })
       return
     }
   }

@@ -44,6 +44,7 @@ interface G extends GuardianAgent {
   pauseTotal: number
   base: number
   napIn: number
+  stuck: number
   napT: number
   zzz: number
   shoo: number
@@ -106,7 +107,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     const g: G = {
       def, pos: rig.root.position, state: 'patrol', notice: 0, target: null, facing: yawOf(nest.x - patrol[0].x, nest.z - patrol[0].z),
       rig, ind, cone, nest, napSpot, speed: 0, patrol, pi: 1 % patrol.length, pause: rng.range(0.5, 2), pauseTotal: 1, base: 0,
-      napIn: 0, napT: 0, zzz: 0, shoo: 0, shooCd: 0, noLos: 0, minD: 99, wind: 0, dash: 0, dashing: false, recover: 0,
+      napIn: 0, stuck: 0, napT: 0, zzz: 0, shoo: 0, shooCd: 0, noLos: 0, minD: 99, wind: 0, dash: 0, dashing: false, recover: 0,
       search: 0, eat: 0, eatAt: null, travel: 0, hold: 0, holdMood: 'idle', mood: '', coneA: 0, clock: rng.range(0, 10),
     }
     g.base = g.facing
@@ -137,6 +138,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     g.pos.x = p.x
     g.pos.z = p.z
     g.speed += (moved / dt - g.speed) * Math.min(1, dt * 10)
+    g.stuck = moved < step * 0.2 ? g.stuck + dt : 0
     // keep a body-length off keepers (never overlap); close enough to the goal counts as arrived
     let pushed = false
     for (const k of ctx.keepers) {
@@ -150,6 +152,15 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     }
     const left = d - moved
     return pushed && left < 1.6 ? 0 : left
+  }
+  /** Slide-only movement wedges on solid cover: after 1.5 s without progress, hop to the (walkable) goal. */
+  const walkHome = (g: G, p: P2, spd: number, turn: number, dt: number, acc: Access): number => {
+    const left = walkTo(g, p.x, p.z, spd, turn, dt, acc)
+    if (g.stuck <= 1.5) return left
+    g.pos.x = p.x
+    g.pos.z = p.z
+    g.stuck = 0
+    return 0
   }
   const stand = (g: G, dt: number) => { g.speed *= Math.max(0, 1 - dt * 10) }
   const face = (g: G, x: number, z: number, rate: number, dt: number) => { g.facing = turnToward(g.facing, yawOf(x - g.pos.x, z - g.pos.z), rate * dt) }
@@ -332,7 +343,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       return
     }
     const p = g.patrol[g.pi]
-    if (walkTo(g, p.x, p.z, PATROL_SPEED, 2.5, dt, OPEN) < 0.5) {
+    if (walkHome(g, p, PATROL_SPEED, 2.5, dt, OPEN) < 0.5) {
       g.pi = (g.pi + 1) % g.patrol.length
       g.pauseTotal = g.pause = rng.range(1.2, 2.8)
       g.base = g.facing
@@ -341,7 +352,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
 
   const updateNap = (g: G, dt: number) => {
     // shuffle to the nap spot first; the nap clock only runs once she is lying there
-    if (dist(g.pos, g.napSpot) > 0.4) { walkTo(g, g.napSpot.x, g.napSpot.z, PATROL_SPEED, 3, dt, OPEN); return }
+    if (dist(g.pos, g.napSpot) > 0.4) { walkHome(g, g.napSpot, PATROL_SPEED, 3, dt, OPEN); return }
     stand(g, dt)
     const sc = napScale(g.def, ctx.day.phase)
     if (g.def.trait === 'nocturnal' && sc.every > 1 && g.napT > 1.5) g.napT = 1.5 // dusk: sharp again
@@ -422,7 +433,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
           break
         case 'return': {
           const p = g.patrol[g.pi]
-          if (walkTo(g, p.x, p.z, Math.max(3, g.def.speed * 0.5), 4, dt, chaseAccess()) < 0.6) {
+          if (walkHome(g, p, Math.max(3, g.def.speed * 0.5), 4, dt, chaseAccess()) < 0.6) {
             g.state = 'patrol'
             g.pause = g.pauseTotal = 1
             g.base = g.facing

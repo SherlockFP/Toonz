@@ -191,7 +191,10 @@ export function createShimmer(kind: 'golden' | 'starry', size: number, ctr: read
       b.aC.needsUpdate = true
       b.aI.needsUpdate = true
     },
-    dispose() {},
+    dispose() {
+      b.mesh.geometry.dispose()
+      ;(b.mesh.material as THREE.Material).dispose()
+    },
   }
 }
 

@@ -126,10 +126,19 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
 /** A rival may dare only in the village, close to an empty-handed player, once the cooldown is up and no dare runs. */
 export const dareReady = (o: { tutorial: number; now: number; last: number; dist: number; inVillage: boolean; rivalFree: boolean; playerFree: boolean; running: boolean }) =>
   o.tutorial === -1 && o.rivalFree && o.playerFree && !o.running && o.inVillage && o.dist <= 8 && o.now - o.last >= DARE_COOLDOWN
-const DARE_END: Record<RivalId, { lose: string; win: string }> = {
-  tansy: { lose: 'You got it first! Fine. Fair. Ugh. Fair.', win: 'Got it before you! No hard feelings. A few soft ones.' },
-  bram: { lose: 'You took the short way. I will be thinking about that for days. Well done.', win: 'I won. I am going to sit down now.' },
-  nell: { lose: 'Your route was good. I noted it. Do not let it go to your head.', win: 'That one is mine. You may try again.' },
+const DARE_END: Record<RivalId, Record<'en' | 'tr', { lose: string; win: string }>> = {
+  tansy: {
+    en: { lose: 'You got it first! Fine. Fair. Ugh. Fair.', win: 'Got it before you! No hard feelings. A few soft ones.' },
+    tr: { lose: 'Önce sen aldın! Tamam. Adil. Off. Adil.', win: 'Senden önce aldım! Kırgınlık yok. Azıcık var belki.' },
+  },
+  bram: {
+    en: { lose: 'You took the short way. I will be thinking about that for days. Well done.', win: 'I won. I am going to sit down now.' },
+    tr: { lose: 'Kısa yoldan gittin. Günlerce düşüneceğim bunu. Aferin.', win: 'Kazandım. Şimdi oturacağım.' },
+  },
+  nell: {
+    en: { lose: 'Your route was good. I noted it. Do not let it go to your head.', win: 'That one is mine. You may try again.' },
+    tr: { lose: 'Rotan iyiydi. Not ettim. Gururlanma sakın.', win: 'O benim. Yine deneyebilirsin.' },
+  },
 }
 
 export function createRivals(ctx: Ctx, eggs: EggSystem): System {
@@ -392,7 +401,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   })
   events.on('dare:end', (e) => {
     const b = brainOf(e.by)
-    if (b) say(b, 'idle', true, DARE_END[e.by][e.playerWon ? 'lose' : 'win'])
+    if (b) say(b, 'idle', true, DARE_END[e.by][LANG][e.playerWon ? 'lose' : 'win'])
   })
   events.on('egg:grab', (e) => { if (e.who === 'player') for (const b of brains) b.hist = {} })
   events.on('egg:drop', (e) => {
@@ -586,7 +595,9 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       }
       case 'fest': {
         const sp = festSpot(b.id)
-        if (stepTo(b, sp.x, sp.z, MOVE.walk, dt) < 0.3 || b.stuck > 1.5) {
+        // shortcut: straight line, wedged on cover off-route -> hop to the spot; upgrade to pathing if the hop looks bad
+        if (b.stuck > 1.5) { k.pos.set(sp.x, 0, sp.z); b.stuck = 0 }
+        if (stepTo(b, sp.x, sp.z, MOVE.walk, dt) < 0.3) {
           b.moving = false
           k.facing = turnToward(k.facing, yawOf(-k.pos.x, -k.pos.z), 4 * dt)
           if (ctx.time >= b.festSayAt) {
@@ -603,7 +614,8 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
         break
       }
       case 'loose': {
-        const m = b.looseId ? eggs.meshOf(b.looseId) : null
+        // a carried egg's mesh sits at local (0,0,0) in a rig: only chase it while it is still loose
+        const m = b.looseId && eggs.loose.some((l) => l.egg.id === b.looseId) ? eggs.meshOf(b.looseId) : null
         b.t -= dt
         if (!m || b.t <= 0 || k.carrying) return k.carrying ? afterGrab(b) : goHome(b)
         const d = dist(k.pos, m.position)

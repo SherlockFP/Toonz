@@ -532,3 +532,59 @@ export const UI_TEXT = {
     reset: 'Start over',
   },
 }
+
+/** system-side copy: toasts, unlock labels, project and migration messages */
+export interface SysText {
+  /** keyed by stamp id, or `dare:<item>` for dare rewards */
+  unlock: Record<string, string>
+  streak: Record<string, string>
+  mutation: Record<string, string>
+  projectDone: (name: string) => string
+  requestDone: (by: string) => string
+  dareToast: (who: string, biome: string) => string
+  runaway: (biome: string) => string
+  homeSweet: string
+  errand: (mut: string) => string
+  needsFirst: (name: string) => string
+  hatchFirst: (need: number, have: number) => string
+  needsCoins: (n: number) => string
+  already: string
+  unknownProject: string
+  stillToDo: (names: string) => string
+  noFeather: string
+  keeps: string[]
+  resets: string[]
+  perks: [string, string, string]
+}
+export const SYS: SysText = {
+  unlock: {
+    firstGolden: 'Sunflower beanie colour', allMeadow: 'Clover beanie colour', allMarsh: 'Puddle beanie colour',
+    allWoods: 'Dusk beanie colour', allBluffs: 'Ember beanie colour', bond5: 'Cloud beanie colour', nearMiss: 'Close-call beanie colour',
+    'dare:hat:bow': "Tansy's bow", 'dare:colour:#ff4d6d': 'Strawberry pink', 'dare:colour:#3fd0c9': 'Pond teal',
+    'dare:hat:cap': "Bram's flat cap", 'dare:colour:#3d8bff': 'Boardwalk blue', 'dare:colour:#ffd23f': 'Mustard yellow',
+    'dare:hat:straw': "Nell's straw hat", 'dare:colour:#7ed957': 'Fern green', 'dare:colour:#e0359b': 'Berry magenta',
+  },
+  streak: {
+    motherClover: 'Three in a row. Mother Clover is starting to take it personally.',
+    oldPondmaw: 'Three in a row. Old Pondmaw has checked his lily pad hat twice.',
+    hushwing: 'Three in a row. Hushwing did not hear a thing. Again.',
+    grumbleram: 'Three in a row. Grumbleram is stamping at the wrong patch of grass.',
+  },
+  mutation: { plain: 'Plain', dewy: 'Dewy', mossy: 'Mossy', starry: 'Starry', golden: 'Golden' },
+  projectDone: (name) => `${name}: done!`,
+  requestDone: (by) => `${by} is happy: request done!`,
+  dareToast: (who, biome) => `${who} dares you: the ribbon egg in ${biome}.`,
+  runaway: (biome) => `A runaway golden egg is hopping around ${biome}!`,
+  homeSweet: 'Home sweet yard',
+  errand: (mut) => `${mut} errand`,
+  needsFirst: (name) => `Needs "${name}" first.`,
+  hatchFirst: (need, have) => `Hatch ${need} creatures first (${have}/${need}).`,
+  needsCoins: (n) => `Needs ${n} coins.`,
+  already: 'Already done.',
+  unknownProject: 'Unknown project.',
+  stillToDo: (names) => `Still to do: ${names}.`,
+  noFeather: 'The flock has not earned a feather yet. Keep the pens busy a little longer.',
+  keeps: ['Book and stamps', 'Wardrobe', 'Buddy history', 'Rival stories', 'Feathers: +5% income, +2% hatch speed each'],
+  resets: ['Coins and berries', 'Pens, porch and incubators', 'Village projects', 'Upgrades except Deeper Pockets and Quiet Paws', 'Open requests'],
+  perks: ['The hedge gap starts trimmed', 'Start with two incubators', 'Golden eggs twice as likely'],
+}

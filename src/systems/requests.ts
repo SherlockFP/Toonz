@@ -1,6 +1,8 @@
 // Village requests: always 3 open, progress from events, replaced the moment one is done.
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
-import { REQUEST_TEXT, RIVAL_INFO, VILLAGERS } from '../data/text'
+import { LANG, REQUEST_TEXT, RIVAL_INFO, SYS, VILLAGERS } from '../data/text'
+import { VILLAGERS as VILLAGERS_EN } from '../data/text.en'
+import { VILLAGERS as VILLAGERS_TR } from '../data/text.tr'
 import { BIOMES, MUTATIONS } from '../data/types'
 import type { RequestKind, RequestState } from '../data/types'
 import { dayAt, forecast } from './day'
@@ -14,6 +16,23 @@ const CAT: Record<Kind, Cat> = { bringBiome: 'delivery', bringMutation: 'deliver
 const CATS: Cat[] = ['delivery', 'skill', 'collection']
 /** coin value of one errand step by biome tier (meadow..bluffs), tied to the world not to income */
 const TIER_COINS = [30, 100, 350, 1100]
+
+/** the request's one-line errand text in the current language */
+function requestText(kind: RequestKind, target: string, need: number): string {
+  const label =
+    kind === 'bringBiome' ? BIOME_DEFS[target].name
+    : kind === 'bringMutation' ? MUTATION_DEFS[target].name.toLocaleLowerCase(LANG)
+    : kind === 'hatchSpecies' ? CREATURES.find((c) => c.id === target)!.name
+    : kind === 'tagRival' ? RIVAL_INFO.tansy.name
+    : target
+  return REQUEST_TEXT[kind as Kind](label, need)
+}
+
+/** a villager name saved in either language, shown in the current one */
+function localName(by: string): string {
+  const i = Math.max(VILLAGERS_EN.findIndex((v) => v.name === by), VILLAGERS_TR.findIndex((v) => v.name === by))
+  return i < 0 ? by : VILLAGERS[i].name
+}
 
 interface Pick { kind: Kind; target: string; need: number; weight: number }
 
@@ -39,6 +58,12 @@ export class Requests {
     ev.on('coins', ({ delta }) => {
       if (!this.paying && delta > 0) this.bump('earnCoins', undefined, delta)
     })
+    // saved text and names were rendered in whatever language was active then
+    for (const r of home.state.requests) {
+      if (r.kind === 'earnCoins' || !(r.kind in CAT)) continue
+      r.by = localName(r.by)
+      try { r.text = requestText(r.kind, r.target, r.need) } catch { /* unknown target in an old save: keep the saved text */ }
+    }
     this.refill()
   }
 
@@ -63,11 +88,12 @@ export class Requests {
     this.paying = true
     if (r.reward.coins) this.home.grant(r.reward.coins)
     this.paying = false
-    if (r.reward.berries) s.berries = Math.min(this.home.berriesMax(), s.berries + r.reward.berries)
+    // never take berries away: a retired bluffs buddy can leave berries above the new max
+    if (r.reward.berries) s.berries = Math.max(s.berries, Math.min(this.home.berriesMax(), s.berries + r.reward.berries))
     if (r.reward.stamp) this.home.addStamp(r.reward.stamp)
     this.home.events.emit('request:progress', { request: r })
     this.home.events.emit('request:done', { request: r })
-    this.home.events.emit('toast', { text: `${r.by} is happy: request done!`, tone: 'good' })
+    this.home.events.emit('toast', { text: SYS.requestDone(r.by), tone: 'good' })
     this.home.events.emit('save', {})
     this.refill()
   }
@@ -117,26 +143,21 @@ export class Requests {
 
     // reward scales with the biome tier of the target (highest unlocked tier when the target has none)
     const tierOf = (b: string): number => BIOMES.indexOf(b as (typeof BIOMES)[number])
-    const unlocked = Math.max(...BIOMES.filter((b) => { const q = BIOME_DEFS[b].requires; return !q || s.projects.includes(q) }).map(tierOf))
+    // pats and tags cost no real effort, so they stay at the first tier instead of scaling with progress
     const tier = pick.kind === 'bringBiome' ? tierOf(pick.target)
       : pick.kind === 'hatchSpecies' ? tierOf(CREATURES.find((c) => c.id === pick.target)!.biome)
-      : unlocked
+      : pick.kind === 'bringMutation' || pick.kind === 'cleanRun' ? Math.max(...BIOMES.filter((b) => { const q = BIOME_DEFS[b].requires; return !q || s.projects.includes(q) }).map(tierOf))
+      : 0
     const w: Record<Kind, number> = { bringBiome: 1, bringMutation: 2.5, cleanRun: 1.3, hatchSpecies: 1.2, tagRival: 1.3, patTimes: 0.6 }
     const reward: RequestState['reward'] = { coins: Math.round((TIER_COINS[tier] * w[pick.kind] * (0.7 + 0.3 * pick.need)) / 5) * 5 }
     if (pick.kind === 'cleanRun' || pick.kind === 'tagRival' || pick.kind === 'bringMutation') reward.berries = 1
     if (pick.kind === 'bringMutation') reward.stamp = `errand:${pick.target}`
 
-    const label =
-      pick.kind === 'bringBiome' ? BIOME_DEFS[pick.target].name
-      : pick.kind === 'bringMutation' ? MUTATION_DEFS[pick.target].name.toLowerCase()
-      : pick.kind === 'hatchSpecies' ? CREATURES.find((c) => c.id === pick.target)!.name
-      : pick.kind === 'tagRival' ? RIVAL_INFO.tansy.name
-      : pick.target
     return {
       id: `r${s.requestSeq++}`,
       kind: pick.kind,
       by: rng.pick(VILLAGERS.filter((v) => !s.requests.some((r) => r.by === v.name))).name,
-      text: REQUEST_TEXT[pick.kind](label, pick.need),
+      text: requestText(pick.kind, pick.target, pick.need),
       target: pick.target,
       need: pick.need,
       have: 0,

@@ -1,6 +1,6 @@
 import type { BiomeDef, CreatureDef, GuardianDef, MutationDef } from './types'
 import { LANG } from './text'
-import { QUIRK_TR, WELCOME_TR } from './text.tr'
+import { QUIRK_TR, SYS as SYS_TR, WELCOME_TR } from './text.tr'
 
 // Palette is bright and saturated on purpose: readable on a phone in sunlight.
 export const CREATURES: CreatureDef[] = [
@@ -120,8 +120,9 @@ export const MUTATION_DEFS: Record<string, MutationDef> = {
   golden: { id: 'golden', name: 'Golden', mult: 5, chance: 0.02, phase: null, tint: '#ffd23f' },
 }
 
-// Turkish quirk/welcome copy replaces the English at load; names stay proper names
+// Turkish quirk/welcome copy replaces the English at load; creature and biome names stay proper names, mutation names are words
 if (LANG === 'tr') {
   for (const d of [...CREATURES, ...GUARDIANS]) d.quirk = QUIRK_TR[d.id] ?? d.quirk
   for (const b of Object.values(BIOME_DEFS)) b.welcome = WELCOME_TR[b.id] ?? b.welcome
+  for (const m of Object.values(MUTATION_DEFS)) m.name = SYS_TR.mutation[m.id] ?? m.name
 }

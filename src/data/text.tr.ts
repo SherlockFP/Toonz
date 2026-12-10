@@ -1,6 +1,6 @@
 // Turkish copy. Same voice as English: specific, small-funny, sincere. Speech lines stay <= 60 characters.
 import type { RequestKind, RivalId } from './types'
-import type { GuardianLineKey, RivalLineKey } from './text.en'
+import type { GuardianLineKey, RivalLineKey, SysText } from './text.en'
 
 export const RIVAL_INFO: Record<RivalId, { name: string; blurb: string; habit: string }> = {
   tansy: { name: 'Tansy', blurb: 'On yaşında ve dörtte üç. Anneannesinin yumurta rekorunun peşinde.', habit: 'Çitin arasına dalmadan önce tek bir parlak nota ıslık çalar.' },
@@ -572,4 +572,37 @@ export const UPGRADE_TR: Record<string, { name: string; blurb: string }> = {
   lamp: { name: 'Sıcak Lamba', blurb: 'Her seviyede yumurtalar %12 daha hızlı çatlar.' },
   paws: { name: 'Sessiz Patiler', blurb: 'Bekçiler seni daha geç fark eder.' },
   pockets: { name: 'Derin Cepler', blurb: 'Bir berry daha taşı.' },
+}
+
+export const SYS: SysText = {
+  unlock: {
+    firstGolden: 'Ayçiçeği bere rengi', allMeadow: 'Yonca bere rengi', allMarsh: 'Su birikintisi bere rengi',
+    allWoods: 'Alacakaranlık bere rengi', allBluffs: 'Kor bere rengi', bond5: 'Bulut bere rengi', nearMiss: 'Burun farkı bere rengi',
+    'dare:hat:bow': 'Tansy\'nin fiyongu', 'dare:colour:#ff4d6d': 'Çilek pembesi', 'dare:colour:#3fd0c9': 'Gölet turkuazı',
+    'dare:hat:cap': 'Bram\'ın yassı kasketi', 'dare:colour:#3d8bff': 'Rıhtım mavisi', 'dare:colour:#ffd23f': 'Hardal sarısı',
+    'dare:hat:straw': 'Nell\'in hasır şapkası', 'dare:colour:#7ed957': 'Eğrelti yeşili', 'dare:colour:#e0359b': 'Böğürtlen eflatunu',
+  },
+  streak: {
+    motherClover: 'Üst üste üç. Anne Yonca bunu artık kişisel almaya başladı.',
+    oldPondmaw: 'Üst üste üç. Yaşlı Pondmaw nilüfer şapkasını iki kez kontrol etti.',
+    hushwing: 'Üst üste üç. Hushwing hiçbir şey duymadı. Yine.',
+    grumbleram: 'Üst üste üç. Grumbleram yanlış çimenliğe tepiniyor.',
+  },
+  mutation: { plain: 'Sade', dewy: 'Çiyli', mossy: 'Yosunlu', starry: 'Yıldızlı', golden: 'Altın' },
+  projectDone: (name) => `${name}: tamam!`,
+  requestDone: (by) => `${by} memnun: istek tamam!`,
+  dareToast: (who, biome) => `${who} sana meydan okuyor: ${biome} bölgesindeki kurdelalı yumurta.`,
+  runaway: (biome) => `${biome} bölgesinde kaçak bir altın yumurta zıplıyor!`,
+  homeSweet: 'Evim evim güzel evim',
+  errand: (mut) => `${mut} görev`,
+  needsFirst: (name) => `Önce "${name}" gerekli.`,
+  hatchFirst: (need, have) => `Önce ${need} yaratık çıkar (${have}/${need}).`,
+  needsCoins: (n) => `${n} altın gerekli.`,
+  already: 'Zaten tamam.',
+  unknownProject: 'Bilinmeyen proje.',
+  stillToDo: (names) => `Yapılacaklar: ${names}.`,
+  noFeather: 'Sürü henüz bir tüy kazanmadı. Kulübeleri biraz daha meşgul tut.',
+  keeps: ['Kitap ve pullar', 'Gardırop', 'Dost geçmişi', 'Rakip hikâyeleri', 'Tüyler: her biri +%5 gelir, +%2 kuluçka hızı'],
+  resets: ['Altın ve böğürtlenler', 'Kulübeler, veranda ve kuluçka makineleri', 'Köy projeleri', 'Derin Cepler ve Sessiz Patiler dışındaki yükseltmeler', 'Açık istekler'],
+  perks: ['Çit aralığı budanmış başlar', 'İki kuluçka makinesiyle başla', 'Altın yumurta iki kat daha olası'],
 }

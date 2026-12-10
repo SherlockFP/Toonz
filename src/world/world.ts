@@ -139,6 +139,8 @@ export function buildWorld(ctx: Ctx): WorldView {
   })
   let fest = 0
   let festTarget = 0
+  // migration resets projects: close gates again (project:funded is wired in Game)
+  ctx.events.on('migrate', () => { gates.refresh(); lampsDirty = true })
   ctx.events.on('festival', (e) => { festTarget = e.on ? 1 : 0 })
   const lq = new THREE.Quaternion()
   const lv = new THREE.Vector3()

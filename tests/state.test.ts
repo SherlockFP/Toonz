@@ -226,6 +226,23 @@ describe('loadState / writeState', () => {
     expect(JSON.parse(store.get(SAVE_KEY + '.prev')!).coins).toBe(10)
   })
 
+  it('a quota failure on the .prev backup still writes the main save', () => {
+    const store = mockStorage()
+    const a = freshState(NOW)
+    writeState(a, NOW)
+    const ls = globalThis.localStorage
+    ;(globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => ls.getItem(k),
+      setItem: (k: string, v: string) => { if (k.endsWith('.prev')) throw new Error('quota'); ls.setItem(k, v) },
+    }
+    writeState({ ...a, coins: 77 }, NOW + 1)
+    expect(JSON.parse(store.get(SAVE_KEY)!).coins).toBe(77)
+  })
+
+  it('an out-of-range tutorial value falls back to 0', () => {
+    expect(migrate({ v: SAVE_VERSION, tutorial: 99 }, NOW).tutorial).toBe(0)
+  })
+
   it('throwing storage does not crash', () => {
     ;(globalThis as { localStorage?: unknown }).localStorage = {
       getItem: () => { throw new Error('blocked') },
