@@ -61,7 +61,7 @@ export interface GameEvents {
   'find': { id: string; label: string; at: Vec2 }
   'decor': { owned: string[] }
   'daily': { reward: string }
-  'villager:talk': { id: string; line: string }
+  'villager:talk': { id: string; line: string; at: Vec2 }
   'buddy:set': { uid: string | null }
   'wardrobe': { hat: string; colour: string }
   'unlock': { item: string; label: string }

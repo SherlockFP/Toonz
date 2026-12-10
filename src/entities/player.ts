@@ -3,12 +3,14 @@ import * as THREE from 'three'
 import { RUN_THRESHOLD } from '../core/input'
 import { GUARDIANS } from '../data/creatures'
 import { MOVE } from '../data/economy'
+import { SYS } from '../data/text'
 import type { BiomeId } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, inHidingCover, keeperBiomeAt, moveWithin } from '../game/layout'
 import { createJuice } from '../render/fx'
 import { flat } from '../render/toon'
 import type { EggSystem } from '../systems/eggs'
+import { QUIRK } from '../systems/home'
 import { installSignposts } from '../systems/runSignposts'
 import { guardianOf } from './aiCore'
 import { buddyBiome, buddyPerk, createBuddy } from './buddy'
@@ -145,6 +147,10 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
   let stumbleT = 0
   const sprintOk = () => dashT <= 0 && cdT <= 0 && k.stunned <= 0 && !k.hidden && !respawning && !ctx.modal && input.move.mag > 0
   const startSprint = () => {
+    if (k.carrying?.quirk === 'wobbly') { // wobbly egg: a dash shakes it loose (that is its trade-off)
+      eggs.drop(k, 'tagged')
+      events.emit('toast', { text: SYS.quirks.wobbleDrop, tone: 'warn' })
+    }
     dashT = k.carrying ? SPRINT.carryDur : SPRINT.dur
     stumbleT = k.carrying ? SPRINT.carryDur + SPRINT.stumbleDur : 0
     cdT = SPRINT.cooldown
@@ -222,7 +228,8 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     const stumbling = !dashing && stumbleT > 0
     let target = runMode ? MOVE.run * (1 + SNEAKERS_PER_LEVEL * ctx.state.upgrades.sneakers) * (dashing ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1) : MOVE.walk * Math.min(1, mag / RUN_THRESHOLD)
     target *= buddyPerk(buddyBiome(ctx.state)).speed
-    if (k.carrying) target *= chasers.size ? CHASED_CARRY : MOVE.carryFactor
+    const heavy = k.carrying?.quirk === 'heavy'
+    if (k.carrying) target *= (chasers.size ? CHASED_CARRY : MOVE.carryFactor) * (heavy ? QUIRK.heavy.carry / MOVE.carryFactor : 1)
     const tx = mag > 0 ? (input.move.x / mag) * target : 0
     const tz = mag > 0 ? (input.move.z / mag) * target : 0
     const dx = tx - vx
@@ -270,11 +277,11 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     squash += (Math.min(1, Math.abs(acc)) - squash) * (1 - Math.exp(-dt * 16))
     const sp = Math.min(1, k.speed / MOVE.run)
     const bob = Math.sin(ctx.time * (k.running ? 17 : 12)) * 0.035 * sp
-    let sy = 1 - squash * 0.14 + bob
+    let sy = 1 - squash * 0.14 + bob * (heavy ? 1.8 : 1) - (heavy ? 0.03 * sp : 0)
     if (crouchT > 0) { crouchT -= dt; sy *= 1 - 0.12 * Math.sin(Math.PI * (1 - Math.max(0, crouchT) / 0.12)) } // grab crouch to 0.88
     const sxz = 1 + squash * 0.1 - bob * 0.6
     body.scale.set(sxz, sy, sxz)
-    body.rotation.z = k.carrying ? Math.sin(ctx.time * 9) * 0.07 * sp : 0
+    body.rotation.z = k.carrying ? Math.sin(ctx.time * (heavy ? 7 : 9)) * (heavy ? 0.13 : 0.07) * sp : 0
     body.rotation.x = -sp * 0.1 // lean into the run
     if (!free) body.rotation.z += Math.sin(ctx.time * 11) * 0.12
     if (wasStunned && free) body.rotation.z = 0

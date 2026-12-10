@@ -110,3 +110,7 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
   into the incubator, hatch ceremony v2 tiered by rarity (focus/dolly/slow-mo), coin bubbles collected by walking (never lost), number pops + fly-to-pill,
   first-10-minutes quest strip, 31 milestones, sprint (double-tap Action). Balance: Swift Sneakers +2%/level (+4% broke catches), Grumbleram 13.5,
   carrying dash is a 0.6 s dodge + 0.8 s stumble (net distance ~even) — berries remain the escape tool. Rejected from the panel: base raiding, spin wheels.
+- 2026-12-10 — Wave B: egg risk dial (heavy x3 coins/slower/louder, shiny x2 coins/seen far, wobbly drops on a dash; unseen carry bonus +1%/s to +30%),
+  five talkable villagers with idle tells and context barks, yard decorations (12 items, 8 lawn slots, cosmetic only) + bonded creatures wander,
+  sleep at night and bring small gifts, daily basket (one pick per local day, stores 2, nothing expires), Pocket Finds (6 per biome, weather-gated,
+  sets unlock decorations). Balance: heavy straight runs from 8 m caught ~77%, with a berry ~12%.

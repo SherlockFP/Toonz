@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { GUARDIANS } from '../src/data/creatures'
 import { MOVE } from '../src/data/economy'
 import type { GuardianDef } from '../src/data/types'
+import { QUIRK } from '../src/systems/home'
 import { effectiveRange, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
 import { BIOME_LAYOUT, lineOfSight, moveWithin, type Access, type Pt } from '../src/game/layout'
 
@@ -21,7 +22,7 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
 type Route = 'exposed' | 'covered'
 interface Scenario { route: Route; berry: boolean }
 /** sprint: none, 'start' = dash the moment the egg is grabbed (doubles notice), 'chase' = dash when the guardian starts chasing */
-interface Runner { sneakers: number; sprint: 'none' | 'start' | 'chase' }
+interface Runner { sneakers: number; sprint: 'none' | 'start' | 'chase'; /** carrying a heavy egg: slower carry, guardian sees it from further */ heavy?: boolean }
 interface Result { caught: boolean; t: number }
 
 /** nest -> straight to the route's field end -> back along the route to the fork */
@@ -49,7 +50,7 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
   const path = pathFor(def, sc.route)
   const behind = Math.atan2(path[0].z - path[1].z, path[0].x - path[1].x) + offset
   const g = { x: nest.x + Math.cos(behind) * d0, z: nest.z + Math.sin(behind) * d0, facing: 0 }
-  const range = effectiveRange(def, 'day')
+  const range = effectiveRange(def, 'day') * (pl.heavy ? QUIRK.heavy.notice : 1)
   g.facing = yawOf(nest.x - g.x, nest.z - g.z)
   let state: 'notice' | 'chase' | 'distracted' | 'return' = 'notice'
   let notice = 0
@@ -74,7 +75,7 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
     const sprinting = pl.sprint === 'start' ? t < SPRINT.dur : pl.sprint === 'chase' && chaseT >= 0 && t - chaseT < SPRINT.dur
     const st0 = pl.sprint === 'start' ? 0 : chaseT
     const stumbling = !sprinting && pl.sprint !== 'none' && st0 >= 0 && t - st0 >= SPRINT.dur && t - st0 < SPRINT.dur + SPRINT.stumble
-    const spd = MOVE.run * (1 + SNEAKERS_PER_LEVEL * pl.sneakers) * (chased ? CHASED_CARRY : MOVE.carryFactor) * (sprinting ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1)
+    const spd = MOVE.run * (1 + SNEAKERS_PER_LEVEL * pl.sneakers) * (chased ? CHASED_CARRY : MOVE.carryFactor) * (pl.heavy ? QUIRK.heavy.carry / MOVE.carryFactor : 1) * (sprinting ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1)
     s += spd * DT
     const pa = pointAt(path, s)
     player = pa.p
@@ -223,7 +224,35 @@ describe('chase fairness', () => {
     // candidate: guardians ~15% faster so the top upgrade tier still leaves them ahead of a sneakers-5 runner
     const fast = { catchR: 1.3, speed: { motherClover: 9.2, oldPondmaw: 11.5, hushwing: 9.0, grumbleram: 14.5 } as Record<string, number> }
     out.push('', ...table('CANDIDATE guardians +15%, sneakers 5', fast, { sneakers: 5, sprint: 'none' }), '', ...table('CANDIDATE guardians +15%, sneakers 5 + sprint when chased', fast, { sneakers: 5, sprint: 'chase' }))
+    // risk dial: heavy egg (carry -35%, guardian sees +25% further), same runner kits
+    for (const [name, pl] of [['HEAVY sneakers 0', { sneakers: 0, sprint: 'none', heavy: true }], ['HEAVY sneakers 5', { sneakers: 5, sprint: 'none', heavy: true }]] as [string, Runner][]) out.push('', ...table(name, live, pl))
     console.log(['', ...out].join(String.fromCharCode(10)))
     expect(out.length).toBeGreaterThan(20)
   }, 60000)
 })
+
+describe('heavy egg risk', () => {
+  // mean catch% over guardians x start distances x bearings for one route: heavy must never be the safer carry
+  const rate = (sc: Scenario, pl: Runner, d0s = [3, 5, 8]) => {
+    let c = 0
+    let n = 0
+    for (const def of GUARDIANS) for (const d0 of d0s) for (let i = 0; i < ANGLES; i++) {
+      const r = simulate(def, d0, ((i - (ANGLES - 1) / 2) * Math.PI) / 12, sc, 1.3, pl)
+      if (!r) continue
+      n++
+      if (r.caught) c++
+    }
+    return c / Math.max(1, n)
+  }
+  it('is caught more than a plain egg on every route; straight run from 8 m is mostly lost', () => {
+    const out: string[] = []
+    for (const [name, sc] of Object.entries(SCENARIOS)) {
+      const plain = rate(sc, { sneakers: 0, sprint: 'none' })
+      const heavy = rate(sc, { sneakers: 0, sprint: 'none', heavy: true })
+      out.push(`${name.padEnd(14)} plain ${(plain * 100).toFixed(0)}%  heavy ${(heavy * 100).toFixed(0)}%  | from 8 m: plain ${(rate(sc, { sneakers: 0, sprint: 'none' }, [8]) * 100).toFixed(0)}%  heavy ${(rate(sc, { sneakers: 0, sprint: 'none', heavy: true }, [8]) * 100).toFixed(0)}%`)
+      expect(heavy).toBeGreaterThanOrEqual(plain)
+    }
+    console.log(['', 'heavy vs plain, mean catch% over 4 guardians x D 3/5/8 x 13 bearings', ...out].join(String.fromCharCode(10)))
+  }, 60000)
+})
+

@@ -2,6 +2,7 @@
 import * as THREE from 'three'
 import type { EggData, MutationId } from '../data/types'
 import { CREATURE_BY_ID } from '../data/creatures'
+import { QUIRK } from '../systems/home'
 import { B, hullMat, mix, rng, vcMat } from './parts/build'
 
 const H = 0.55
@@ -171,7 +172,7 @@ function texture(pattern: string, c0: string, c1: string, mut: MutationId, rare:
 const matCache = new Map<string, THREE.MeshToonMaterial>()
 /** shared clock for the epic shimmer band, set per frame from the shell's onBeforeRender */
 const epicT = { value: 0 }
-function shellMat(tex: THREE.CanvasTexture, key: string, mut: MutationId, epic = false): THREE.MeshToonMaterial {
+function shellMat(tex: THREE.CanvasTexture, key: string, mut: MutationId, epic = false, shiny = false): THREE.MeshToonMaterial {
   let m = matCache.get(key)
   if (m) return m
   const gold = mut === 'golden'
@@ -188,6 +189,23 @@ function shellMat(tex: THREE.CanvasTexture, key: string, mut: MutationId, epic =
     }
     m.customProgramCacheKey = () => 'epicEgg'
   }
+  if (shiny) {
+    // metallic glint: a sharp silver-white band sweeps the shell every ~1.5 s, with a faint cool sheen between sweeps
+    m.emissive.set(0x3a3d46)
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = epicT
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+varying vec3 vP;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+ vP = position;`)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vP;
+uniform float uT;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ float sw = vP.y * 2.4 + vP.x * 1.6 - (fract(uT * 0.7) * 3.4 - 1.5);
+ totalEmissiveRadiance += vec3(0.95, 0.98, 1.0) * exp(-sw * sw * 60.0) * 1.1 + vec3(0.5, 0.6, 0.8) * 0.1;`)
+    }
+    m.customProgramCacheKey = () => 'shinyEgg'
+  }
   matCache.set(key, m)
   return m
 }
@@ -203,22 +221,33 @@ function toonRamp(): THREE.DataTexture {
 }
 
 const decoCache = new Map<string, THREE.Mesh>()
+// heavy egg: dark iron band round the middle and a tall additive glow column (one shared geometry + material each; the column rides the carrier, so a heavy runner is seen from far)
+let heavyBits: { band: THREE.TorusGeometry; bandMat: THREE.MeshBasicMaterial; col: THREE.CylinderGeometry; colMat: THREE.MeshBasicMaterial } | null = null
+const heavyParts = () => (heavyBits ??= {
+  band: new THREE.TorusGeometry(RMAX, 0.024, 6, 24),
+  bandMat: new THREE.MeshBasicMaterial({ color: '#3b3342' }),
+  col: new THREE.CylinderGeometry(0.07, 0.11, 9, 8, 1, true),
+  colMat: new THREE.MeshBasicMaterial({ color: '#ffb347', transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+})
 let glint: THREE.MeshBasicMaterial | null = null
 const glintMat = () => (glint ??= new THREE.MeshBasicMaterial({ vertexColors: true }))
 
 /** Egg mesh ~0.55 m tall at scale 1, origin at its base. Shell pattern/colours from the creature def, look by mutation. */
 export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   const epic = egg.rarity === 'epic'
+  const shiny = egg.quirk === 'shiny'
+  const heavy = egg.quirk === 'heavy'
   if (epic) scale *= 1.1 // epic eggs stand out in the nest
+  if (heavy) scale *= QUIRK.heavy.scale
   const def = CREATURE_BY_ID[egg.creatureId]
   const g = new THREE.Group()
   const [c0, c1] = def ? def.eggColors : (['#fff6e0', '#ff9a3c'] as [string, string])
   const pattern = def ? def.eggPattern : 'spots'
   const rare = egg.rarity === 'rare'
   const tex = texture(pattern, c0, c1, egg.mutation, rare)
-  const key = `${pattern}|${c0}|${c1}|${egg.mutation}|${rare}|${epic}`
-  const shell = new THREE.Mesh(shellGeo(), shellMat(tex, key, egg.mutation, epic))
-  if (epic) shell.onBeforeRender = () => { epicT.value = performance.now() / 1000 }
+  const key = `${pattern}|${c0}|${c1}|${egg.mutation}|${rare}|${epic}|${shiny}`
+  const shell = new THREE.Mesh(shellGeo(), shellMat(tex, key, egg.mutation, epic, shiny))
+  if (epic || shiny) shell.onBeforeRender = () => { epicT.value = performance.now() / 1000 }
   shell.scale.setScalar(scale)
   shell.position.y = (H / 2) * scale
   const hull = new THREE.Mesh(shellGeo(), hullMat())
@@ -228,6 +257,19 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   shell.add(hull)
   shell.userData.noOutline = true
   g.add(shell)
+  if (heavy) {
+    const p = heavyParts()
+    const band = new THREE.Mesh(p.band, p.bandMat)
+    band.rotation.x = Math.PI / 2
+    band.scale.setScalar(scale)
+    band.position.y = H * 0.5 * scale
+    band.userData.noOutline = true
+    const col = new THREE.Mesh(p.col, p.colMat)
+    col.position.y = 4.5 + H * 0.5 * scale
+    col.userData.noOutline = true
+    col.renderOrder = 2
+    g.add(band, col)
+  }
 
   // 3D bits: dew drops, moss tufts, golden glints (the merged mesh is cached: eggs come and go, geometry must not leak)
   const decoKey = `${egg.mutation}|${egg.creatureId.length}|${scale}`

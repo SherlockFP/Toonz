@@ -129,6 +129,7 @@ function egg(v: unknown): EggData | null {
     mutation: mutationOf(v.mutation),
   }
   if (typeof v.ribbon === 'string' && (RIVALS as readonly string[]).includes(v.ribbon)) e.ribbon = v.ribbon as RivalId
+  if (v.quirk === 'heavy' || v.quirk === 'shiny' || v.quirk === 'wobbly') e.quirk = v.quirk
   return e
 }
 

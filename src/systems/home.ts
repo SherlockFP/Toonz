@@ -46,6 +46,24 @@ const STAMP_UNLOCKS: Record<string, string> = {
   nearMiss: 'colour:#2b1d3a',
 }
 
+/** egg risk dial: roll chances, hatch payout multiples, carry speed (a carry factor like MOVE.carryFactor) and how much further a guardian sees the carrier */
+export const QUIRK = {
+  heavy: { chance: 0.18, coins: 3, hatch: 2, carry: 0.65, notice: 1.25, scale: 1.25 },
+  shiny: { chance: 0.1, coins: 2, notice: 2 },
+  wobbly: { chance: 0.08 },
+}
+/** player's carried egg: seconds unseen, and the bank bonus that earns (+1%/s up to +30%, gone once a guardian notices) */
+export const UNSEEN = { perSec: 0.01, max: 0.3 }
+export const unseenBonus = { eggId: '', t: 0, pct: 0 }
+
+/** one-off coins when a quirk egg hatches: heavy 3x, shiny 2x the clean-run style bonus of its creature (0 for plain / wobbly) */
+export function hatchBonus(egg: EggData): number {
+  const mult = egg.quirk === 'heavy' ? QUIRK.heavy.coins : egg.quirk === 'shiny' ? QUIRK.shiny.coins : 0
+  const def = CREATURE_BY_ID[egg.creatureId]
+  if (!mult || !def) return 0
+  return Math.max(1, Math.round(def.income * (MUTATION_DEFS[egg.mutation]?.mult ?? 1) * 60 * BASE.cleanRunBonus * mult))
+}
+
 /** clean-run coin bonus multiplier for a streak: 2 = +10%, 3 = +20%, 4+ = +30% */
 export const streakMult = (n: number): number => 1 + 0.1 * Math.min(3, Math.max(0, n - 1))
 
@@ -89,7 +107,8 @@ export class Home {
         this.state.stats.cleanRuns++
         const def = CREATURE_BY_ID[egg.creatureId]
         const mult = MUTATION_DEFS[egg.mutation]?.mult ?? 1
-        if (def) this.addCoins(Math.max(1, Math.round(def.income * mult * 60 * BASE.cleanRunBonus * streakMult(this.streak))), true)
+        const unseen = unseenBonus.eggId === egg.id ? 1 + unseenBonus.pct : 1
+        if (def) this.addCoins(Math.max(1, Math.round(def.income * mult * 60 * BASE.cleanRunBonus * streakMult(this.streak) * unseen)), true)
         this.addStamp('cleanRun')
         if (this.streak >= 3 && !this.streakToasted) {
           this.streakToasted = true
@@ -183,7 +202,7 @@ export class Home {
   hatchMs(egg: EggData): number {
     const def = CREATURE_BY_ID[egg.creatureId]
     const base = (def?.hatchSeconds ?? 15) * 1000
-    const ms = base * Math.max(MIN_HATCH_FACTOR, 1 - 0.12 * this.state.upgrades.lamp) / (1 + FEATHER.hatch * this.state.feathers)
+    const ms = base * Math.max(MIN_HATCH_FACTOR, 1 - 0.12 * this.state.upgrades.lamp) / (1 + FEATHER.hatch * this.state.feathers) * (egg.quirk === 'heavy' ? QUIRK.heavy.hatch : 1)
     // the very first egg is a quick win
     return this.state.stats.hatches === 0 ? Math.min(ms, FIRST_EGG_MS) : ms
   }
@@ -289,6 +308,11 @@ export class Home {
       if (CREATURES.filter((c) => c.rarity === 'epic').every((c) => s.stamps.includes(`epic:${c.id}`))) this.addStamp('allEpics')
     }
     if (s.tutorial === 3) s.tutorial = 4
+    const hb = hatchBonus(egg)
+    if (hb > 0 && egg.quirk) {
+      this.addCoins(hb, true)
+      this.events.emit('toast', { text: SYS.quirks.bonus(SYS.quirks[egg.quirk], hb), tone: 'good' })
+    }
 
     this.fillIncubators(now)
     this.events.emit('hatch', { creature, first })

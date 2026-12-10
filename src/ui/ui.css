@@ -545,3 +545,39 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 .msrow.done .mslabel { opacity: 0.6; }
 .msrow small { text-align: right; color: #7a6a8a; }
 @media (max-width: 600px) { .msrow { grid-template-columns: 20px 1fr 54px; } .msrow .bar { grid-column: 2 / 4; } .msrow small { grid-row: 1; grid-column: 3; } }
+
+/* wave B: villager speech, daily basket, finds, decor, egg quirk chip */
+.vsay { white-space: normal; width: max-content; max-width: min(240px, 60vw); text-align: center; padding: 4px 12px 5px; line-height: 1.2; font-weight: 700; }
+.vsay .vname { display: block; margin: -2px auto 2px; width: max-content; padding: 0 8px; border-radius: 99px; border: 2px solid var(--ink); background: var(--sun); font-size: calc(11px * var(--fs, 1)); font-weight: 900; letter-spacing: 0.02em; }
+.carry { flex-wrap: wrap; justify-content: center; max-width: min(92vw, 340px); }
+.carryq { display: inline-flex; }
+.badge.quirk { background: #ffd9a0; } .badge.quirk.shiny { background: #fff3a0; } .badge.quirk.wobbly { background: #c9e4ff; }
+.carrytip { flex: 1 1 100%; text-align: center; font-weight: 700; color: #6a5a7a; font-size: calc(12px * var(--fs, 1)); }
+.carryunseen { color: var(--leaf); -webkit-text-stroke: 0.5px var(--ink); paint-order: stroke fill; font-size: calc(14px * var(--fs, 1)); }
+.dailycard { text-align: center; padding: 16px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.dailycard h2, .dailycard p { margin: 0; }
+.baskets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; }
+.basket { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; background: #fff; border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); font: inherit; color: var(--ink); cursor: pointer; }
+.basket:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.basket .bk-ic { font-size: 28px; line-height: 1; }
+.basket .bk-ic .ic { width: 1.1em; height: 1.1em; }
+.basket .amt { font-weight: 900; font-size: calc(18px * var(--fs, 1)); }
+.basket .small { line-height: 1.15; }
+.basket.b-coins { background: #fff3c4; } .basket.b-berries { background: #ffd9e2; } .basket.b-egg { background: #d9f3ff; }
+@media (max-width: 520px) { .baskets { grid-template-columns: 1fr; } .basket { flex-direction: row; justify-content: space-between; padding: 8px 12px; } .basket .small { display: none; } }
+.finds .fgrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 6px; }
+.ftile { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: 6px 4px; box-shadow: 0 3px 0 var(--ink); font-size: calc(12px * var(--fs, 1)); line-height: 1.1; }
+.ftile.no { background: #e9dcc8; box-shadow: none; }
+.ftile.no b { color: #7a6a8a; } .ftile.no .fglyph { color: #b8a8c8; }
+.ftile .fglyph { font-size: 26px; line-height: 1; color: var(--pink); text-shadow: 0 2px 0 var(--ink); }
+.fset { color: var(--leaf); }
+@media (max-width: 700px) { .finds .fgrid { grid-template-columns: repeat(3, 1fr); } }
+.decor .downed { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.dtile { display: flex; flex-direction: column; align-items: center; padding: 6px 12px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; box-shadow: 0 3px 0 var(--ink); font: inherit; color: var(--ink); cursor: pointer; }
+.dtile.on { background: var(--sun); transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.dpick { margin: 4px 0; font-weight: 900; }
+.slotgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 460px; margin-bottom: 8px; }
+.slot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 4px; background: #d8efc0; border: 3px dashed var(--ink); border-radius: 12px; font: inherit; color: var(--ink); cursor: pointer; line-height: 1.1; font-size: calc(12px * var(--fs, 1)); }
+.slot.full { background: #fff; border-style: solid; box-shadow: 0 3px 0 var(--ink); }
+.slot.ready { animation: pop 0.5s cubic-bezier(.3, 2, .5, 1); outline: 3px solid var(--sun); }
+.drow { justify-content: space-between; }

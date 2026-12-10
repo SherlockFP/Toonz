@@ -1,5 +1,5 @@
 // English copy. Speech lines stay <= 60 characters. text.ts picks the language.
-import type { RequestKind, RivalId } from './types'
+import type { DayPhase, RequestKind, RivalId } from './types'
 
 export type RivalLineKey = 'greet' | 'grab' | 'tagged' | 'tagYou' | 'caught' | 'bank' | 'idle' | 'dare'
 export type GuardianLineKey = 'notice' | 'chase' | 'lost' | 'catch' | 'nap' | 'shoo' | 'berry'
@@ -534,6 +534,12 @@ export const UI_TEXT = {
 }
 
 /** system-side copy: toasts, unlock labels, project and migration messages */
+/** Plaza villager barks: phase = by day phase (shower = rain), {c} in hatch lines = the creature's name. Lines split with a newline. */
+export interface VillagerBarks {
+  phase: Record<DayPhase, string[]>
+  hatch: { rare: string[]; plain: string[] }
+  project: { done: string[]; open: string[] }
+}
 export interface SysText {
   /** keyed by stamp id, or `dare:<item>` for dare rewards */
   unlock: Record<string, string>
@@ -545,6 +551,21 @@ export interface SysText {
   runaway: (biome: string) => string
   epicFirst: (name: string) => string
   homeSweet: string
+  daily: {
+    title: string
+    sub: string
+    choices: Record<'coins' | 'berries' | 'egg', { name: string; blurb: (n: number) => string }>
+    got: { coins: (n: number) => string; berries: (n: number) => string; berriesFull: (n: number, coins: number) => string; egg: (name: string) => string }
+    empty: string
+    bonus: string
+    waiting: (n: number) => string
+  }
+  finds: {
+    names: Record<string, string>
+    decor: Record<'meadow' | 'marsh' | 'woods' | 'bluffs', string>
+    setDone: (biome: string) => string
+    count: (have: number, total: number) => string
+  }
   errand: (mut: string) => string
   needsFirst: (name: string) => string
   hatchFirst: (need: number, have: number) => string
@@ -560,6 +581,25 @@ export interface SysText {
   milestones: Record<string, string>
   milestoneEpic: (name: string) => string
   milestoneToast: (label: string) => string
+  villagers: Record<string, VillagerBarks>
+  decor: {
+    act: string
+    names: Record<string, string>
+    placed: (name: string) => string
+    cleared: (name: string) => string
+    costs: (name: string, n: number) => string
+    bought: (name: string, n: number) => string
+    unlocked: (name: string) => string
+  }
+  pets: { giftCoins: (name: string, n: number) => string; giftFlower: (name: string) => string }
+  /** egg quirks: names, carry-chip hints, toasts */
+  quirks: {
+    heavy: string; shiny: string; wobbly: string
+    heavyHint: string; shinyHint: string; wobblyHint: string
+    unseen: (pct: number) => string
+    bonus: (kind: string, coins: number) => string
+    wobbleDrop: string
+  }
 }
 export const SYS: SysText = {
   unlock: {
@@ -583,6 +623,39 @@ export const SYS: SysText = {
   runaway: (biome) => `A runaway golden egg is hopping around ${biome}!`,
   epicFirst: (name) => `A ${name}. Fennel says he has only ever seen a drawing of one.`,
   homeSweet: 'Home sweet yard',
+  daily: {
+    title: "Today's basket",
+    sub: 'Take one. Nothing in here expires.',
+    choices: {
+      coins: { name: 'Coin purse', blurb: (n) => `About five minutes of your creatures' work: ${n} coins.` },
+      berries: { name: 'Two berries', blurb: () => 'For throwing at exactly the wrong moment.' },
+      egg: { name: 'A common egg', blurb: () => 'Straight to your egg basket. No running required.' },
+    },
+    got: {
+      coins: (n) => `The basket held ${n} coins.`,
+      berries: (n) => `${n} berries, a little squashed but fine.`,
+      berriesFull: (n, coins) => (n > 0 ? `${n} berries fit in your pockets. The rest became ${coins} coins.` : `Your pockets were already full of berries, so the basket gave ${coins} coins instead.`),
+      egg: (name) => `A ${name} egg, still warm from somewhere.`,
+    },
+    empty: 'Nothing left in the basket today. Someone refills it tomorrow.',
+    bonus: 'Ten more hatches. An extra basket is waiting by the board.',
+    waiting: (n) => (n === 1 ? 'One basket is waiting.' : `${n} baskets are waiting.`),
+  },
+  finds: {
+    names: {
+      'meadow:pebble': 'Shiny pebble', 'meadow:clover': 'Four-leaf clover', 'meadow:button': 'Lost button', 'meadow:feather': 'Loose feather',
+      'meadow:shell': 'Snail shell', 'meadow:ribbon': 'Morning ribbon',
+      'marsh:reedwhistle': 'Reed whistle', 'marsh:lilyseed': 'Lily seed', 'marsh:pondglass': 'Smooth pond glass', 'marsh:tinyboot': 'Tiny boot (just the one)',
+      'marsh:glowcap': 'Glowcap mushroom', 'marsh:raindrop': 'Bead of rain',
+      'woods:acorn': 'Gilded acorn', 'woods:pinecone': 'Silver pinecone', 'woods:twigring': 'Twig ring', 'woods:barknote': 'Note on a bit of bark',
+      'woods:amber': 'Drop of amber', 'woods:glowmoss': 'Glow moss',
+      'bluffs:flint': 'Sparking flint', 'bluffs:kitestring': 'Scrap of kite string', 'bluffs:cliffpink': 'Cliff pink', 'bluffs:goatbell': 'Little goat bell',
+      'bluffs:skystone': 'Star stone', 'bluffs:rainshard': 'Rainbow shard',
+    },
+    decor: { meadow: 'Meadow finds shelf', marsh: 'Marsh finds shelf', woods: 'Woods finds shelf', bluffs: 'Bluffs finds shelf' },
+    setDone: (biome) => `Every ${biome} find is in your pocket. They get a shelf in the yard.`,
+    count: (have, total) => `${have} of ${total} finds`,
+  },
   errand: (mut) => `${mut} errand`,
   needsFirst: (name) => `Needs "${name}" first.`,
   hatchFirst: (need, have) => `Hatch ${need} creatures first (${have}/${need}).`,
@@ -609,4 +682,87 @@ export const SYS: SysText = {
   },
   milestoneEpic: (name) => `Met ${name}`,
   milestoneToast: (label) => `Milestone: ${label}`,
+  villagers: {
+    hollis: {
+      phase: {
+        dawn: ['Up before the roosters again.\nThey have started to resent it.'],
+        day: ['Whittling a spoon. It is\nbecoming a stick with ambitions.', 'Tested the plaza posts today.\nAll standing. I was polite about it.'],
+        shower: ['Rain is good for fences.\nAnd for sitting under the eave.', 'My knees called this shower\nat breakfast. Knees do not lie.'],
+        dusk: ['Good light for sanding.\nBad light for finding the sandpaper.'],
+        night: ['Lanterns are lit. I will sit\nuntil the bench says go home.'],
+      },
+      hatch: { rare: ['Saw that {c} come out.\nI have not stood up that fast in years.'], plain: ['Another one hatched? Good.\nA yard should never be quiet.'] },
+      project: { done: ['The porch swing holds me and\nthree creatures. I counted.'], open: ['About that porch swing. I have\nthe boards. I need your coins.'] },
+    },
+    wren: {
+      phase: {
+        dawn: ['Mist is thinning. Good ferry\nweather, if I had a river.'],
+        day: ['The boat is polished and ready.\nThe river is still being discussed.', 'Clouds are going east. I wrote\nit down. Nobody asked me to.'],
+        shower: ['Rain! The boat is delighted.\nI am wearing its hat.', 'Seven drops per plank so far.\nThe marsh is getting ideas.'],
+        dusk: ['The sky is going the colour of\nthe inside of a shell.'],
+        night: ['Stars are out. I count them\nfor the boat. It likes to know.'],
+      },
+      hatch: { rare: ['A {c}! The marsh will hear\nabout this by supper.'], plain: ['Heard a hatch from the plaza.\nYou get to know the sound.'] },
+      project: { done: ['The boardwalk is mended. I walked\nit twice. One plank still hums.'], open: ['Three planks missing, one of\nthem a door. The marsh waits.'] },
+    },
+    pim: {
+      phase: {
+        dawn: ['First bell of the day is mine.\nI ring it at a respectful volume.'],
+        day: ['Eleven residents, one mayor.\nI am outnumbered and thriving.', 'Polishing the bell. It is not\nhung yet. It must be ready.'],
+        shower: ['Rain on the hat. It is a very\nserious hat. It copes.', 'I have declared this a shower.\nNo vote was required.'],
+        dusk: ['Dusk. The hour of minutes,\nreports and mild gossip.'],
+        night: ['Meeting adjourned. Attendance:\nme, and one moth.'],
+      },
+      hatch: { rare: ['A {c}. I will put it in the\nminutes. Twice.'], plain: ['Another hatch. The census thanks\nyou, unofficially.'] },
+      project: { done: ['The bell hangs! Golden eggs run\noff now. Tradition, I say.'], open: ['The Big Bell is waiting on five\nhundred thousand coins. I wait too.'] },
+    },
+    dottie: {
+      phase: {
+        dawn: ['Loaf number nine is up. Her\nname is Gertrude. Do not buy her.'],
+        day: ['Kneading. Twenty minutes of\narguing with dough, mostly.', 'Someone bought Walter again.\nI am letting go. Slowly.'],
+        shower: ['Rain makes the dough sulk.\nI give it more flour.', 'The oven and I are both\nstaying in. Good plan.'],
+        dusk: ['Last batch is cooling.\nThe crust is singing a little.'],
+        night: ['The starter jar is bubbling.\nIt works nights. Unlike me.'],
+      },
+      hatch: { rare: ['A {c}! I would name a loaf\nafter it, but I would cry.'], plain: ['Warm shell smell from the yard.\nI know a good hatch by nose.'] },
+      project: { done: ['The Lantern Path is lit. Nell\nstill owes me four jam jars.'], open: ['Nell is gathering jam jars for\nthe lanterns. Mine, mostly.'] },
+    },
+    marlow: {
+      phase: {
+        dawn: ['Found a left boot overnight.\nIt is already mine somehow.'],
+        day: ['Rummaging. If you lost something,\nit is in here. Maybe.', 'Whose hat is this? Mine.\nIt is mine now, I mean.'],
+        shower: ['Rain brings in umbrellas.\nNever the ones that left.', 'Everything in the crate is damp.\nIt has been that kind of year.'],
+        dusk: ['Sorting by colour at dusk.\nIt is the only honest light.'],
+        night: ['The crate is closed. One sock\nis still looking for its twin.'],
+      },
+      hatch: { rare: ['A {c}? Nobody has lost one\nof those. Keep it safe.'], plain: ['A hatch on your lawn, hm.\nIf anything goes missing, ask me.'] },
+      project: { done: ['The hedge gap works! I found\nthree hats in it already.'], open: ['Tansy\'s hedge shortcut will fill\nmy crate. Prickly hats, mostly.'] },
+    },
+  },
+  decor: {
+    act: 'Decor',
+    names: {
+      lanternPost: 'Lantern post', flowerBed: 'Flower bed', porchSwing: 'Porch swing', rug: 'Braided rug', scarecrow: 'Scarecrow',
+      windchime: 'Windchime', miniPond: 'Mini pond', banner: 'Bunting banner', birdBath: 'Bird bath', toadstoolStool: 'Toadstool stool',
+      paintedSign: 'Painted sign', rockGarden: 'Rock garden',
+    },
+    placed: (name) => `${name} goes here now.`,
+    cleared: (name) => `${name} put away. The grass looks relieved.`,
+    costs: (name, n) => `${name} costs ${n} coins.`,
+    bought: (name, n) => `Bought ${name} for ${n} coins.`,
+    unlocked: (name) => `New for the lawn: ${name}`,
+  },
+  pets: {
+    giftCoins: (name, n) => `${name} found ${n} coins in the hedge and brought them over.`,
+    giftFlower: (name) => `${name} brought you a flower. It is slightly squashed.`,
+  },
+  quirks: {
+    heavy: 'Heavy egg', shiny: 'Shiny egg', wobbly: 'Wobbly egg',
+    heavyHint: 'Pays triple and hatches slowly. Slow to carry, easy to spot.',
+    shinyHint: 'Pays double. Guardians spot it from twice as far.',
+    wobblyHint: 'Wriggles free if you dash.',
+    unseen: (pct) => `Unseen +${pct}%`,
+    bonus: (kind, coins) => `${kind} bonus: +${coins} coins`,
+    wobbleDrop: 'The egg wriggled right out of your hands.',
+  },
 }

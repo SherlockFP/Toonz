@@ -9,6 +9,9 @@ import { createAudio } from '../audio/audio'
 import { createGuardians } from '../entities/guardian'
 import { createPlayer } from '../entities/player'
 import { createRivals } from '../entities/rival'
+import { createVillagers } from '../entities/villagers'
+import { createDaily } from '../systems/daily'
+import { createFinds } from '../systems/finds'
 import { createFx } from '../render/fx'
 import { dayAt } from '../systems/day'
 import { createEggSystem } from '../systems/eggs'
@@ -96,12 +99,15 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const yard = createYardView(ctx, home)
   const audio = createAudio(ctx)
   const ui = createUI(ctx, home)
+  const villagers = createVillagers(ctx)
+  const daily = createDaily(ctx)
+  const finds = createFinds(ctx)
   events.on('project:funded', () => world.refreshGates())
   events.on('migrate', () => world.refreshGates())
   events.on('save', () => ctx.save())
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nook = { ctx, home, eggs, guardians, world }
 
-  const systems: System[] = [eggs, playerSys, rivals, guardians, yard, world, ctx.fx, audio, ui]
+  const systems: System[] = [eggs, playerSys, rivals, guardians, villagers, yard, world, daily, finds, ctx.fx, audio, ui]
 
   // ---------- camera follow (fixed yaw looking north, ~52° pitch, lead in travel direction)
   const camOffset = new THREE.Vector3(0, 11.5, 9)

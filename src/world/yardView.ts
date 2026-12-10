@@ -12,9 +12,20 @@ import { YARDS, insideYard } from '../game/layout'
 import { addOutline, blobShadow, flat, toon } from '../render/toon'
 import type { Home } from '../systems/home'
 import { wmat } from './gfx'
-import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroundRing, haloTexture, matTexture, PEN_R, PenSet, PLAYER_PENS, signTexture } from './yardProps'
+import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroundRing, haloTexture, matTexture, mergeParts, PEN_R, PenSet, PLAYER_PENS, signTexture } from './yardProps'
+import { createYardDecor } from './yardDecor'
+import { DECOR_SLOTS } from '../systems/decor'
+import { SYS } from '../data/text'
 
 const WANDER_R = PEN_R - 0.42
+/** bond level at which a creature is trusted off its pad */
+const BOND_FREE = 3
+/** how far a bonded creature roams from its pen, metres */
+const TETHER_R = 3
+/** keep roaming creatures off the incubators and placed decor; refreshed every frame by the view */
+let AVOID: { x: number; z: number; r: number }[] = []
+const YARD_R = YARDS.player.rect
+const inYardPad = (x: number, z: number) => Math.abs(x - YARD_R.x) < YARD_R.w / 2 - 0.9 && z > YARD_R.z - YARD_R.d / 2 + 1 && z < YARD_R.z + YARD_R.d / 2 - 0.9
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const hash = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
@@ -45,6 +56,15 @@ interface Pet {
   sparkly: boolean
   stamp: number
   nick?: string
+  /** bond level >= 3 in a pen: roams a 3 m tether, sleeps at night, brings gifts */
+  bonded: boolean
+  sleeping: boolean
+  zzzT: number
+  /** seconds left of heading home and staying there (after a pat or a hatch) */
+  recall: number
+  /** walking speed override while running a gift errand, 0 = normal */
+  run: number
+  gift: { kind: 'flower' | 'coins'; t: number } | null
 }
 
 const MEADOW_MARSH = CREATURES.filter((c) => c.biome === 'meadow' || c.biome === 'marsh')
@@ -61,6 +81,7 @@ function makePet(parent: THREE.Object3D, shimmers: ShimmerPool, inst: Pick<Creat
     uid: inst.uid, inst, def, rig, holder, hx, hz, r, tx: sx, tz: sz, wait: rand(0.2, 2.5), yaw: rand(-Math.PI, Math.PI),
     flourishT: rand(2, 9), coinT: rand(0.5, 3), sparkT: rand(2, 5), moodT: 0, bounceT: 0,
     pop: o.instant ? 1 : 0, baseScale: o.scale ?? 1, earn: o.earn, sparkly: inst.mutation === 'golden' || inst.mutation === 'starry', stamp: 0,
+    bonded: false, sleeping: false, zzzT: 0, recall: 0, run: 0, gift: null,
   }
   holder.scale.setScalar(p.baseScale * (o.instant ? 1 : 0.05))
   holder.rotation.y = p.yaw
@@ -70,24 +91,51 @@ function makePet(parent: THREE.Object3D, shimmers: ShimmerPool, inst: Pick<Creat
 const tmp = new THREE.Vector3()
 const angDiff = (a: number, b: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d }
 
-function updatePet(ctx: Ctx, p: Pet, dt: number): void {
+/** next wander spot: inside the tether, inside the yard, clear of incubators and decor (bonded pets only check the extras) */
+function pickSpot(p: Pet): void {
+  for (let tries = 0; tries < 8; tries++) {
+    const a = rand(0, Math.PI * 2)
+    const rr = Math.sqrt(Math.random()) * p.r
+    const x = p.hx + Math.cos(a) * rr
+    const z = p.hz + Math.sin(a) * rr
+    if (p.bonded && (!inYardPad(x, z) || AVOID.some((o) => Math.hypot(x - o.x, z - o.z) < o.r))) continue
+    p.tx = x
+    p.tz = z
+    return
+  }
+  p.tx = p.hx
+  p.tz = p.hz
+}
+
+function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
   const h = p.holder
   let step = 0
+  // bonded creatures go home and curl up at night; a pat or a gift errand wakes them
+  const sleepy = p.bonded && ctx.day.phase === 'night' && p.moodT <= 0 && !p.gift
+  if (p.sleeping && !sleepy) { p.sleeping = false; p.rig.setMood('idle'); p.wait = rand(0.3, 1.5) }
+  if (sleepy && !p.sleeping && p.wait > 0) p.wait = 0
+  if (p.recall > 0) p.recall -= dt
   if (p.wait > 0) p.wait -= dt
   else {
     const dx = p.tx - h.position.x
     const dz = p.tz - h.position.z
     const d = Math.hypot(dx, dz)
     if (d < 0.06) {
-      p.wait = rand(1.2, 3.6)
-      // pick the next spot to wander to (porch pets barely move)
-      const a = rand(0, Math.PI * 2)
-      const rr = Math.sqrt(Math.random()) * p.r
-      p.tx = p.hx + Math.cos(a) * rr
-      p.tz = p.hz + Math.sin(a) * rr
+      if (sleepy) {
+        p.sleeping = true
+        p.rig.setMood('sleep')
+        p.wait = 1e9
+        p.tx = p.hx
+        p.tz = p.hz
+      } else {
+        p.wait = rand(1.2, 3.6)
+        // pick the next spot to wander to (porch pets barely move; recalled pets stay put)
+        if (p.recall > 0) { p.tx = p.hx; p.tz = p.hz } else pickSpot(p)
+      }
     } else {
+      if (sleepy && (p.tx !== p.hx || p.tz !== p.hz)) { p.tx = p.hx; p.tz = p.hz }
       const away = Math.hypot(h.position.x - p.hx, h.position.z - p.hz) > p.r + 0.35
-      const speed = away ? 2.4 : 0.75
+      const speed = p.run || (sleepy || p.recall > 0 ? 1.6 : away ? 2.4 : p.bonded ? 1.05 : 0.75)
       step = Math.min(d, speed * dt)
       h.position.x += (dx / d) * step
       h.position.z += (dz / d) * step
@@ -109,7 +157,11 @@ function updatePet(ctx: Ctx, p: Pet, dt: number): void {
   } else h.position.y = 0
 
   if (p.moodT > 0 && (p.moodT -= dt) <= 0) p.rig.setMood('idle')
-  if (step === 0 && (p.flourishT -= dt) <= 0) {
+  if (p.sleeping && playerNear && (p.zzzT -= dt) <= 0) {
+    p.zzzT = 1.7
+    ctx.fx.burst('zzz', tmp.set(h.position.x, 0.8 * p.baseScale, h.position.z), 1)
+  }
+  if (step === 0 && !p.sleeping && (p.flourishT -= dt) <= 0) {
     p.rig.flourish(p.def.idle)
     p.flourishT = rand(6, 14)
   }
@@ -519,6 +571,9 @@ export function createYardView(ctx: Ctx, home: Home): System {
       }
       p.stamp = frame
       p.nick = c.nick
+      p.inst = c
+      p.bonded = !porch && bondLevel(c.bond ?? 0) >= BOND_FREE
+      p.r = porch ? 0.25 : p.bonded ? TETHER_R : WANDER_R
     }
   }
 
@@ -575,6 +630,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const tint = egg.mutation === 'golden' ? '#ffd23f' : TINTS[egg.rarity] ?? TINTS.common
     const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, tier, tint, focus: new THREE.Vector3(slot.x, 0, slot.z), glow: 0, burst2: false, crack: () => {}, cleanup: () => {} }
     slot.cer = cer
+    // bonded creatures come back to their pens to watch
+    for (const q of pets.values()) if (q.bonded) { q.recall = 8; q.tx = q.hx; q.tz = q.hz; if (!q.sleeping) q.wait = Math.min(q.wait, 0.2) }
     ctx.events.emit('hatch:begin', { slot: slot.i, rarity: egg.rarity, mutation: egg.mutation })
     const burst = (n: number) => {
       const at = tmp.set(slot.x, 0.7, slot.z)
@@ -730,6 +787,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
         pet.moodT = 2.6
         pet.bounceT = 0.55
         pet.wait = 2
+        if (pet.bonded) { pet.recall = 6; pet.tx = pet.hx; pet.tz = pet.hz }
         pet.yaw = Math.atan2(pet.holder.position.x - pl.pos.x, pet.holder.position.z - pl.pos.z)
         pet.rig.flourish(pet.def.idle)
         ctx.fx.burst('hearts', tmp.set(pet.holder.position.x, 1.1, pet.holder.position.z), 5)
@@ -822,6 +880,81 @@ export function createYardView(ctx: Ctx, home: Home): System {
     g.fillStyle = '#ffd23f'
     g.fillText('+' + fmtN(near.held), 96, 42, 160)
     amtTex.needsUpdate = true
+  }
+
+  // ---- lawn decoration
+  const decor = createYardDecor(ctx)
+  root.add(decor.group)
+  const incAvoid = Y.incubators.map((i) => ({ x: i.x, z: i.z, r: 1.5 }))
+  AVOID = incAvoid
+
+  // ---- gifts: when the player comes back into the yard, one bonded creature trots over with something small
+  const flower = mergeParts([
+    { geo: new THREE.CylinderGeometry(0.015, 0.02, 0.22, 4), color: '#3fae5a', p: [0, -0.11, 0] },
+    ...[0, 1, 2, 3, 4].map((k) => ({ geo: new THREE.SphereGeometry(0.06, 6, 4), color: '#ff7ab0', p: [Math.cos(k * 1.2566) * 0.07, 0, Math.sin(k * 1.2566) * 0.07] as [number, number, number], s: [1, 0.6, 1] as [number, number, number] })),
+    { geo: new THREE.SphereGeometry(0.05, 6, 4), color: '#ffd23f', p: [0, 0.03, 0] },
+  ])
+  flower.visible = false
+  let giftPet: Pet | null = null
+  let giftCd = 0
+  let wasIn: boolean | null = null
+  const endGift = (p: Pet) => {
+    p.gift = null
+    p.run = 0
+    p.recall = 5
+    p.tx = p.hx
+    p.tz = p.hz
+    p.wait = 0
+    flower.visible = false
+    flower.removeFromParent()
+    giftPet = null
+  }
+  const updateGifts = (dt: number) => {
+    const pp = ctx.player.pos
+    const inside = insideYard('player', pp.x, pp.z)
+    giftCd -= dt
+    if (wasIn === null) wasIn = inside
+    if (inside && !wasIn && giftCd <= 0 && !giftPet && !ctx.photo.on && state.tutorial < 0) {
+      const pool = [...pets.values()].filter((p) => p.bonded && !p.sleeping && !p.gift && p.stamp === frame && p.moodT <= 0)
+      if (pool.length) {
+        const p = pool[Math.floor(Math.random() * pool.length)]
+        p.gift = { kind: Math.random() < 0.5 ? 'flower' : 'coins', t: 0 }
+        p.run = 4.4
+        giftCd = 30
+        giftPet = p
+        if (p.gift.kind === 'flower') { p.holder.add(flower); flower.position.set(0, p.rig.height + 0.12, 0); flower.visible = true }
+      }
+    }
+    wasIn = inside
+    const p = giftPet
+    if (!p) return
+    if (!p.gift || p.stamp !== frame || !inside || (p.gift.t += dt) > 9) { endGift(p); return }
+    const dx = pp.x - p.holder.position.x
+    const dz = pp.z - p.holder.position.z
+    const d = Math.hypot(dx, dz)
+    if (d > 1.3) {
+      p.tx = pp.x - (dx / d) * 1.0
+      p.tz = pp.z - (dz / d) * 1.0
+      p.wait = 0
+      return
+    }
+    // delivery: a hop, hearts, then the gift
+    const name = p.nick ?? p.def.name
+    const at = tmp.set(p.holder.position.x, 1.1 * p.baseScale, p.holder.position.z)
+    if (p.gift.kind === 'coins') {
+      const inst = state.pens.find((c) => c.uid === p.uid)
+      const n = Math.max(1, Math.round((inst ? home.heldCap(inst) : 30) * (0.01 + Math.random() * 0.04)))
+      home.grant(n)
+      ctx.fx.burst('coins', at, 4)
+      ctx.events.emit('toast', { text: SYS.pets.giftCoins(name, n), tone: 'good' })
+    } else ctx.events.emit('toast', { text: SYS.pets.giftFlower(name), tone: 'good' })
+    ctx.fx.burst('hearts', at, 6)
+    p.rig.setMood('happy')
+    p.moodT = 1.8
+    p.bounceT = 0.55
+    p.yaw = Math.atan2(-dx, -dz)
+    endGift(p)
+    p.wait = 1.8
   }
 
   // ---- per frame
@@ -947,9 +1080,17 @@ export function createYardView(ctx: Ctx, home: Home): System {
       }
       while (pending.length && ctx.time - pending[0].at > 1) pending.shift()
       sign.visible = state.porch.length > 0
-      for (const p of pets.values()) updatePet(ctx, p, dt)
+      if (frame % 15 === 1) AVOID = state.decor.placed.length ? incAvoid.concat(state.decor.placed.flatMap((d) => (DECOR_SLOTS[d.slot] ? [{ ...DECOR_SLOTS[d.slot], r: 1 }] : []))) : incAvoid
+      updateGifts(dt)
+      for (const p of pets.values()) updatePet(ctx, p, dt, Math.hypot(ctx.player.pos.x - p.holder.position.x, ctx.player.pos.z - p.holder.position.z) < 16)
       shadows.count = 0
       for (const p of pets.values()) putShadow(p)
+      for (const [x, z, r] of decor.shadows()) {
+        if (shadows.count >= SH_MAX) break
+        sm.makeScale(r * 1.1, 1, r)
+        sm.setPosition(x, 0.1, z)
+        shadows.setMatrixAt(shadows.count++, sm)
+      }
       updateChip()
       const photo = ctx.photo.on
       updateTags(dt, chipPet, photo)
@@ -969,6 +1110,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
         chip.visible = sign.visible = penTag.spr.visible = incTag.spr.visible = false
         for (const s of slots) s.label.visible = s.ring.visible = s.sale.visible = false
       }
+      decor.update(dt, photo)
       stepFx(dt)
       updateBubbles(dt, photo)
       shadows.instanceMatrix.needsUpdate = true

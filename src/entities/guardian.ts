@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { GUARDIANS } from '../data/creatures'
 import { MOVE } from '../data/economy'
 import { GUARDIAN_LINES, type GuardianLineKey } from '../data/text'
+import { QUIRK } from '../systems/home'
 import type { CreatureLook, GuardianDef, OwnerId } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, lineOfSight, moveWithin, walkable, type Access } from '../game/layout'
@@ -251,16 +252,19 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     let best: Keeper | null = null
     let bestScore = Infinity
     let bestD = 0
+    let bestRange = range
     for (const k of ctx.keepers) {
       const carrier = !!k.carrying && k.carryNest === def.biome
       if (!carrier && g.shooCd > 0) continue
       if (dist(k.pos, g.nest) > def.leash) continue // can't chase past the leash, so don't start noticing there
       const own = k.id === 'player' && perk.hiddenSeeRange !== null // woods buddy: hidden player is seen from 1.5 m, not 2.5
-      if (!visibleGeom(g.pos, g.facing, k.pos, own && k.hidden ? Math.min(range, perk.hiddenSeeRange!) : range, def.viewAngleDeg, own ? false : k.hidden)) continue
+      // risk dial: a heavy egg is easier to spot (+25%), a shiny one from twice as far
+      const kRange = range * (carrier ? (k.carrying!.quirk === 'heavy' ? QUIRK.heavy.notice : k.carrying!.quirk === 'shiny' ? QUIRK.shiny.notice : 1) : 1)
+      if (!visibleGeom(g.pos, g.facing, k.pos, own && k.hidden ? Math.min(kRange, perk.hiddenSeeRange!) : kRange, def.viewAngleDeg, own ? false : k.hidden)) continue
       if (!lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) continue
       const d = dist(g.pos, k.pos)
       const score = (carrier ? 0 : 1000) + d
-      if (score < bestScore) { best = k; bestScore = score; bestD = d }
+      if (score < bestScore) { best = k; bestScore = score; bestD = d; bestRange = kRange }
     }
     if (best) {
       if (g.state !== 'notice' || g.target !== best.id) {
@@ -276,7 +280,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
           ctx.cam.punch(-6, 500)
         }
       }
-      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range, !best.running && best.speed > 0.5) * (best.id === 'player' ? perk.noticeRate : 1) * (best.id === 'player' && best.carrying && sprintState.dashing ? 2 : 1))
+      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, bestRange, !best.running && best.speed > 0.5) * (best.id === 'player' ? perk.noticeRate : 1) * (best.id === 'player' && best.carrying && sprintState.dashing ? 2 : 1))
       const carrier = !!best.carrying && best.carryNest === def.biome
       if (carrier && g.notice >= 0.5) best.seenThisRun = true
       if (g.notice >= 1) carrier ? startChase(g, best) : startShoo(g, best)

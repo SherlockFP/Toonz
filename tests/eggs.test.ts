@@ -4,7 +4,7 @@ import { BIOME_DEFS, CREATURE_BY_ID, CREATURES } from '../src/data/creatures'
 import { BIOMES, RARITIES } from '../src/data/types'
 import { RIVAL_STORY } from '../src/data/text'
 import { freshState } from '../src/game/state'
-import { activeEpic, applyDareWin, DARE_BIOME, rollEgg, rollMutation, rollRarity } from '../src/systems/eggs'
+import { activeEpic, applyDareWin, DARE_BIOME, rollEgg, rollMutation, rollQuirk, rollRarity } from '../src/systems/eggs'
 
 const N = 20000
 
@@ -102,5 +102,27 @@ describe('dare bookkeeping', () => {
     expect(new Set(st.wardrobe.owned).size).toBe(st.wardrobe.owned.length)
     expect(DARE_BIOME.nell).toBe('woods')
     expect(st.coins).toBe(1600 * 9)
+  })
+})
+
+describe('egg quirks', () => {
+  it('rolls about 18% heavy, 10% shiny, 8% wobbly on plain nest eggs', () => {
+    const rng = new Rng(21)
+    const egg = rollEgg(new Rng(1), 'meadow', 'day', 'x')
+    egg.rarity = 'common'
+    const c = { heavy: 0, shiny: 0, wobbly: 0, none: 0 }
+    for (let i = 0; i < N; i++) c[rollQuirk(rng, egg) ?? 'none']++
+    expect(c.heavy / N).toBeCloseTo(0.18, 1)
+    expect(c.shiny / N).toBeCloseTo(0.1, 1)
+    expect(c.wobbly / N).toBeCloseTo(0.08, 1)
+  })
+  it('never on epics or ribbon (dare) eggs', () => {
+    const rng = new Rng(2)
+    const epic = { ...rollEgg(new Rng(1), 'meadow', 'day', 'x'), rarity: 'epic' as const }
+    const ribbon = { ...epic, rarity: 'common' as const, ribbon: 'tansy' as const }
+    for (let i = 0; i < 2000; i++) {
+      expect(rollQuirk(rng, epic)).toBeUndefined()
+      expect(rollQuirk(rng, ribbon)).toBeUndefined()
+    }
   })
 })

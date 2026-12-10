@@ -7,7 +7,7 @@ import { TUTORIAL } from '../src/data/text'
 import type { CreatureInstance, EggData, RequestState } from '../src/data/types'
 import { freshState } from '../src/game/state'
 import { bookSummary } from '../src/systems/book'
-import { Home, streakMult } from '../src/systems/home'
+import { Home, hatchBonus, streakMult, unseenBonus } from '../src/systems/home'
 
 const T0 = 1_700_000_000_000
 
@@ -594,5 +594,47 @@ describe('coin bubbles', () => {
     const before = state.coins
     home.retire(state.pens[0].uid)
     expect(state.coins).toBeGreaterThanOrEqual(before + 5)
+  })
+})
+
+describe('egg quirks', () => {
+  const quirky = (quirk: EggData['quirk'], id = 'q' + Math.random()): EggData => ({ ...egg('tasselhop', 'plain', id), quirk })
+  it('heavy eggs take twice as long to hatch; shiny and wobbly do not', () => {
+    const { state, home } = setup((s) => { s.stats.hatches = 5 })
+    const plain = home.hatchMs(egg('tasselhop'))
+    expect(home.hatchMs(quirky('heavy'))).toBeCloseTo(plain * 2)
+    expect(home.hatchMs(quirky('shiny'))).toBe(plain)
+    expect(home.hatchMs(quirky('wobbly'))).toBe(plain)
+    expect(state.stats.hatches).toBe(5)
+  })
+  it('pays a one-off bonus on hatch: heavy 3x, shiny 2x the clean-run bonus, plain nothing', () => {
+    const base = Math.round(3 * 60 * BASE.cleanRunBonus)
+    expect(hatchBonus(quirky('heavy'))).toBe(base * 3)
+    expect(hatchBonus(quirky('shiny'))).toBe(base * 2)
+    expect(hatchBonus(quirky('wobbly'))).toBe(0)
+    expect(hatchBonus(egg('tasselhop'))).toBe(0)
+    const { state, home } = setup((s) => { s.stats.hatches = 5 })
+    const e = quirky('heavy')
+    bank(home.events, e, false)
+    state.incubators[0].startedAt = T0 - state.incubators[0].hatchMs - 1
+    const before = state.coins
+    home.hatch(0, T0)
+    expect(state.coins - before).toBe(base * 3)
+  })
+  it('the unseen carry bonus multiplies the clean-run coins, only for the egg that earned it', () => {
+    const run = (pct: number, eggId: string) => {
+      const { state, events } = setup()
+      const before = state.coins
+      unseenBonus.eggId = eggId
+      unseenBonus.pct = pct
+      const e = egg('tasselhop', 'plain', 'u1')
+      bank(events, e, true)
+      return state.coins - before
+    }
+    const plain = run(0, 'u1')
+    expect(run(0.3, 'u1') - plain).toBe(Math.round(3 * 60 * BASE.cleanRunBonus * 0.3)) // other bank rewards (first-clean-run extras) are not multiplied
+    expect(run(0.3, 'other')).toBe(plain)
+    unseenBonus.eggId = ''
+    unseenBonus.pct = 0
   })
 })

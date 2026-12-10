@@ -1,5 +1,5 @@
 // Egg system: nests that refill, carrying, tagging, loose eggs rolling home, banking, runaway golden eggs.
-import { FEATHER } from './home'
+import { FEATHER, QUIRK, UNSEEN, unseenBonus } from './home'
 import * as THREE from 'three'
 import { uid, type Rng } from '../core/rng'
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
@@ -84,6 +84,16 @@ export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1, starryMu
 
 export const EPIC_CHANCE = 1 / 12
 
+/** risk dial: ~18% heavy, ~10% shiny, ~8% wobbly. Never on epics or ribbon (dare) eggs. */
+export function rollQuirk(rng: Rng, egg: EggData): EggData['quirk'] {
+  if (egg.rarity === 'epic' || egg.ribbon) return undefined
+  const r = rng.next()
+  if (r < QUIRK.heavy.chance) return 'heavy'
+  if (r < QUIRK.heavy.chance + QUIRK.shiny.chance) return 'shiny'
+  if (r < QUIRK.heavy.chance + QUIRK.shiny.chance + QUIRK.wobbly.chance) return 'wobbly'
+  return undefined
+}
+
 /** The biome's epic, if its condition holds right now (phase match or festival on). */
 export function activeEpic(biome: BiomeId, phase: DayPhase, festival: boolean): string | null {
   const c = CREATURES.find((x) => x.biome === biome && x.rarity === 'epic' && x.only)
@@ -124,6 +134,8 @@ interface Rec {
 }
 /** banked egg hopping to its incubator (visual only; the rec is already gone) */
 interface Hop { mesh: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number }
+const RIM = 3 // plain eggs sit on the rim (slots 0-2); a heavy egg takes the centre (slot 3). A nest never holds more than 3 eggs in all.
+const CENTRE = 3
 const ARC_S = 0.25
 const HOP_S = 0.9
 interface NestRt { info: NestInfo; slots: (string | null)[]; spots: THREE.Vector3[]; timer: number }
@@ -159,7 +171,8 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       const a = -Math.PI / 2 + (i * Math.PI * 2) / 3
       return new THREE.Vector3(pos.x + Math.cos(a) * 0.55, 0.1, pos.z + Math.sin(a) * 0.55)
     })
-    return { info: { id: b, biome: b, pos, eggs: [] }, slots: [null, null, null], spots, timer: rng.range(18, 30) }
+    spots.push(new THREE.Vector3(pos.x, 0.1, pos.z))
+    return { info: { id: b, biome: b, pos, eggs: [] }, slots: [null, null, null, null], spots, timer: rng.range(18, 30) }
   })
   const nestById = (id: string) => nests.find((n) => n.info.id === id)
   let guardianSpots: THREE.Vector3[] = []
@@ -183,15 +196,24 @@ export function createEggSystem(ctx: Ctx): EggSystem {
   }
 
   const festival = createFestival(ctx)
-  const rollNestEgg = (biome: BiomeId) =>
-    rollEgg(rng, biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1, festival.on ? FESTIVAL_STARRY_MULT : 1, festival.on)
+  const rollNestEgg = (biome: BiomeId) => {
+    const egg = rollEgg(rng, biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1, festival.on ? FESTIVAL_STARRY_MULT : 1, festival.on)
+    const q = rollQuirk(rng, egg)
+    if (q) egg.quirk = q
+    return egg
+  }
 
-  const freeSlot = (n: NestRt) => n.slots.indexOf(null)
+  /** a free rim slot, or -1 when the nest already holds 3 eggs (the centre counts) */
+  const freeSlot = (n: NestRt) => (n.slots.filter(Boolean).length >= RIM ? -1 : n.slots.indexOf(null))
 
   const spawnInNest = (n: NestRt, forced?: EggData, slot = freeSlot(n)) => {
-    const i = slot
+    let i = slot
     if (i < 0) return
     const egg = forced ?? rollNestEgg(n.info.biome)
+    if (!forced && egg.quirk === 'heavy') {
+      if (n.slots[CENTRE] === null) i = CENTRE // the jackpot sits in the middle, next to the guardian's nap
+      else delete egg.quirk
+    }
     n.slots[i] = egg.id
     n.info.eggs.push(egg)
     mk(egg, 'nest', n.info.id, i, n.spots[i])
@@ -281,13 +303,14 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     let slot = freeSlot(n)
     if (slot < 0) {
       // swap out a plain nest egg; skip if every slot is mid-flight
-      slot = n.slots.findIndex((id) => id && recs.get(id)?.state === 'nest')
+      slot = n.slots.slice(0, RIM).findIndex((id) => id && recs.get(id)?.state === 'nest')
       if (slot < 0) return false
       const old = recs.get(n.slots[slot]!)!
       n.info.eggs.splice(n.info.eggs.indexOf(old.egg), 1)
       vanish(old)
     }
     const egg = rollNestEgg(n.info.biome)
+    delete egg.quirk
     egg.ribbon = by
     spawnInNest(n, egg, slot)
     const rec = recs.get(egg.id)!
@@ -319,6 +342,39 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     const to = n.spots[rec.slot]
     const d = Math.hypot(to.x - rec.mesh.position.x, to.z - rec.mesh.position.z)
     flight(rec, to, { dur: Math.min(5, Math.max(1.2, d / 5)), height: 0.35, hops: Math.min(9, Math.max(2, Math.round(d / 2.2))), spin: 7 }, () => homeNest(rec))
+  }
+
+  // floating '+N%' over the player's carried egg while it stays unseen (one sprite, redrawn only when the whole percent changes)
+  let tag: THREE.Sprite | null = null
+  let tagPct = -1
+  const hideTag = () => { tag?.removeFromParent() }
+  const showTag = (mesh: THREE.Object3D, pct: number) => {
+    if (!tag) {
+      const cv = document.createElement('canvas')
+      cv.width = 128
+      cv.height = 48
+      tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false }))
+      tag.scale.set(0.8, 0.3, 1)
+      tag.position.y = 1.15
+      tag.renderOrder = 12
+    }
+    if (tag.parent !== mesh) mesh.add(tag)
+    if (pct === tagPct) return
+    tagPct = pct
+    const mat = tag.material
+    const cv = mat.map!.image as HTMLCanvasElement
+    const g = cv.getContext('2d')!
+    g.clearRect(0, 0, 128, 48)
+    g.font = 'bold 34px sans-serif'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.lineWidth = 7
+    g.strokeStyle = '#3a2410'
+    g.lineJoin = 'round'
+    g.strokeText(`+${pct}%`, 64, 25)
+    g.fillStyle = '#ffd86b'
+    g.fillText(`+${pct}%`, 64, 25)
+    mat.map!.needsUpdate = true
   }
 
   // ---------------------------------------------------------------- api
@@ -365,10 +421,12 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     if (fromNest) k.seenThisRun = false
     ctx.fx.burst('sparkle', rec.mesh.position, 4)
     if (k.id === 'player') {
+      const heavy = rec.egg.quirk === 'heavy'
       rec.arc = { t: 0, from: rec.mesh.position.clone(), k }
-      ctx.fx.burst('leaves', rec.mesh.position, 3) // nest puff
-      juice.ring(rec.mesh.position.x, rec.mesh.position.z, 1.4, 0.3)
-      ctx.cam.hitstop(60)
+      ctx.fx.burst('leaves', rec.mesh.position, heavy ? 6 : 3) // nest puff
+      juice.ring(rec.mesh.position.x, rec.mesh.position.z, heavy ? 2.2 : 1.4, 0.3)
+      ctx.cam.hitstop(heavy ? 110 : 60)
+      if (heavy) ctx.cam.shake(0.25)
     }
     events.emit('egg:grab', { who: k.id, egg: rec.egg, nestId: rec.nestId, at: { x: k.pos.x, z: k.pos.z } })
     return true
@@ -381,6 +439,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     k.carrying = null
     k.carryNest = null
     rec.arc = null
+    hideTag()
     // listeners (rigs) let go of the mesh first; only then do we put it back in the scene
     events.emit('egg:drop', { who: k.id, egg, at: { x: k.pos.x, z: k.pos.z }, reason })
     scene.add(rec.mesh)
@@ -427,6 +486,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     k.carrying = null
     k.carryNest = null
     const clean = !k.seenThisRun
+    hideTag()
     events.emit('egg:bank', { who: k.id, egg, clean })
     ctx.fx.burst('confetti', k.pos, 18)
     if (rec) {
@@ -549,6 +609,10 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     const m = rec.mesh
     if (rec.state === 'carried') {
       const a = rec.arc
+      if (rec.egg.quirk === 'wobbly' && !a) {
+        m.rotation.z = Math.sin(time * 19 + rec.phase) * 0.2
+        m.rotation.x = Math.cos(time * 23 + rec.phase) * 0.12
+      }
       if (a) {
         a.t += dt / ARC_S
         const u = Math.min(1, a.t)
@@ -587,6 +651,10 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       } else if (rec.loose && rec.loose.age > MOVE.looseEggReturnSeconds - 3) shiver = 0.7
       rz = Math.sin(time * (shiver ? 40 : 1.7) + rec.phase) * (shiver ? 0.1 * shiver : 0.045)
       rx = Math.cos(time * (shiver ? 33 : 1.3) + rec.phase) * (shiver ? 0.06 * shiver : 0.03)
+      if (rec.egg.quirk === 'wobbly' && !shiver) { // constant jiggle: this one cannot sit still
+        rz = Math.sin(time * 17 + rec.phase) * 0.15
+        rx = Math.cos(time * 21 + rec.phase) * 0.09
+      }
     }
     if (rec.state !== 'flying') {
       m.rotation.x = rx || (rec.run ? m.rotation.x : 0)
@@ -656,6 +724,21 @@ export function createEggSystem(ctx: Ctx): EggSystem {
         rec.loose.age += dt
         if (rec.loose.age >= MOVE.looseEggReturnSeconds) sendHome(rec)
       }
+    }
+
+    // unseen carry bonus: +1%/s up to +30% while no guardian has noticed the player; a sighting resets it (Home pays it at the bank)
+    const pk = ctx.player
+    if (pk.carrying) {
+      if (unseenBonus.eggId !== pk.carrying.id) { unseenBonus.eggId = pk.carrying.id; unseenBonus.t = 0 }
+      unseenBonus.t = pk.seenThisRun ? 0 : unseenBonus.t + dt
+      unseenBonus.pct = Math.min(UNSEEN.max, unseenBonus.t * UNSEEN.perSec)
+      const rec = recs.get(pk.carrying.id)
+      const pct = Math.floor(unseenBonus.pct * 100)
+      if (rec && !rec.arc && pct >= 1) showTag(rec.mesh, pct)
+      else hideTag()
+    } else if (unseenBonus.eggId) {
+      unseenBonus.eggId = ''
+      unseenBonus.t = unseenBonus.pct = 0
     }
 
     for (const k of ctx.keepers) if (k.carrying && onMat(k.id, k.pos.x, k.pos.z)) bank(k)

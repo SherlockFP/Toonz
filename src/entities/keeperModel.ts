@@ -5,13 +5,22 @@ import { blobShadow, gradientMap } from '../render/toon'
 import { eggRim } from './eggModel'
 import { B, hullMat, shade, vcUnlit, type V3 } from './parts/build'
 
-export interface KeeperStyle { skin: string; hair: string; hat: string; hatKind: 'beanie' | 'straw' | 'cap' | 'bow'; shirt: string; pants: string; scarf?: string }
+export interface KeeperStyle { skin: string; hair: string; hat: string; hatKind: 'beanie' | 'straw' | 'cap' | 'bow' | 'top' | 'kerchief' | 'none'; shirt: string; pants: string; scarf?: string }
 export const KEEPER_STYLES: Record<OwnerId, KeeperStyle> = {
   player: { skin: '#ffc9a3', hair: '#6b3b1f', hat: '#ffc928', hatKind: 'beanie', shirt: '#fff1d6', pants: '#8e44ec', scarf: '#19c7d6' },
   tansy: { skin: '#f6c49a', hair: '#ff8a3d', hat: '#ff3d6b', hatKind: 'bow', shirt: '#2fd6cc', pants: '#2d6cdf', scarf: '#ff3d6b' },
   bram: { skin: '#c98b5e', hair: '#2d1b12', hat: '#2f7bff', hatKind: 'cap', shirt: '#ffd23f', pants: '#7a5a3f' },
   nell: { skin: '#ffe0c7', hair: '#f5f0e1', hat: '#8fe05a', hatKind: 'straw', shirt: '#ee3aa6', pants: '#5a46c8' },
 }
+/** The five plaza villagers (src/entities/villagers.ts). */
+export const VILLAGER_STYLES: Record<'hollis' | 'wren' | 'pim' | 'dottie' | 'marlow', KeeperStyle> = {
+  hollis: { skin: '#e8b48c', hair: '#f2eee4', hat: '#7a5a3a', hatKind: 'cap', shirt: '#6fa86a', pants: '#8a6a4a' },
+  wren: { skin: '#c98b5e', hair: '#2b3a55', hat: '#2b3a55', hatKind: 'none', shirt: '#4a78c9', pants: '#2f4a7a', scarf: '#3fd0c9' },
+  pim: { skin: '#f6c49a', hair: '#b8b4c4', hat: '#3b2a5a', hatKind: 'top', shirt: '#a83a4a', pants: '#3b2a5a', scarf: '#ffd23f' },
+  dottie: { skin: '#ffd2ae', hair: '#8a4a2a', hat: '#fff6e6', hatKind: 'kerchief', shirt: '#ffd9a8', pants: '#c9784a' },
+  marlow: { skin: '#9a6a48', hair: '#a8aec4', hat: '#a8aec4', hatKind: 'none', shirt: '#b06ad8', pants: '#5a4a7a' },
+}
+export type KeeperTell = 'whittle' | 'polish' | 'knead' | 'sky' | 'rummage'
 export interface KeeperAnimState { speed: number; running: boolean; carrying: boolean; stunned: boolean; hidden: boolean }
 export interface KeeperRig {
   root: THREE.Group
@@ -19,6 +28,8 @@ export interface KeeperRig {
   /** parent an egg mesh into the arms (null clears) */
   setCarried(egg: THREE.Object3D | null): void
   emote(kind: 'happy' | 'shock' | 'whistle' | 'wave' | 'dizzy' | 'flop'): void
+  /** idle tell loop for standing-around villagers (null stops it); 'whittle' also sits the keeper down */
+  setTell(kind: KeeperTell | null): void
   /** free the rig's geometry (materials and the egg-rim shell are shared); detaches any carried egg first */
   dispose(): void
 }
@@ -132,6 +143,19 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       b.sph(shade(hat, 0.1), [0, 1.5, -0.02], [0.05, 0.04, 0.05], { ol: false })
       b.sph(shade(hat, -0.12), [0, 1.17, 0.36], [0.24, 0.035, 0.22], undefined, [0.12, 0, 0])
       b.sph('#fff1d6', [0, 1.3, 0.34], [0.07, 0.07, 0.02], { ol: false, ao: 0 })
+    } else if (style.hatKind === 'top') {
+      b.add('cyl', shade(hat, -0.05), [0, 1.27, -0.02], [0.46, 0.025, 0.46], undefined, { ao: 0.1 })
+      b.add('cyl', hat, [0, 1.47, -0.02], [0.28, 0.2, 0.28], undefined, { ao: 0.25 })
+      b.add('cyl', '#ffd23f', [0, 1.34, -0.02], [0.285, 0.04, 0.285], undefined, { ol: false, ao: 0 })
+    } else if (style.hatKind === 'kerchief') {
+      b.sph(hat, [0, 1.28, -0.02], [0.38, 0.2, 0.38], { ao: 0.25 })
+      b.sph(shade(hat, -0.04), [0, 1.44, -0.02], [0.3, 0.17, 0.3], { ao: 0.2 })
+      b.sph(shade(hat, -0.12), [0, 1.2, 0.33], [0.3, 0.035, 0.08], { ol: false, ao: 0 })
+    } else if (style.hatKind === 'none') {
+      // bare head: hair dome + a bun
+      b.sph(hair, [0, 1.25, -0.02], [0.36, 0.22, 0.36], { ao: 0.3 })
+      b.sph(hair, [0, 1.17, 0.12], [0.3, 0.1, 0.2], { ol: false })
+      b.sph(shade(hair, 0.06), [0, 1.42, -0.2], [0.13, 0.12, 0.13], { ao: 0.2 })
     } else {
       // bow: hair dome + big ribbon
       b.sph(hair, [0, 1.25, -0.02], [0.36, 0.22, 0.36], { ao: 0.3 })
@@ -196,6 +220,9 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
   let nextBlink = 1.5
   let blinkT = 0
   let em: { kind: string; t: number; dur: number } | null = null
+  let tell: KeeperTell | null = null
+  let lastTell: KeeperTell | null = null // keeps the pose while the tell blends out
+  let tellK = 0
 
   const update = (dt: number, s: KeeperAnimState) => {
     t += dt
@@ -265,6 +292,32 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     const hz = (dz ? Math.sin(t * 6) * 0.28 : 0) + hTilt + Math.sin(t * 1.1) * 0.02
     head.rotation.set(hPitch + (sneak ? 0.1 * am : 0) + (dz ? Math.sin(t * 5 + 1) * 0.12 : 0) - bPitch * 0.5, dz ? Math.sin(t * 3) * 0.3 : Math.sin(t * 0.7) * 0.06 * (1 - am), hz)
     head.position.y = headP[1] + (fast ? Math.cos(ph * 2) * 0.012 * am : 0)
+    // villager idle tell: blends on top of the idle pose
+    tellK += ((tell && !em && !dz ? 1 : 0) - tellK) * k
+    const tk = tell ?? lastTell
+    if (tellK > 0.01 && tk) {
+      let aL = 0, aR = 0, zL = 0.06, zR = -0.06, hx = 0, hy = 0, lean = 0
+      const w = tellK
+      const sw2 = Math.sin(t * 6)
+      switch (tk) {
+        case 'whittle': aL = -0.95; zL = 0.3; aR = -0.85 + Math.sin(t * 10) * 0.18; zR = -0.35; hx = 0.3; break
+        case 'polish': aL = -0.9; zL = 0.35; aR = -1.0 + Math.sin(t * 5) * 0.2; zR = -0.4 + Math.cos(t * 5) * 0.2; hx = 0.12; break
+        case 'knead': aL = -1.0 + sw2 * 0.3; zL = 0.3; aR = -1.0 - sw2 * 0.3; zR = -0.3; lean = 0.16; hx = 0.2; break
+        case 'sky': aR = -2.7; zR = -0.15; hx = -0.4; hy = Math.sin(t * 0.8) * 0.5; break
+        case 'rummage': aL = -0.9 + Math.sin(t * 7) * 0.35; zL = 0.25; aR = -0.9 - Math.sin(t * 7) * 0.35; zR = -0.25; lean = 0.45; hx = 0.1; break
+      }
+      arms[0].rotation.x = lerp(arms[0].rotation.x, aL, w)
+      arms[1].rotation.x = lerp(arms[1].rotation.x, aR, w)
+      arms[0].rotation.z = lerp(arms[0].rotation.z, zL, w)
+      arms[1].rotation.z = lerp(arms[1].rotation.z, zR, w)
+      head.rotation.x = lerp(head.rotation.x, hx, w)
+      head.rotation.y += hy * w
+      hips.rotation.x += lean * w
+      if (tk === 'whittle') { // sit: pelvis down, legs out in front
+        hips.position.y -= 0.3 * w
+        for (const l of legs) { l.rotation.x = lerp(l.rotation.x, -1.3, w); l.position.y -= 0.3 * w }
+      }
+    }
     // blink
     nextBlink -= dt
     if (nextBlink <= 0) { blinkT = 0.15; nextBlink = 1.6 + Math.random() * 3.2 }
@@ -291,6 +344,10 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       carried = egg
       rim.visible = !!egg
       if (egg) { egg.position.set(0, 0, 0); egg.rotation.set(0, 0, 0); carry.add(egg) }
+    },
+    setTell(kind) {
+      tell = kind
+      if (kind) lastTell = kind
     },
     emote(kind) {
       const dur = { happy: 0.75, shock: 0.9, whistle: 1.2, wave: 1.5, dizzy: 1.6, flop: 0.55 }[kind]

@@ -14,6 +14,7 @@ import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../s
 import { MILESTONES, createMilestones, milestoneLabel, milestoneProgress } from '../systems/milestones'
 import { S } from './i18n'
 import { createQuest } from './quest'
+import { createWaveB } from './waveB'
 import './ui.css'
 
 export interface UI extends System {
@@ -116,7 +117,7 @@ const PHASE_ICON = { dawn: '🌅', day: '☀️', shower: '🌧️', dusk: '🌇
 const PHASE_MUT: Partial<Record<keyof typeof PHASE_ICON, string>> = { dawn: 'dewy', shower: 'mossy', night: 'starry' }
 const phaseName = (p: string) => S.phases[p] ?? p
 const mutWord = (m: string) => S.phaseMut[m] ?? m
-const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗', Hatch: '🐣', Board: '📋' }
+const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗', Hatch: '🐣', Board: '📋', Talk: '💬', Basket: '🧺', 'Pick up': '🤲' }
 
 interface MigrationPreview { available: boolean; reason: string; feathersGain: number; keeps: string[]; resets: string[] }
 type HomeMigration = { migrationPreview(): MigrationPreview; migrate(): void }
@@ -215,7 +216,10 @@ epicChip.hidden = true
   const carryBan = h('div', 'bubble carry')
   const carryEgg = h('i', 'egg')
   const carryMut = h('span', 'badge')
-  carryBan.append(carryEgg, h('span', '', T.bringHome), carryMut)
+  const carryQuirk = h('span', 'carryq')
+  const carryTip = h('small', 'carrytip')
+  const carryUnseen = h('b', 'carryunseen')
+  carryBan.append(carryEgg, h('span', '', T.bringHome), carryMut, carryQuirk, carryUnseen, carryTip)
   const streakChip = h('div', 'bubble streakchip')
   const hintBan = h('div', 'bubble hint')
   const hintStep = h('span', 'step')
@@ -378,7 +382,7 @@ epicChip.hidden = true
 
     // carry banner
     const c = ctx.player.carrying
-    const key = c ? c.id : ''
+    const key = c ? c.id + (c.quirk ?? '') : ''
     carryBan.hidden = !c || st.tutorial >= 0 // the tutorial hint says it
     if (key !== lastKey) {
       lastKey = key
@@ -390,8 +394,13 @@ epicChip.hidden = true
         carryMut.hidden = c.mutation === 'plain'
         carryMut.textContent = m.name
         carryMut.style.setProperty('--tint', m.tint)
+        const qc = wave.quirkChip(c)
+        carryQuirk.replaceChildren(...(qc ? [qc] : []))
+        setText(carryTip, (c.quirk && wave.tips[c.quirk]) || '')
+        carryTip.hidden = !c.quirk
       }
     }
+    if (c) { const u = wave.unseenPct(); setText(carryUnseen, u > 0 ? Text.SYS.quirks.unseen(u) : ''); carryUnseen.hidden = u <= 0 }
     // hot streak chip: tiny eggs, one per clean bank (max 4), only while streak >= 2
     const sk = home.streak
     streakChip.hidden = sk < 2
@@ -605,7 +614,7 @@ epicChip.hidden = true
 
   const TABS: Record<PanelKind, [string, string][]> = {
     board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop], ['migration', T.migration]],
-    book: [['book', T.book], ['stamps', T.stamps], ['milestones', T.milestones], ['yard', T.yard]],
+    book: [['book', T.book], ['stamps', T.stamps], ['milestones', T.milestones], ['finds', T.finds], ['yard', T.yard]],
     settings: [],
     wardrobe: [],
   }
@@ -653,7 +662,7 @@ epicChip.hidden = true
     const t = tab[kind]
     const content =
       kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : t === 'migration' ? viewMigration() : viewShop())
-      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : t === 'milestones' ? viewMilestones() : viewYard())
+      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : t === 'milestones' ? viewMilestones() : t === 'finds' ? wave.viewFinds() : viewYard())
       : kind === 'wardrobe' ? viewWardrobe()
       : viewSettings()
     body.replaceChildren(content)
@@ -669,7 +678,7 @@ epicChip.hidden = true
     return [
       afford, st.berries, st.projects.length, st.requests.map((r) => r.id + r.have).join(), JSON.stringify(st.upgrades),
       st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches, st.milestones.length, st.stats.pats,
-      st.feathers, st.season, st.buddy, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
+      st.feathers, st.season, st.buddy, Object.keys(st.finds).length, st.decor.owned.length, st.decor.placed.length, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
     ].join('|')
   }
 
@@ -947,12 +956,13 @@ epicChip.hidden = true
   }
   function viewYard() {
     const wrap = h('div')
-    if (!st.pens.length && !st.porch.length) return h('div', 'empty', T.emptyYard)
+    if (!st.pens.length && !st.porch.length) wrap.append(h('div', 'empty', T.emptyYard))
     for (const c of st.pens) wrap.append(yardRow(c, false))
     if (st.porch.length) {
       wrap.append(h('h4', 'sec', T.porch))
       for (const c of st.porch) wrap.append(yardRow(c, true))
     }
+    wrap.append(wave.viewDecor())
     return wrap
   }
 
@@ -1083,6 +1093,12 @@ epicChip.hidden = true
     setTimeout(() => el.remove(), ms)
     return el
   }
+
+  const wave = createWaveB(ctx, {
+    h, icon, fmt, root, worldLayer, toScreen, showCard, transient,
+    syncModal: (d) => { overlays += d; syncModal() },
+    rerender: () => renderPanel(),
+  })
 
   // hatch reveal queue
   const reveals: GameEvents['hatch'][] = []
@@ -1410,6 +1426,7 @@ epicChip.hidden = true
       milestones.update(dt)
       updateArrow()
       updateBubbles(dt)
+      wave.update(dt)
       if (panel) {
         setText(walletCoins, fmt(st.coins))
         setText(walletBerries, `${st.berries}/${home.berriesMax()}`)

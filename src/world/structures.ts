@@ -21,6 +21,14 @@ export interface Built {
 }
 
 const rngS = new Rng(99)
+
+/** Plaza props the villagers (src/entities/villagers.ts) stand at. */
+export const VILLAGE_PROPS = {
+  bench: { x: 11.5, z: 1.5 },
+  bellPost: { x: -3.6, z: -9.6 },
+  crate: { x: -10.5, z: -2.5 },
+  table: { x: -17.2, z: -4.2 },
+}
 const M = new THREE.Matrix4()
 const Q = new THREE.Quaternion()
 const E = new THREE.Euler()
@@ -421,6 +429,44 @@ export function buildStructures(): Built {
   for (const s of [-1, 1]) parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 1.5), '#e8523a', { p: [well.x + s * 0.62, 2.9, well.z], r: [0, 0, -s * 0.55], top: '#ff8a5a', y0: 2.7, y1: 3.2 }))
   parts.push(part(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 8), '#b0794a', { p: [well.x, 1.7, well.z] }))
   blockers.push({ x: well.x, z: well.z, r: 1.8 })
+
+  // villager props: bench, bell post, lost-and-found crate, dough table
+  {
+    const bp = VILLAGE_PROPS.bench
+    const bench: THREE.BufferGeometry[] = [
+      part(new THREE.BoxGeometry(1.9, 0.09, 0.6), '#c98a52', { p: [0, 0.46, 0], wob: 0.02, top: '#e0a870', y0: 0.4, y1: 0.5 }),
+      part(new THREE.BoxGeometry(1.9, 0.5, 0.08), '#b87a46', { p: [0, 0.82, -0.3], wob: 0.02 }),
+      ...[-0.8, 0.8].flatMap((sx) => [
+        part(new THREE.BoxGeometry(0.1, 0.46, 0.5), '#7a4a3a', { p: [sx, 0.23, 0] }),
+        part(new THREE.BoxGeometry(0.1, 0.9, 0.1), '#7a4a3a', { p: [sx, 0.45, -0.3] }),
+      ]),
+    ]
+    place(bench, bp.x, 0, bp.z, Math.atan2(PLAZA.x - bp.x, PLAZA.z - bp.z), parts)
+    blockers.push({ x: bp.x, z: bp.z, r: 1.0 })
+
+    const bl = VILLAGE_PROPS.bellPost
+    parts.push(part(new THREE.CylinderGeometry(0.1, 0.14, 1.55, 6), '#8a5a3a', { p: [bl.x, 0.78, bl.z], wob: 0.03 }))
+    parts.push(part(new THREE.BoxGeometry(0.1, 0.1, 0.62), '#8a5a3a', { p: [bl.x, 1.5, bl.z + 0.3] }))
+    parts.push(part(new THREE.CylinderGeometry(0.1, 0.24, 0.34, 8), '#e8b53a', { p: [bl.x, 1.12, bl.z + 0.5], top: '#ffe07a', y0: 0.95, y1: 1.3 }))
+    parts.push(part(new THREE.SphereGeometry(0.06, 5, 4), '#7a4a3a', { p: [bl.x, 0.93, bl.z + 0.5] }))
+    parts.push(part(new THREE.ConeGeometry(0.16, 0.3, 3), '#e8433a', { p: [bl.x + 0.18, 1.62, bl.z], r: [0, 0, -Math.PI / 2], s: [1, 1, 0.3] }))
+    blockers.push({ x: bl.x, z: bl.z, r: 0.5 })
+
+    const cr = VILLAGE_PROPS.crate
+    parts.push(part(new THREE.BoxGeometry(1.2, 0.72, 0.84), '#b88a54', { p: [cr.x, 0.36, cr.z], wob: 0.03, top: '#d6a870', y0: 0.3, y1: 0.76 }))
+    for (const dx of [-0.35, 0.35]) parts.push(part(new THREE.BoxGeometry(0.1, 0.76, 0.88), '#8a5a3a', { p: [cr.x + dx, 0.36, cr.z] }))
+    parts.push(part(new THREE.BoxGeometry(0.5, 0.28, 0.1), '#3fb8c9', { p: [cr.x - 0.25, 0.8, cr.z + 0.05], r: [0.3, 0, 0.2], wob: 0.04 })) // a scarf end
+    parts.push(part(new THREE.SphereGeometry(0.17, 6, 5), '#e8433a', { p: [cr.x + 0.3, 0.82, cr.z - 0.1], wob: 0.04 })) // a mitten
+    parts.push(part(new THREE.CylinderGeometry(0.06, 0.1, 0.62, 5), '#8a5a3a', { p: [cr.x + 0.1, 1.0, cr.z - 0.15], r: [0, 0, -0.35] })) // an umbrella handle
+    blockers.push({ x: cr.x, z: cr.z, r: 0.8 })
+
+    const tb = VILLAGE_PROPS.table
+    parts.push(part(new THREE.BoxGeometry(1.5, 0.08, 0.8), '#e0b888', { p: [tb.x, 0.72, tb.z], wob: 0.02, top: '#fff0d0', y0: 0.68, y1: 0.76 }))
+    for (const [sx, sz] of [[-0.62, -0.3], [0.62, -0.3], [-0.62, 0.3], [0.62, 0.3]]) parts.push(part(new THREE.BoxGeometry(0.1, 0.7, 0.1), '#8a5a3a', { p: [tb.x + sx, 0.35, tb.z + sz] }))
+    parts.push(part(new THREE.SphereGeometry(0.28, 7, 5), '#f6e2b8', { p: [tb.x - 0.2, 0.86, tb.z], s: [1.2, 0.6, 1], wob: 0.04 })) // dough
+    parts.push(part(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 5), '#c98a52', { p: [tb.x + 0.4, 0.8, tb.z + 0.12], r: [0, 0, Math.PI / 2] })) // rolling pin
+    blockers.push({ x: tb.x, z: tb.z, r: 0.8 })
+  }
 
   // village board
   const bd = BOARD
