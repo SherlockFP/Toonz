@@ -3,7 +3,7 @@ import { uid } from '../core/rng'
 import type { Rng } from '../core/rng'
 import { BIOME_DEFS, CREATURE_BY_ID, GUARDIANS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
-import { STAMPS, TUTORIAL } from '../data/text'
+import { LANG, STAMPS, TUTORIAL } from '../data/text'
 import { BIOMES } from '../data/types'
 import type { CreatureInstance, EggData, HatKind, ProjectId, UpgradeId } from '../data/types'
 import type { GameState } from '../game/state'
@@ -11,7 +11,18 @@ import { Requests } from './requests'
 
 export interface OfflineReport { seconds: number; coins: number; readyEggs: number }
 export interface MigrationPreview { available: boolean; reason: string; feathersGain: number; keeps: string[]; resets: string[] }
-export interface Goal { text: string; progress: number; fund?: boolean }
+export interface Goal {
+  text: string
+  progress: number
+  fund?: boolean
+  /** one-line pill text */
+  short?: string
+  /** which panel tapping the goal should open */
+  panel?: 'projects' | 'shop' | 'requests' | 'book'
+}
+const G = LANG === 'tr'
+  ? { hatch: (n: number) => `${n} yaratık çıkar`, hatches: 'kuluçka', coins: 'altın', toFund: ' - fonlamak için Panoya bak', done: 'Her şey yapıldı. Bahçenin tadını çıkar.' }
+  : { hatch: (n: number) => `hatch ${n} creatures`, hatches: 'hatches', coins: 'coins', toFund: ' - open the Board to fund', done: 'Everything is built. Enjoy the yard.' }
 
 const FIRST_EGG_MS = 8000
 const PAT_COOLDOWN = 2.5
@@ -436,12 +447,13 @@ export class Home {
     if (id) {
       const p = PROJECTS[id]
       if (s.stats.hatches < p.needsHatches) {
-        return { text: `${p.name}: hatch ${p.needsHatches} creatures (${s.stats.hatches}/${p.needsHatches})`, progress: s.stats.hatches / p.needsHatches }
+        return { text: `${p.name}: ${G.hatch(p.needsHatches)} (${s.stats.hatches}/${p.needsHatches})`, short: `${p.name} ${s.stats.hatches}/${p.needsHatches} ${G.hatches}`,
+          progress: s.stats.hatches / p.needsHatches, panel: 'projects' }
       }
-      return coinGoal(p.name, s.coins, p.cost)
+      return { ...coinGoal(p.name, s.coins, p.cost), panel: 'projects' }
     }
     const r = s.requests[0]
-    if (r) return { text: r.text, progress: Math.min(1, r.have / r.need) }
+    if (r) return { text: r.text, progress: Math.min(1, r.have / r.need), panel: 'requests' }
 
     let up: UpgradeId | null = null
     for (const id of Object.keys(UPGRADES) as UpgradeId[]) {
@@ -449,16 +461,16 @@ export class Home {
     }
     if (up) {
       const cost = this.upgradeCost(up)
-      return coinGoal(UPGRADES[up].name, s.coins, cost)
+      return { ...coinGoal(UPGRADES[up].name, s.coins, cost), panel: 'shop' }
     }
-    return { text: 'Everything is built. Enjoy the yard.', progress: 1 }
+    return { text: G.done, progress: 1, panel: 'book' }
   }
 }
 
 function coinGoal(name: string, coins: number, cost: number): Goal {
   const fund = coins >= cost
   const cur = Math.min(Math.floor(coins), cost)
-  return { text: `${name}: ${cur}/${cost} coins${fund ? ' - open the Board to fund' : ''}`, progress: Math.min(1, coins / cost), fund }
+  return { text: `${name}: ${cur}/${cost} ${G.coins}${fund ? G.toFund : ''}`, short: `${name} ${cur}/${cost}`, progress: Math.min(1, coins / cost), fund }
 }
 
 const cap = (x: string): string => x[0].toUpperCase() + x.slice(1)

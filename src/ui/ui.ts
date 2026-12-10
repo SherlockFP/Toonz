@@ -10,6 +10,7 @@ import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
 import { SAVE_KEY, freshState } from '../game/state'
 import { stampLabel, type Home, type OfflineReport } from '../systems/home'
+import { S } from './i18n'
 import './ui.css'
 
 export interface UI extends System {
@@ -18,26 +19,10 @@ export interface UI extends System {
   welcomeBack(r: OfflineReport): void
 }
 
-// Local copy; text.ts may export UI_TEXT with the same keys to override these.
-const UI_LOCAL = {
-  play: 'Play', credit: 'a Toonz game',
-  board: 'Board', book: 'Book', settings: 'Settings', yard: 'Yard',
-  requests: 'Requests', projects: 'Projects', shop: 'Shop', migration: 'Migration', stamps: 'Stamps',
-  bringHome: 'Bring it home!', welcomeHome: 'Welcome home', newInBook: 'New in your Book!',
-  safe: 'Safe!', clean: 'Clean run!', caught: 'Caught! Back to the fork.', village: 'Nook Village',
-  noRequests: 'No requests right now. Check back after a hatch.', fund: 'Fund', done: 'Done', maxed: 'Maxed', buy: 'Buy',
-  retire: 'Retire', sure: 'Sure?', yes: 'Yes', no: 'No', emptyYard: 'No creatures yet. Hatch an egg!',
-  porch: 'Waiting on the porch', reqDone: 'Request done!', thanks: 'Thanks!', away: 'While you were away',
-  sound: 'Sound', music: 'Music', haptics: 'Vibration', lowQuality: 'Low quality (faster)', leftHanded: 'Left-handed buttons',
-  reset: 'Reset progress', resetSure: 'Erase everything?', resetFinal: 'Yes, erase it all', cancel: 'Cancel',
-  berryShop: 'Berries distract guardians for a few seconds.', buyBerry: 'Buy a berry', unknown: '???',
-  action: 'Action', berryLeft: 'No berries',
-}
-// Only flat string entries of UI_TEXT whose key we know override the local copy; the rest of its shape is used explicitly below.
+// text.ts UI_TEXT (translated by the text agent) wins for the dialogs it covers
 const UT = (Text as unknown as { UI_TEXT?: Record<string, unknown> }).UI_TEXT ?? {}
-const T: typeof UI_LOCAL = { ...UI_LOCAL }
-for (const k of Object.keys(UI_LOCAL) as (keyof typeof UI_LOCAL)[]) if (typeof UT[k] === 'string') T[k] = UT[k] as string
-const caughtLines = Array.isArray(UT.caught) ? (UT.caught as string[]) : [T.caught]
+const T = S
+const caughtLines = Array.isArray(UT.caught) ? (UT.caught as string[]) : T.caught
 const resetAsk = (UT.confirmDialog as { reset?: string } | undefined)?.reset ?? T.resetSure
 
 // ---------- tiny helpers
@@ -113,45 +98,26 @@ const hue = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0
 const pick = <A>(a: readonly A[]): A => a[Math.floor(Math.random() * a.length)]
 
 const PHASE_ICON = { dawn: '🌅', day: '☀️', shower: '🌧️', dusk: '🌇', night: '🌙' } as const
-const PHASE_NAME = { dawn: 'Dawn', day: 'Sunny', shower: 'Rain', dusk: 'Dusk', night: 'Night' } as const
 const PHASE_MUT: Partial<Record<keyof typeof PHASE_ICON, string>> = { dawn: 'dewy', shower: 'mossy', night: 'starry' }
+const phaseName = (p: string) => S.phases[p] ?? p
+const mutWord = (m: string) => S.phaseMut[m] ?? m
 const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗', Hatch: '🐣', Board: '📋' }
 
 interface MigrationPreview { available: boolean; reason: string; feathersGain: number; keeps: string[]; resets: string[] }
 type HomeMigration = { migrationPreview(): MigrationPreview; migrate(): void }
 const MIGRATE_BIOME_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
 const MIGRATE_HATCHES = 25
-const FAREWELL_LINES = ['They will be fine.', 'Bram measured the valley twice.', 'Nobody cried. The porch light was just bright.']
+const FAREWELL_LINES = S.farewell
 
 type PanelKind = 'board' | 'book' | 'settings' | 'wardrobe'
 
 const BIOME_PROJECT: Partial<Record<string, ProjectId>> = { marsh: 'boardwalk', woods: 'lanterns', bluffs: 'ladder' }
 // hat colours of the keeper models (src/entities/keeperModel.ts)
 const RIVAL_COL: Record<RivalId, string> = { tansy: '#ff3d6b', bram: '#2f7bff', nell: '#8fe05a' }
-const BUDDY_PERK: Record<string, string> = {
-  meadow: 'Buddy perk: you run a little faster.',
-  marsh: 'Buddy perk: guardians notice you slower.',
-  woods: 'Buddy perk: cones show from further, hiding works closer.',
-  bluffs: 'Buddy perk: +1 berry.',
-}
-const HATS: { kind: HatKind; name: string; hint: string }[] = [
-  { kind: 'beanie', name: 'Beanie', hint: 'You start with this one.' },
-  { kind: 'bow', name: 'Bow', hint: 'Win a dare against Tansy.' },
-  { kind: 'cap', name: 'Cap', hint: 'Win a dare against Bram.' },
-  { kind: 'straw', name: 'Straw hat', hint: 'Win a dare against Nell.' },
-]
+const BUDDY_PERK = S.perks
+const HATS: { kind: HatKind; name: string; hint: string }[] = (['beanie', 'bow', 'cap', 'straw'] as const).map((kind) => ({ kind, name: S.hatList[kind][0], hint: S.hatList[kind][1] }))
 const TWINKLE = [[-2, 28], [97, 34], [-2, 64], [97, 70], [10, 92], [32, 94], [68, 94], [88, 92]]
-const COLOURS: { c: string; name: string; hint: string }[] = [
-  { c: '#ffc928', name: 'Butter', hint: 'You start with this one.' },
-  { c: '#ff4d6d', name: 'Berry', hint: 'Win a dare against anyone.' },
-  { c: '#ffd23f', name: 'Sunflower', hint: 'Hatch a golden egg.' },
-  { c: '#7ed957', name: 'Clover', hint: 'Hatch every meadow creature.' },
-  { c: '#3d8bff', name: 'Puddle', hint: 'Hatch every marsh creature.' },
-  { c: '#8e44ec', name: 'Dusk', hint: 'Hatch every woods creature.' },
-  { c: '#ff6b35', name: 'Ember', hint: 'Hatch every bluffs creature.' },
-  { c: '#ffffff', name: 'Cloud', hint: 'Make best friends: bond level 5.' },
-  { c: '#2b1d3a', name: 'Close call', hint: 'Get away with a near miss.' },
-]
+const COLOURS: { c: string; name: string; hint: string }[] = Object.entries(S.colourList).map(([c, [name, hint]]) => ({ c, name, hint }))
 
 export function createUI(ctx: Ctx, home: Home): UI {
   const st = ctx.state
@@ -161,6 +127,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const layer = (cls: string) => root.appendChild(h('div', cls))
   const applyLefty = () => root.classList.toggle('lefty', st.settings.leftHanded)
   applyLefty()
+  // accessibility settings live next to the shared ones (shared GameState.settings type lacks them for now)
+  const set = st.settings as typeof st.settings & { reduceMotion?: boolean; textSize?: 'normal' | 'large' }
+  const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+  const applyMotion = () => root.classList.toggle('rm', !!set.reduceMotion || !!motionQuery?.matches)
+  const applyTextSize = () => root.style.setProperty('--fs', set.textSize === 'large' ? '1.2' : '1')
+  applyMotion(); applyTextSize()
+  motionQuery?.addEventListener?.('change', applyMotion)
 
   let W = window.innerWidth
   let H = window.innerHeight
@@ -198,7 +171,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const featherNum = h('span', '', '0')
   const featherPill = h('div', 'pill sm feathers', h('span', 'em', '🪶'), featherNum)
   featherPill.hidden = true
-  featherPill.title = 'Feathers'
+  featherPill.title = T.feathers
   topRow.append(coinPill, dayChip, featherPill, buddyChip)
   tl.append(topRow, goalChip)
 
@@ -209,7 +182,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     b.addEventListener('click', () => openPanel(kind))
     return b
   }
-  tr.append(mkRound('cap', 'Wardrobe', 'wardrobe', 'pink'), mkRound('board', T.board, 'board', 'sky'), mkRound('book', T.book, 'book', 'sun'), mkRound('cog', T.settings, 'settings', 'cream'))
+  tr.append(mkRound('cap', T.wardrobe, 'wardrobe', 'pink'), mkRound('board', T.board, 'board', 'sky'), mkRound('book', T.book, 'book', 'sun'), mkRound('cog', T.settings, 'settings', 'cream'))
 
   const tc = h('div', 'tc hud-part')
   const carryBan = h('div', 'bubble carry')
@@ -249,6 +222,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     berryBtn.classList.remove('press'); void berryBtn.offsetWidth; berryBtn.classList.add('press')
   })
   let goalFund: 'projects' | 'shop' | null = null
+  let goalPanel: 'projects' | 'shop' | 'requests' | 'book' | null = null
   let goalRaw = ''
   let goalTimer = 0
   goalChip.addEventListener('click', () => {
@@ -262,6 +236,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     goalChip.classList.remove('open')
     const t = goalRaw
     if (goalFund) openPanel('board', goalFund)
+    else if (goalPanel) openPanel(goalPanel === 'book' ? 'book' : 'board', goalPanel)
     else if (/fund|project|mend|hang|light|trim|build/i.test(t)) openPanel('board', 'projects')
     else if (/upgrade|pen|lamp|incubator|pocket|paws|buy/i.test(t)) openPanel('board', 'shop')
     else if (/book|creature|hatch|pat|bond/i.test(t)) openPanel('book', 'book')
@@ -322,7 +297,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
       buddyChip.hidden = !b
       if (b) {
         buddyImg.src = `${import.meta.env.BASE_URL}img/creatures/${b.defId}.webp`
-        buddyChip.title = `Buddy: ${b.nick ?? CREATURE_BY_ID[b.defId]?.name ?? ''}`
+        buddyChip.title = `${T.buddyTitle}: ${b.nick ?? CREATURE_BY_ID[b.defId]?.name ?? ''}`
       }
     }
 
@@ -332,11 +307,12 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const inc = home.incomePerSecond()
       setText(incSpan, inc > 0 ? `+${rate(inc)}/s` : '')
       const g = home.nextGoal()
-      goalFund = g.fund ? (Object.values(PROJECTS).some((p) => g.text.startsWith(p.name)) ? 'projects' : 'shop') : null
+      goalFund = g.fund ? (g.panel === 'shop' ? 'shop' : 'projects') : null
+      goalPanel = g.panel ?? null
       fundPill.hidden = !goalFund
       goalChip.classList.toggle('fundable', !!goalFund)
-      goalRaw = g.fund ? g.text.replace(/ - open the Board to fund$/, '') : g.text
-      setText(goalShort, shortGoal(goalRaw))
+      goalRaw = g.text
+      setText(goalShort, g.short ?? shortGoal(goalRaw))
       setText(goalFull, goalRaw)
       goalChip.hidden = !g.text || ctx.state.tutorial >= 0
       goalRing.style.setProperty('--p', String(Math.round(Math.max(0, Math.min(1, g.progress)) * 100)))
@@ -345,18 +321,19 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const soon = d.secondsLeft < 90
       const ph = soon ? d.next : d.phase
       const mut = PHASE_MUT[ph]
-      const label = soon ? `${PHASE_NAME[ph]} soon` : PHASE_NAME[ph]
+      const label = soon ? T.soon(phaseName(ph)) : phaseName(ph)
       setText(dayIcon, PHASE_ICON[ph])
-      dayChip.title = mut ? `${label}: ${mut} eggs` : label
+      dayChip.title = mut ? `${label}: ${T.eggsOf(mutWord(mut))}` : label
       dayChip.classList.toggle('mut', !!mut)
     }
 
     // action button
     const it: Interaction | null = ctx.currentInteraction
-    const label = it?.label ?? T.action
+    const raw = it?.label
+    const label = raw ? (T.actions[raw] ?? raw) : T.action
     actBtn.classList.toggle('off', !it)
     setText(actLabel, label)
-    setText(actIcon, it ? (ACT_ICON[label] ?? '✨') : '·')
+    setText(actIcon, it ? (ACT_ICON[raw ?? ''] ?? '✨') : '·')
 
     // carry banner
     const c = ctx.player.carrying
@@ -384,7 +361,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     }
     // tutorial hint
     const tut = st.tutorial
-    const hint = tut >= 0 && (c ? 'Bring it home! Follow the arrow' : tut === 2 ? 'Dropped it! Grab an egg again.' : Text.TUTORIAL[tut])
+    const hint = tut >= 0 && (c ? T.hintCarry : tut === 2 ? T.hintDropped : Text.TUTORIAL[tut])
     hintBan.hidden = !hint
     if (hint) { setText(hintStep, `${tut + 1} / ${Text.TUTORIAL.length}`); setText(hintText, hint) }
   }
@@ -419,7 +396,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     arrow.classList.add('on')
     return { x, y, rot }
   }
-  const TUT_LABEL = ['Eggs here!', 'Eggs here!', 'Home!', 'Incubator!', 'Pat me!']
+  const TUT_LABEL = T.tutLabels
   /** tutorial guide: bouncing world marker when the target is on screen, else a labelled edge arrow */
   const placeTutorial = (t: { x: number; z: number }) => {
     const p = ctx.player.pos
@@ -518,7 +495,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     walletCoins = h('span'); walletBerries = h('span')
     wallet = h('div', 'wallet', icon('coin'), walletCoins, icon('berry'), walletBerries)
     const x = h('button', 'btn x', '✕')
-    x.setAttribute('aria-label', 'Close')
+    x.setAttribute('aria-label', T.close)
     const head = h('div', 'ph', titleEl, tabsEl, wallet, x)
     body = h('div', 'pb')
     fade = h('div', 'pfade', h('span', '', '▾'))
@@ -538,7 +515,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   function renderPanel(resetScroll = false) {
     if (!panel) return
     const sc = body.scrollTop
-    titleEl.textContent = { board: T.board, book: T.book, settings: T.settings, wardrobe: 'Wardrobe' }[kind]
+    titleEl.textContent = { board: T.board, book: T.book, settings: T.settings, wardrobe: T.wardrobe }[kind]
     tabsEl.replaceChildren(
       ...TABS[kind].map(([id, label]) => {
         const b = h('button', `tab${tab[kind] === id ? ' on' : ''}`, label)
@@ -598,7 +575,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   function viewProjects() {
     const g = h('div', 'grid')
     const meadow = h('div', 'card done biome')
-    meadow.append(img('biomes/meadow.webp', 'Meadow'), h('h3', '', 'Sunny Meadow'), h('p', 'grow', 'Home. Where every nest starts.'), h('span', 'stamp', 'Open'))
+    meadow.append(img('biomes/meadow.webp', 'Meadow'), h('h3', '', T.meadowName), h('p', 'grow', T.meadowBlurb), h('span', 'stamp', T.open))
     g.append(meadow)
     for (const p of Object.values(PROJECTS)) {
       const done = st.projects.includes(p.id)
@@ -609,14 +586,14 @@ export function createUI(ctx: Ctx, home: Home): UI {
       if (biome) {
         card.classList.add('biome')
         card.append(img(`biomes/${biome}.webp`, biome))
-        if (done) card.append(h('span', 'stamp', 'Open'))
+        if (done) card.append(h('span', 'stamp', T.open))
         else if (locked) card.append(h('span', 'lock', svgi('lock')))
       }
       card.append(h('h3', '', p.name), h('div', 'who', avatar(p.by), h('span', '', p.by)), h('p', 'grow', p.blurb))
       if (done) { if (!biome) card.append(h('span', 'ribbon', T.done)) }
       else {
-        card.append(h('div', 'small', `Hatched ${Math.min(st.stats.hatches, p.needsHatches)} / ${p.needsHatches}`))
-        if (locked) card.append(h('div', 'small', 'Needs: ' + PROJECTS[p.requires!].name))
+        card.append(h('div', 'small', T.hatchedOf(Math.min(st.stats.hatches, p.needsHatches), p.needsHatches)))
+        if (locked) card.append(h('div', 'small', T.needs(PROJECTS[p.requires!].name)))
         const b = h('button', `btn pink sm${can.ok ? '' : ' off'}`, T.fund + ' ', icon('coin'), ` ${fmt(p.cost)}`)
         b.addEventListener('click', () => {
           if (!home.canFund(p.id).ok) return
@@ -647,9 +624,9 @@ export function createUI(ctx: Ctx, home: Home): UI {
       g.append(card)
     }
     const full = st.berries >= home.berriesMax()
-    const bb = h('button', `btn pink sm${st.coins >= BASE.berryCost && !full ? '' : ' off'}`, full ? 'Full' : T.buyBerry + ' ', !full && icon('coin'), !full && ` ${BASE.berryCost}`)
+    const bb = h('button', `btn pink sm${st.coins >= BASE.berryCost && !full ? '' : ' off'}`, full ? T.full : T.buyBerry + ' ', !full && icon('coin'), !full && ` ${BASE.berryCost}`)
     bb.addEventListener('click', () => { if (home.buyBerry()) renderPanel() })
-    g.append(h('div', 'card', h('h3', '', 'Berries'), h('p', 'grow', T.berryShop), h('div', 'small', `${st.berries} / ${home.berriesMax()}`), bb))
+    g.append(h('div', 'card', h('h3', '', T.berries), h('p', 'grow', T.berryShop), h('div', 'small', `${st.berries} / ${home.berriesMax()}`), bb))
     return g
   }
 
@@ -667,25 +644,25 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (!pv.available) {
       wrap.append(
         h('div', 'card migcard',
-          h('h3', '', 'Not yet'),
-          h('p', '', pv.reason || 'The flock is not ready to leave.'),
-          h('p', '', 'Once the valley is open and the yard has seen some hatching, your creatures will want to see how far the wind carries them. Everyone leaves a feather behind.'),
-          migBar('Biomes funded', st.projects.filter((p) => MIGRATE_BIOME_PROJECTS.includes(p)).length, MIGRATE_BIOME_PROJECTS.length),
-          migBar('Hatches', st.stats.hatches, MIGRATE_HATCHES)))
+          h('h3', '', T.notYet),
+          h('p', '', pv.reason || T.notReady),
+          h('p', '', T.migIntro),
+          migBar(T.biomesFunded, st.projects.filter((p) => MIGRATE_BIOME_PROJECTS.includes(p)).length, MIGRATE_BIOME_PROJECTS.length),
+          migBar(T.hatches, st.stats.hatches, MIGRATE_HATCHES)))
       return wrap
     }
-    wrap.append(h('p', 'miglead', `The flock has been standing at the gate since breakfast. Season ${st.season + 1} is out there.`))
-    wrap.append(h('div', 'migcols', list('You keep', pv.keeps), list('Starts over', pv.resets)))
-    wrap.append(h('div', 'card migcard feather', h('h3', '', `🪶 ${pv.feathersGain} feather${pv.feathersGain === 1 ? '' : 's'}`),
-      h('p', '', 'Feathers stay with you for good. Each one adds 5% income and 2% hatch speed, and a few of them quietly fix things around the yard.')))
-    const go = h('button', 'btn pink big', migConfirm ? 'Yes, send them off' : 'Start the Migration')
+    wrap.append(h('p', 'miglead', T.migLead(st.season + 1)))
+    wrap.append(h('div', 'migcols', list(T.youKeep, pv.keeps), list(T.startsOver, pv.resets)))
+    wrap.append(h('div', 'card migcard feather', h('h3', '', T.feathersGain(pv.feathersGain)),
+      h('p', '', T.featherNote)))
+    const go = h('button', 'btn pink big', migConfirm ? T.sendOff : T.startMig)
     go.addEventListener('click', () => {
       if (!migConfirm) { migConfirm = true; renderPanel(); return }
       migConfirm = false
       farewellIds = st.pens.map((p) => p.defId)
       mig.migrate()
     })
-    const no = h('button', 'btn cream sm', 'Not yet')
+    const no = h('button', 'btn cream sm', T.notYet)
     no.addEventListener('click', () => { migConfirm = false; renderPanel() })
     wrap.append(h('div', 'migact', go, migConfirm && no))
     return wrap
@@ -705,8 +682,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
       sky.append(c)
     })
     const lines = h('div', 'fw-lines', ...FAREWELL_LINES.map((l, i) => { const p = h('p', '', l); p.style.animationDelay = `${1.2 + i * 1.6}s`; return p }))
-    const ok = h('button', 'btn sun', 'Back to the yard')
-    const done = h('div', 'fw-card', h('h2', '', `Season ${season} begins`), h('p', '', `${feathers} feather${feathers === 1 ? '' : 's'} in the pocket. The pens are empty and the porch light is on.`), ok)
+    const ok = h('button', 'btn sun', T.backToYard)
+    const done = h('div', 'fw-card', h('h2', '', T.seasonBegins(season)), h('p', '', T.featherPocket(feathers)), ok)
     sky.append(lines, done)
     overlays++; syncModal()
     root.append(sky)
@@ -747,12 +724,12 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (got) {
       info.append(
         h('h3', '', def.name),
-        h('div', 'meta', h('span', `badge rar-${def.rarity}`, def.rarity), ' ', h('span', 'badge', BIOME_DEFS[def.biome].name)),
+        h('div', 'meta', h('span', `badge rar-${def.rarity}`, T.rarity[def.rarity] ?? def.rarity), ' ', h('span', 'badge', BIOME_DEFS[def.biome].name)),
         h('p', '', def.quirk),
         h('div', '', icon('coin'), ` ${fmt(def.income)}/s`),
-        h('div', 'small', 'Mutation stamps'),
+        h('div', 'small', T.mutationStamps),
         stamps)
-    } else info.append(h('h3', '', T.unknown), h('p', '', `Found in ${BIOME_DEFS[def.biome].name}. Hatch one to fill this page.`))
+    } else info.append(h('h3', '', T.unknown), h('p', '', T.foundIn(BIOME_DEFS[def.biome].name)))
     return h('div', '', back, h('div', 'detail', por, info))
   }
   function viewStamps() {
@@ -776,10 +753,10 @@ export function createUI(ctx: Ctx, home: Home): UI {
     for (let i = 0; i < 5; i++) hearts.append(h('span', `heart${i < lvl ? '' : ' dim'}`, '♥'))
     const inc = incomeOf(c)
     const isBuddy = st.buddy === c.uid
-    const info = h('div', 'info', h('b', '', c.nick ?? def.name), ' ', isBuddy && h('span', 'badge buddy', 'Buddy'), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
-      h('div', 'bondrow', hearts, h('span', 'small', `Bond ${lvl}`)),
-      h('div', 'small', porch ? 'Resting. Needs a free pen.' : `${rate(inc)}/s`),
-      !porch && h('div', 'small perk', lvl >= 2 ? BUDDY_PERK[def.biome] : 'Bond level 2 makes a buddy.'))
+    const info = h('div', 'info', h('b', '', c.nick ?? def.name), ' ', isBuddy && h('span', 'badge buddy', T.buddy), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
+      h('div', 'bondrow', hearts, h('span', 'small', T.bondN(lvl))),
+      h('div', 'small', porch ? T.resting : `${rate(inc)}/s`),
+      !porch && h('div', 'small perk', lvl >= 2 ? BUDDY_PERK[def.biome] : T.needBond2))
     const row = h('div', 'yrow', h('div', 'portrait', img(`creatures/${def.id}.webp`)), info)
     if (confirmUid === c.uid) {
       const yes = h('button', 'btn sm pink', `${T.yes} +${fmt(inc * BASE.retireIncomeSeconds)}`)
@@ -789,7 +766,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
       row.append(h('b', '', T.sure), yes, no)
     } else {
       if (!porch && (isBuddy || home.canBuddy(c.uid))) {
-        const bb = h('button', `btn sm ${isBuddy ? 'cream' : 'leaf'}`, isBuddy ? 'Leave at home' : 'Make buddy')
+        const bb = h('button', `btn sm ${isBuddy ? 'cream' : 'leaf'}`, isBuddy ? T.leaveHome : T.makeBuddy)
         bb.addEventListener('click', () => { home.setBuddy(isBuddy ? null : c.uid); renderPanel() })
         row.append(bb)
       }
@@ -817,21 +794,21 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const wear = (hat: HatKind, colour: string) => { wardHint = ''; if (home.setWardrobe(hat, colour)) renderPanel() }
     const badge = (own: boolean, on: boolean) => (on ? h('span', 'ck on', svgi('check')) : own ? h('span', 'ck', svgi('check')) : h('span', 'lk', svgi('lock')))
     const hatName = HATS.find((x) => x.kind === w.hat)?.name ?? ''
-    const cur = COLOURS.find((c) => c.c === w.colour)?.name ?? 'Special'
+    const cur = COLOURS.find((c) => c.c === w.colour)?.name ?? T.special
     const col = h('div', 'wcol')
-    col.append(h('h4', 'sec', 'Hats'))
+    col.append(h('h4', 'sec', T.hats))
     const hats = h('div', 'hatgrid')
     for (const hd of HATS) {
       const own = w.owned.includes('hat:' + hd.kind)
       const on = w.hat === hd.kind
-      const b = h('button', 'wtile' + (own ? '' : ' locked') + (on ? ' on' : ''), hatIcon(hd.kind, w.colour), h('span', 'wt', h('b', '', hd.name), h('span', 'small', on ? 'Wearing' : own ? 'Owned' : 'Locked')), badge(own, on))
+      const b = h('button', 'wtile' + (own ? '' : ' locked') + (on ? ' on' : ''), hatIcon(hd.kind, w.colour), h('span', 'wt', h('b', '', hd.name), h('span', 'small', on ? T.wearing : own ? T.owned : T.locked)), badge(own, on))
       b.addEventListener('click', () => { if (own) wear(hd.kind, w.colour); else { wardHint = hd.name + ': ' + hd.hint; renderPanel() } })
       hats.append(b)
     }
-    col.append(hats, h('h4', 'sec', 'Colours'))
+    col.append(hats, h('h4', 'sec', T.colours))
     const sw = h('div', 'swatches')
     const known = new Set(COLOURS.map((c) => c.c))
-    const all = [...COLOURS, ...w.owned.filter((o) => o.startsWith('colour:') && !known.has(o.slice(7))).map((o) => ({ c: o.slice(7), name: 'Special', hint: '' }))]
+    const all = [...COLOURS, ...w.owned.filter((o) => o.startsWith('colour:') && !known.has(o.slice(7))).map((o) => ({ c: o.slice(7), name: T.special, hint: '' }))]
     for (const co of all) {
       const own = w.owned.includes('colour:' + co.c)
       const on = w.colour === co.c
@@ -845,19 +822,19 @@ export function createUI(ctx: Ctx, home: Home): UI {
       sw.append(b)
     }
     col.append(sw)
-    wrap.append(h('div', 'wleft', h('div', 'wpre', keeperSvg(w.hat, w.colour), h('b', '', hatName), h('span', 'small', cur)), h('div', 'small whint', wardHint || 'Tap a locked one to see how to get it.')), col)
+    wrap.append(h('div', 'wleft', h('div', 'wpre', keeperSvg(w.hat, w.colour), h('b', '', hatName), h('span', 'small', cur)), h('div', 'small whint', wardHint || T.wardTip)), col)
     return wrap
   }
 
   // ---- Settings
   function viewSettings() {
     const wrap = h('div')
-    const toggle = (key: keyof typeof st.settings, label: string, after?: () => void) => {
-      const sw = h('span', `sw${st.settings[key] ? ' on' : ''}`)
+    const toggle = (key: 'sound' | 'music' | 'haptics' | 'lowQuality' | 'leftHanded' | 'reduceMotion', label: string, after?: () => void) => {
+      const sw = h('span', `sw${set[key] ? ' on' : ''}`)
       const row = h('div', 'setrow', h('span', '', label), sw)
       row.addEventListener('click', () => {
-        st.settings[key] = !st.settings[key]
-        sw.classList.toggle('on', st.settings[key])
+        set[key] = !set[key]
+        sw.classList.toggle('on', set[key])
         after?.()
         ctx.save()
       })
@@ -868,6 +845,22 @@ export function createUI(ctx: Ctx, home: Home): UI {
     toggle('haptics', T.haptics, () => { if (st.settings.haptics) navigator.vibrate?.(30) })
     toggle('lowQuality', T.lowQuality, () => { ctx.quality = st.settings.lowQuality ? 'low' : 'high' })
     toggle('leftHanded', T.leftHanded, applyLefty)
+    toggle('reduceMotion', T.reduceMotion, applyMotion)
+    const choice = <V extends string>(label: string, opts: [V, string][], cur: V, pick: (v: V) => void) => {
+      const bs = opts.map(([v, text]) => {
+        const b = h('button', `btn sm ${v === cur ? 'leaf' : 'cream'}`, text)
+        b.addEventListener('click', () => { if (v !== cur) pick(v) })
+        return b
+      })
+      wrap.append(h('div', 'setrow choice', h('span', '', label), h('div', 'row', ...bs)))
+    }
+    choice(T.textSize, [['normal', T.textNormal], ['large', T.textLarge]], set.textSize ?? 'normal', (v) => {
+      set.textSize = v; applyTextSize(); ctx.save(); renderPanel()
+    })
+    // copy is chosen at load; setLang reloads the page
+    choice<'en' | 'tr'>(T.language, [['en', T.langEn], ['tr', T.langTr]], Text.LANG, (l) => {
+      ctx.save(); Text.setLang(l)
+    })
     if (resetStep === 0) {
       const b = h('button', 'btn sm cream', T.reset)
       b.style.marginTop = '8px'
@@ -943,7 +936,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     egg.style.setProperty('--a', ea); egg.style.setProperty('--b', eb)
     egg.innerHTML = '<svg viewBox="0 0 40 50" aria-hidden="true"><path d="M8 20l6 5-3 6 7-1 3 8" fill="none" stroke="#2b1d3a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     const stage = h('div', 'stage', egg, h('div', 'flash'), h('div', 'portrait', img('creatures/' + def.id + '.webp', def.name)))
-    const banner = h('div', 'rv-banner rv-in', mut ? m.toUpperCase() + '! ' : '', def.rarity.toUpperCase())
+    const banner = h('div', 'rv-banner rv-in', mut ? S.up(MUTATION_DEFS[m].name) + '! ' : '', S.up(T.rarity[def.rarity] ?? def.rarity))
     banner.style.setProperty('--b', mut ? tint : (RAR[def.rarity] ?? '#fff'))
     const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', pick(Text.HATCH_LINES)), ok)
     const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : ''),
@@ -967,8 +960,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const def = CREATURE_BY_ID[r.creature.defId]
     if (!def) return
     const m = r.creature.mutation
-    const where = st.porch.some((x) => x.uid === r.creature.uid) ? 'porch' : 'pen'
-    transient(h('div', 'note dup', img(`creatures/${def.id}.webp`, def.name), h('span', '', `Another ${m === 'plain' ? '' : MUTATION_DEFS[m].name + ' '}${def.name}! → ${where}`)), notes, 2500)
+    const where = st.porch.some((x) => x.uid === r.creature.uid) ? T.wherePorch : T.wherePen
+    transient(h('div', 'note dup', img(`creatures/${def.id}.webp`, def.name), h('span', '', T.another(m === 'plain' ? '' : MUTATION_DEFS[m].name, def.name, where))), notes, 2500)
   })
   ev.on('toast', ({ text, tone }) => {
     while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
@@ -1007,8 +1000,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
   ev.on('stamp', ({ label }) => transient(h('div', 'stampup', label), root, 2700))
   ev.on('request:done', ({ request }) => {
     const bits: string[] = []
-    if (request.reward.coins) bits.push(`+${fmt(request.reward.coins)} coins`)
-    if (request.reward.berries) bits.push(`+${request.reward.berries} berries`)
+    if (request.reward.coins) bits.push(T.coinsN(fmt(request.reward.coins)))
+    if (request.reward.berries) bits.push(T.berriesN(request.reward.berries))
     const c = transient(h('div', 'celebrate', h('b', '', T.reqDone), h('span', '', `${request.by}: ${bits.join('  ')}`)), root, 3300)
     confetti(c, 30)
   })
@@ -1030,13 +1023,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
   })
   ev.on('day:phase', ({ phase }) => {
     const m = PHASE_MUT[phase]
-    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${PHASE_NAME[phase]}${m ? `: ${m} eggs` : ''}`), root, 2700)
+    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${phaseName(phase)}${m ? `: ${T.eggsOf(mutWord(m))}` : ''}`), root, 2700)
   })
 
   // ---- unlocks, dares, story beats
   ev.on('unlock', ({ label }) => {
     while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
-    const t = h('button', 'toast good tap hit', `New: ${label}`)
+    const t = h('button', 'toast good tap hit', T.newUnlock(label))
     t.addEventListener('click', () => { t.remove(); openPanel('wardrobe') })
     transient(t, toasts, 5200)
   })
@@ -1049,13 +1042,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
   }
   ev.on('dare:start', ({ by, eggId, biome }) => {
     dare = { by, eggId, biome }
-    const where = `the ${biome}`
-    const msg = h('span', '', `Dare: ${rivalName(by)}'s ribbon egg, ${where.replace('the ', '')}`)
+    const where = BIOME_DEFS[biome]?.name ?? biome
+    const msg = h('span', '', T.dareChip(rivalName(by), where))
     dareChip.replaceChildren(msg)
     dareChip.style.setProperty('--c', RIVAL_COL[by])
     dareArrow.style.setProperty('--c', RIVAL_COL[by])
     dareChip.hidden = false
-    const b = transient(h('div', 'darebanner', h('b', '', `${rivalName(by)} dared you!`), h('span', '', `Ribbon egg in ${where}. Bank it first.`)), root, 4200)
+    const b = transient(h('div', 'darebanner', h('b', '', T.dareDared(rivalName(by))), h('span', '', T.dareBanner(where))), root, 4200)
     b.style.setProperty('--c', RIVAL_COL[by])
     if (st.settings.haptics) navigator.vibrate?.([30, 40, 30])
   })
@@ -1064,8 +1057,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
     dareChip.hidden = true
     const name = rivalName(by)
     const c = transient(h('div', `darecard ${playerWon ? 'win' : 'lose'}`,
-      h('b', '', playerWon ? 'Dare won!' : `${name} got there first`),
-      h('span', '', playerWon ? `${name} says it was practice. It was not.` : 'Nothing lost. She will bring it up later, nicely.')), root, 3800)
+      h('b', '', playerWon ? T.dareWon : T.dareLost(name)),
+      h('span', '', playerWon ? T.dareWonSub(name) : T.dareLostSub)), root, 3800)
     c.style.setProperty('--c', RIVAL_COL[by])
     if (playerWon) confetti(c, 30)
   })
@@ -1083,12 +1076,12 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const line = h('p', 'cline')
     const dots = h('div', 'pips')
     b.lines.forEach(() => dots.append(h('i')))
-    const hint = h('div', 'small', 'Tap to go on')
+    const hint = h('div', 'small', T.tapOn)
     const card = h('div', 'panel narrow comic', h('div', 'cbar', av, h('div', '', nameTag(b.who), h('h3', '', b.title))), line, h('div', 'cfoot', dots, hint))
     const show = () => {
       line.replaceChildren(h('span', '', b.lines[i]))
       ;[...dots.children].forEach((d, k) => d.classList.toggle('on', k <= i))
-      hint.textContent = i >= b.lines.length - 1 ? 'Tap to close' : 'Tap to go on'
+      hint.textContent = i >= b.lines.length - 1 ? T.tapClose : T.tapOn
     }
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextBeat, 200) }, false)
@@ -1110,8 +1103,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
     }
     const defs = Object.values(CREATURE_BY_ID)
     const row = h('div', 'pstats',
-      h('span', 'pill sm', `Book ${defs.filter((d) => hatched(d.id)).length}/${defs.length}`),
-      h('span', 'pill sm', `Stamps ${st.stamps.length}`))
+      h('span', 'pill sm', T.bookCount(defs.filter((d) => hatched(d.id)).length, defs.length)),
+      h('span', 'pill sm', T.stampCount(st.stamps.length)))
     const best = [...st.pens, ...st.porch].reduce<(typeof st.pens)[number] | null>((a, c) => (c.bond > 0 && (!a || c.bond > a.bond) ? c : a), null)
     const bdef = best && CREATURE_BY_ID[best.defId]
     if (best && bdef) {
@@ -1149,17 +1142,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
       }, { once: true })
     })
 
-  const STORY = [
-    'Every egg in the valley ends up in a Guardian nest. Nobody asked them to. They just do, and they glare very well.',
-    'The village kids have a plan: tiptoe past the big ones, borrow one egg, and be home before the porch light comes on.',
-    'And when it hatches? Someone small and warm and button-shaped says hello. That is the whole heist. Be kind.',
-  ]
+  const STORY = S.story
   const intro = (): Promise<void> =>
     new Promise((resolve) => {
       let i = 0
       const pic = img('story/story_1.webp')
       const cap = h('p', 'cap')
-      const skip = h('button', 'btn cream sm skip', 'Skip')
+      const skip = h('button', 'btn cream sm skip', T.skip)
       const el = h('div', 'story', pic, cap, skip)
       root.append(el)
       const show = () => {
@@ -1186,11 +1175,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const welcomeBack = (r: OfflineReport) => {
     const letter = Text.LETTER(r)
     const mins = Math.round(r.seconds / 60)
-    const away = mins >= 90 ? `${Math.round(mins / 60)} h` : `${mins} min`
+    const away = mins >= 90 ? `${Math.round(mins / 60)} ${T.perUnit.hour}` : `${mins} ${T.perUnit.min}`
     const chips = h('div', 'chips', h('span', 'pill', '⏰ ' + away))
     if (r.coins > 0) chips.append(h('span', 'pill', icon('coin'), ` +${fmt(r.coins)}`))
-    if (r.readyEggs > 0) chips.append(h('span', 'pill', '🥚 ' + r.readyEggs + ' ready'))
-    const ok = h('button', 'btn leaf', r.readyEggs > 0 ? 'Hatch ready eggs' : "Let's go")
+    if (r.readyEggs > 0) chips.append(h('span', 'pill', '🥚 ' + T.readyN(r.readyEggs)))
+    const ok = h('button', 'btn leaf', r.readyEggs > 0 ? T.hatchReady : T.letsGo)
     const card = h('div', 'panel narrow', h('div', 'ph', h('h2', '', '✉️ ' + T.away)), h('div', 'letter', h('div', 'from', letter.from), h('div', '', letter.body), chips, ok))
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal() })

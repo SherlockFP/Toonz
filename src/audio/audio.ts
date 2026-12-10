@@ -44,6 +44,7 @@ export function createAudio(ctx: Ctx): Audio {
   let wasWet = false
   let cricketT = 0
   let lastPhase = ''
+  const stats = { started: 0, ended: 0 }
   const coinGate = rateLimiter(0.07)
   const splashGate = rateLimiter(0.4)
   const stepGate = rateLimiter(0.12)
@@ -61,6 +62,8 @@ export function createAudio(ctx: Ctx): Audio {
     osc.connect(g).connect(o.bus ?? sfx)
     osc.start(t)
     osc.stop(t + d + 0.05)
+    stats.started++
+    osc.onended = () => { stats.ended++; osc.disconnect(); g.disconnect() }
   }
   const noise = (t: number, d: number, o: NoiseOpts = {}) => {
     const src = ac!.createBufferSource()
@@ -77,6 +80,8 @@ export function createAudio(ctx: Ctx): Audio {
     src.connect(flt).connect(g).connect(o.bus ?? sfx)
     src.start(t, Math.random() * 0.8)
     src.stop(t + d + 0.05)
+    stats.started++
+    src.onended = () => { stats.ended++; src.disconnect(); flt.disconnect(); g.disconnect() }
   }
   const mallet = (m: number, t: number, v = 0.5, kind: Inst = 'marimba', bus: AudioNode = sfx) => {
     const f = midiToFreq(m)
@@ -262,7 +267,14 @@ export function createAudio(ctx: Ctx): Audio {
     comp.release.value = 0.2
     const master = a.createGain()
     master.gain.value = 0.9
-    master.connect(comp).connect(a.destination)
+    // safety limiter: stacked SFX bursts overshot 0 dBFS through the soft compressor alone
+    const lim = a.createDynamicsCompressor()
+    lim.threshold.value = -4
+    lim.knee.value = 0
+    lim.ratio.value = 20
+    lim.attack.value = 0.001
+    lim.release.value = 0.1
+    master.connect(comp).connect(lim).connect(a.destination)
     sfx = a.createGain()
     sfx.connect(master)
     musicBus = a.createGain()
@@ -288,6 +300,7 @@ export function createAudio(ctx: Ctx): Audio {
     const p = ctx.player.pos
     setArea(biomeAt(p.x, p.z))
     setInterval(tick, 25)
+    if (import.meta.env.DEV) (window as unknown as { __audio: unknown }).__audio = { ctx: a, master, comp: lim, sfx, musicBus, stats }
   }
 
   const resume = () => {

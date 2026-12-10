@@ -150,16 +150,27 @@ export class B {
   }
 }
 
+/** Lets a lit toon shader draw vertices flat (like MeshBasicMaterial) where attribute `aU` is 1, so unlit parts can share one skinned draw call. */
+export function flatHook(sh: { vertexShader: string; fragmentShader: string }): void {
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aU;\nvarying float vU;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n vU = aU;')
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vU;')
+    .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, diffuseColor.rgb, vU);\n#include <opaque_fragment>')
+}
+
 const vcCache = new Map<string, THREE.MeshToonMaterial>()
-/** Toon material reading vertex colours; `glow` adds a self-lit share of the colour so shadows stay colourful. */
-export function vcMat(glow = 0.17, warm = 0): THREE.MeshToonMaterial {
-  const key = `${glow}:${warm}`
+/** Toon material reading vertex colours; `glow` adds a self-lit share of the colour so shadows stay colourful. `flat` enables the aU unlit flag. */
+export function vcMat(glow = 0.17, warm = 0, flat = false): THREE.MeshToonMaterial {
+  const key = `${glow}:${warm}:${flat}`
   let m = vcCache.get(key)
   if (m) return m
   m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() })
   if (warm) m.emissive = new THREE.Color(warm)
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * ${glow.toFixed(3)};`)
+    if (flat) flatHook(sh)
   }
   m.customProgramCacheKey = () => 'vc' + key
   vcCache.set(key, m)

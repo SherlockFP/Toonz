@@ -1,10 +1,11 @@
 // Procedural toon creatures: one recipe (CreatureLook) -> merged vertex-coloured meshes + a tiny animation rig.
 // Models are authored facing +Z and wrapped in a flipped group so the root faces -Z (north) at rotation.y = 0.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { CreatureLook, CreaturePart, MutationId } from '../data/types'
 import { blobShadow } from '../render/toon'
-import { B, mix, rng, shade, vcMat, vcUnlit, type AddOpts, type V3 } from './parts/build'
-import { createShimmer, rareBodyMat, tickRarityClock, type Shimmer } from './parts/rarity'
+import { B, mix, rng, shade, vcMat, type AddOpts, type V3 } from './parts/build'
+import { createShimmer, rareBodyMat, tickRarityClock, type Shimmer, type ShimmerPool } from './parts/rarity'
 
 export type Mood = 'idle' | 'happy' | 'alert' | 'sleep' | 'chase' | 'search' | 'confused' | 'eat'
 export interface CreatureRig {
@@ -16,6 +17,8 @@ export interface CreatureRig {
   setMood(m: Mood): void
   /** one-shot idle flourish matching CreatureDef.idle */
   flourish(kind: string): void
+  /** frees the skeleton texture and any pooled shimmer slot; call when the creature is removed for good */
+  dispose(): void
 }
 
 type ParentName = 'body' | 'head'
@@ -42,7 +45,11 @@ function palette(c: CreatureLook['colors'], mut: MutationId) {
   return { main, belly, accent }
 }
 
-export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId; outline?: boolean; seed?: number } = {}): CreatureRig {
+/**
+ * `shadow: false` skips the built-in blob shadow (the yard draws its own instanced ones);
+ * `shimmers` lets rare creatures share one draw call for their halo + stars.
+ */
+export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId; outline?: boolean; seed?: number; shadow?: boolean; shimmers?: ShimmerPool } = {}): CreatureRig {
   const mut = opts.mutation ?? 'plain'
   const R = rng((opts.seed ?? 1) * 7919 + 13)
   const size = look.size
@@ -58,9 +65,17 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   const root = new THREE.Group()
   const flip = new THREE.Group()
   flip.rotation.y = Math.PI
-  const mover = new THREE.Group()
+  // every animated part is a bone of one skeleton, so the whole creature is a single skinned draw call
+  const bones: THREE.Bone[] = []
+  const mkBone = (parent: THREE.Object3D, x: number, y: number, z: number) => {
+    const b = new THREE.Bone()
+    b.position.set(x, y, z)
+    parent.add(b)
+    bones.push(b)
+    return b
+  }
+  const mover = mkBone(flip, 0, 0, 0)
   root.add(flip)
-  flip.add(mover)
   // small creatures are drawn a bit larger so they fill their pens and read at the 52deg camera
   const gscale = guardian ? 1 : 1.25
   root.scale.setScalar(size * gscale)
@@ -650,9 +665,12 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   }
 
   // =================================================================== assemble
-  const bodyMat = mut === 'golden' || mut === 'starry' ? rareBodyMat(mut) : vcMat(0.17)
-  const shimmer: Shimmer | null = mut === 'golden' || mut === 'starry' ? createShimmer(mut, size * gscale, lay.bc, lay.br) : null
-  if (shimmer) root.add(shimmer.mesh)
+  const bodyMat = mut === 'golden' || mut === 'starry' ? rareBodyMat(mut) : vcMat(0.17, 0, true)
+  let shimmer: Shimmer | null = null
+  if (mut === 'golden' || mut === 'starry') {
+    shimmer = opts.shimmers?.acquire(mut, size * gscale, lay.bc, lay.br, root) ?? createShimmer(mut, size * gscale, lay.bc, lay.br)
+    if (shimmer.mesh) root.add(shimmer.mesh)
+  }
   const outline = opts.outline !== false
   // draw-call budget: fold the least visible animated parts into their parent until it fits
   const live = pend.filter((p) => p.b.geos.length && (p.name !== 'glint' || hasGlint))
@@ -670,27 +688,43 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     live.splice(live.indexOf(f), 1)
     calls--
   }
-  const hm = outline
-  const bodyMesh = bb.build(bodyMat, hm)
-  if (bodyMesh) mover.add(bodyMesh)
-  const headG = new THREE.Group()
-  headG.position.set(hp[0], hp[1], hp[2])
-  const headMesh = hb.build(bodyMat, hm)
-  if (headMesh) headG.add(headMesh)
-  mover.add(headG)
-  const P: Record<string, THREE.Group> = {}
+  const skinGeos: THREE.BufferGeometry[] = []
+  /** adds a part's geometry to the one skinned mesh: moved to bind-pose model space and bound fully to its bone */
+  const skin = (b: B, bone: THREE.Bone, off: V3, unlit: boolean) => {
+    for (const g of outline ? [...b.geos, ...b.hulls] : b.geos) {
+      g.translate(off[0], off[1], off[2])
+      const n = g.attributes.position.count
+      const idx = new Uint16Array(n * 4)
+      const w = new Float32Array(n * 4)
+      const u = new Float32Array(n).fill(unlit ? 1 : 0)
+      const bi = bones.indexOf(bone)
+      for (let i = 0; i < n; i++) { idx[i * 4] = bi; w[i * 4] = 1 }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4))
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4))
+      g.setAttribute('aU', new THREE.BufferAttribute(u, 1))
+      skinGeos.push(g)
+    }
+  }
+  skin(bb, mover, [0, 0, 0], false)
+  const headG = mkBone(mover, hp[0], hp[1], hp[2])
+  skin(hb, headG, hp, false)
+  const P: Record<string, THREE.Bone> = {}
   for (const p of pend) {
     if (p.name === 'glint' && !hasGlint) continue
-    const mesh = p.b.build(p.unlit ? vcUnlit() : bodyMat, hm)
-    if (!mesh) continue
-    const g = new THREE.Group()
-    g.position.set(p.pivot[0], p.pivot[1], p.pivot[2])
-    if (p.parent === 'head') g.position.sub(new THREE.Vector3(hp[0], hp[1], hp[2]))
-    g.add(mesh)
-    ;(p.parent === 'head' ? headG : mover).add(g)
+    if (!p.b.geos.length) continue
+    const g = p.parent === 'head' ? mkBone(headG, p.pivot[0] - hp[0], p.pivot[1] - hp[1], p.pivot[2] - hp[2]) : mkBone(mover, p.pivot[0], p.pivot[1], p.pivot[2])
+    skin(p.b, g, p.pivot, p.unlit)
     P[p.name] = g
   }
-  root.add(blobShadow(0.62))
+  const skinned = new THREE.SkinnedMesh(mergeGeometries(skinGeos, false)!, bodyMat)
+  skinned.userData.noOutline = true
+  skinned.geometry.computeBoundingSphere()
+  skinned.boundingSphere = skinned.geometry.boundingSphere!.clone()
+  skinned.boundingSphere.radius *= 1.4 // room for hops, stretch and tail swing
+  flip.add(skinned)
+  root.updateMatrixWorld(true)
+  skinned.bind(new THREE.Skeleton(bones))
+  if (opts.shadow !== false) root.add(blobShadow(0.62))
 
   // =================================================================== rig
   const legA = P.legA
@@ -895,5 +929,10 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     update,
     setMood,
     flourish(kind: string) { fl = { kind, t: 0 } },
+    dispose() {
+      shimmer?.dispose()
+      skinned.skeleton.dispose()
+      skinned.geometry.dispose()
+    },
   }
 }

@@ -1,3 +1,5 @@
+import { LANG } from './text'
+import { PROJECT_TR, UPGRADE_TR } from './text.tr'
 import type { ProjectDef, ProjectId, UpgradeDef, UpgradeId } from './types'
 
 // Movement (m/s). Guardians are tuned against CARRY speed: most are a little faster than a carrying keeper,
@@ -57,6 +59,11 @@ export const PROJECTS: Record<ProjectId, ProjectDef> = {
     blurb: 'Ring it and runaway golden eggs start turning up. Nobody knows why. Pim says tradition.' },
   ladder: { id: 'ladder', name: 'Hang the Rope Ladder', by: 'Bram', cost: 2500000, needsHatches: 34, requires: 'lanterns',
     blurb: 'Bram measured the cliff twice and the rope three times. The bluffs open up.' },
+}
+
+if (LANG === 'tr') {
+  for (const [id, t] of Object.entries(PROJECT_TR)) Object.assign(PROJECTS[id as ProjectId], t)
+  for (const [id, t] of Object.entries(UPGRADE_TR)) Object.assign(UPGRADES[id as UpgradeId], t)
 }
 
 export function bondLevel(points: number): number {

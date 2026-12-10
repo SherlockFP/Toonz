@@ -5,6 +5,7 @@ import { BASE, bondLevel } from '../data/economy'
 import type { CreatureDef, CreatureInstance, EggData, OwnerId } from '../data/types'
 import { RIVALS } from '../data/types'
 import { buildCreature, type CreatureRig } from '../entities/creatureModel'
+import { ShimmerPool } from '../entities/parts/rarity'
 import { buildEgg } from '../entities/eggModel'
 import type { Ctx, System } from '../game/context'
 import { YARDS, insideYard } from '../game/layout'
@@ -47,8 +48,8 @@ interface Pet {
 
 const MEADOW_MARSH = CREATURES.filter((c) => c.biome === 'meadow' || c.biome === 'marsh')
 
-function makePet(parent: THREE.Object3D, inst: Pick<CreatureInstance, 'uid' | 'mutation'> & { bond?: number }, def: CreatureDef, hx: number, hz: number, r: number, o: { earn: boolean; instant: boolean; sx?: number; sz?: number; scale?: number }): Pet {
-  const rig = buildCreature(def.look, { mutation: inst.mutation, outline: true, seed: hash(inst.uid) })
+function makePet(parent: THREE.Object3D, shimmers: ShimmerPool, inst: Pick<CreatureInstance, 'uid' | 'mutation'> & { bond?: number }, def: CreatureDef, hx: number, hz: number, r: number, o: { earn: boolean; instant: boolean; sx?: number; sz?: number; scale?: number }): Pet {
+  const rig = buildCreature(def.look, { mutation: inst.mutation, outline: true, seed: hash(inst.uid), shadow: false, shimmers })
   const holder = new THREE.Group()
   holder.add(rig.root)
   const sx = o.sx ?? hx + rand(-r, r) * 0.7
@@ -334,12 +335,19 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
   // ---- pets
   const pets = new Map<string, Pet>()
+  // one draw call for the halo + stars of every golden / starry pet
+  const shimmers = new ShimmerPool()
+  root.add(shimmers.mesh)
+  const drop = (p: Pet) => {
+    root.remove(p.holder)
+    p.rig.dispose()
+  }
 
   // one instanced draw grounds every creature with a soft shadow
-  const SH_MAX = 40
+  const SH_MAX = 80
   const shadows = new THREE.InstancedMesh(
     new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x3a2a55, transparent: true, opacity: 0.3, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0x3a2a55, transparent: true, opacity: 0.26, depthWrite: false }),
     SH_MAX,
   )
   shadows.frustumCulled = false
@@ -348,10 +356,15 @@ export function createYardView(ctx: Ctx, home: Home): System {
   root.add(shadows)
   const sm = new THREE.Matrix4()
   const putShadow = (p: Pet) => {
-    if (shadows.count >= SH_MAX) return
+    if (shadows.count + 2 > SH_MAX) return
     const k = (p.baseScale * 0.62 * Math.min(1, p.pop)) / (1 + p.holder.position.y * 0.7)
     sm.makeScale(k * 1.15, 1, k)
     sm.setPosition(p.holder.position.x, 0.1, p.holder.position.z)
+    shadows.setMatrixAt(shadows.count++, sm)
+    // the creature's own round blob (it used to be a draw call per creature); the two stack to the old darkness
+    const b = p.rig.root.scale.x * p.holder.scale.x * 0.62
+    sm.makeScale(b, 1, b)
+    sm.setPosition(p.holder.position.x, p.holder.position.y + 0.02 * p.holder.scale.x, p.holder.position.z)
     shadows.setMatrixAt(shadows.count++, sm)
   }
 
@@ -415,7 +428,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       let p = pets.get(c.uid)
       if (!p) {
         const from = pending.length ? pending.shift()! : null
-        p = makePet(root, c, def, sp.x, sp.z, porch ? 0.25 : WANDER_R, {
+        p = makePet(root, shimmers, c, def, sp.x, sp.z, porch ? 0.25 : WANDER_R, {
           earn: !porch, instant: firstSync || !!from, sx: from?.x, sz: from?.z, scale: porch ? 0.85 : 1,
         })
         if (!firstSync) ctx.fx.burst('sparkle', tmp.set(p.holder.position.x, 0.6, p.holder.position.z), 8)
@@ -440,14 +453,13 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const arr = rivalPets[id]
     const spots = YARDS[id].pens
     while (arr.length > want) {
-      const p = arr.pop()!
-      root.remove(p.holder)
+      drop(arr.pop()!)
     }
     while (arr.length < want) {
       const i = arr.length
       const def = MEADOW_MARSH[(hash(id) + i * 5 + (hash(id + i) % 3)) % MEADOW_MARSH.length]
       const sp = spots[i]
-      arr.push(makePet(root, { uid: `${id}${i}`, mutation: 'plain' }, def, sp.x, sp.z, WANDER_R, { earn: false, instant: firstSync }))
+      arr.push(makePet(root, shimmers, { uid: `${id}${i}`, mutation: 'plain' }, def, sp.x, sp.z, WANDER_R, { earn: false, instant: firstSync }))
     }
     for (let i = 0; i < spots.length; i++) pensSet.set(offsets[id] + i, i < want ? 1 : 0, arr[i]?.def.biome)
   }
@@ -477,7 +489,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       ctx.fx.burst('confetti', at, 28)
       ctx.fx.burst('sparkle', at, 14)
       ctx.fx.burst('stars', at, 6)
-      if (def) cer.pop = makePet(root, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z })
+      if (def) cer.pop = makePet(root, shimmers, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z })
       if (cer.pop) {
         cer.pop.rig.setMood('happy')
         cer.pop.wait = 99
@@ -486,7 +498,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     }
     const finish = () => {
       for (const s of shells) root.remove(s.mesh)
-      if (cer.pop) root.remove(cer.pop.holder)
+      if (cer.pop) drop(cer.pop)
       slot.cer = null
       const at = cer.pop?.holder.position
       if (at) pending.push({ x: at.x, z: at.z, at: ctx.time })
@@ -690,7 +702,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       syncPets(state.porch, true)
       for (const [uid, p] of pets) {
         if (p.stamp === frame) continue
-        root.remove(p.holder)
+        drop(p)
         pets.delete(uid)
         ctx.fx.burst('dust', tmp.set(p.holder.position.x, 0.3, p.holder.position.z), 6)
       }

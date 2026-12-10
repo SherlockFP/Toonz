@@ -123,7 +123,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (near) goal.lerp(near, 0.25 * (1 - nd / 14) + 0.05)
     camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
     camera.position.copy(camTarget).addScaledVector(camOffset, pull)
-    if (shake > 0) {
+    if (shake > 0 && !state.settings.reduceMotion) {
       const a = shake * 0.35
       camera.position.x += (Math.random() - 0.5) * a
       camera.position.y += (Math.random() - 0.5) * a

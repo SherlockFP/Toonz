@@ -97,3 +97,6 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
 - 2026-12-10 — Round 6–7: tutorial now finishes in ~2 min with a keyboard-only adaptive bot; Mother Clover sleeps and Tansy stays home until the
   first bank. Touch e2e (CDP multi-touch) 40/40. Second-run route-driver playtest: straight run + instant grab → caught 2/2; reeds/sneak/nap/berry
   → banked 4/4 — matches the design target. Added hit-stop/shake on catches, near-miss slow-mo, clean-run streak bonus.
+- 2026-12-10 — Round 9: Turkish language (auto from device language, switch in Settings), reduce-motion + large-text settings, save hardening
+  (field-by-field validation, `.prev` backup, corrupt saves kept under `.corrupt`), creatures merged to one skinned draw call each (yard with
+  12 creatures 149 → 102 calls), audio peak/RMS/leak check in headless Chromium. Goals now carry `short` + `panel` so UI never parses English text.

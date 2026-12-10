@@ -1,8 +1,11 @@
 // Persistent game state: plain JSON, versioned, saved to localStorage (debounced by Game).
-import type { CreatureInstance, EggData, HatKind, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
+import { BIOME_DEFS, CREATURE_BY_ID, MUTATION_DEFS } from '../data/creatures'
+import { RIVALS } from '../data/types'
+import type { CreatureInstance, EggData, HatKind, MutationId, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
 
 export const SAVE_KEY = 'nookhatch.save'
 export const SAVE_VERSION = 1
+const HATS: HatKind[] = ['beanie', 'straw', 'cap', 'bow']
 
 export interface IncubatorSlot {
   egg: EggData | null
@@ -54,7 +57,7 @@ export interface GameState {
   lastSeen: number
   /** epoch ms first launch */
   created: number
-  settings: { sound: boolean; music: boolean; haptics: boolean; lowQuality: boolean; leftHanded: boolean }
+  settings: { sound: boolean; music: boolean; haptics: boolean; lowQuality: boolean; leftHanded: boolean; reduceMotion: boolean; textSize: 'normal' | 'large' }
 }
 
 export function freshState(now = Date.now()): GameState {
@@ -86,35 +89,127 @@ export function freshState(now = Date.now()): GameState {
     tutorial: 0,
     lastSeen: now,
     created: now,
-    settings: { sound: true, music: true, haptics: true, lowQuality: false, leftHanded: false },
+    settings: { sound: true, music: true, haptics: true, lowQuality: false, leftHanded: false, reduceMotion: false, textSize: 'normal' },
   }
 }
 
-/** Fill in fields added after a save was written. Never throws. */
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const num = (v: unknown, def: number, min = 0): number => (typeof v === 'number' && Number.isFinite(v) && v >= min ? v : def)
+const count = (v: unknown, def = 0): number => Math.floor(num(v, def))
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+const strs = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string')
+const mutationOf = (v: unknown): MutationId => (typeof v === 'string' && v in MUTATION_DEFS ? (v as MutationId) : 'plain')
+
+function egg(v: unknown): EggData | null {
+  if (!isObj(v) || typeof v.creatureId !== 'string' || !(v.creatureId in CREATURE_BY_ID)) return null
+  const def = CREATURE_BY_ID[v.creatureId]
+  const e: EggData = {
+    id: typeof v.id === 'string' ? v.id : `e${Math.random().toString(36).slice(2, 8)}`,
+    creatureId: v.creatureId,
+    biome: typeof v.biome === 'string' && v.biome in BIOME_DEFS ? (v.biome as EggData['biome']) : def.biome,
+    rarity: v.rarity === 'common' || v.rarity === 'uncommon' || v.rarity === 'rare' ? v.rarity : def.rarity,
+    mutation: mutationOf(v.mutation),
+  }
+  if (typeof v.ribbon === 'string' && (RIVALS as readonly string[]).includes(v.ribbon)) e.ribbon = v.ribbon as RivalId
+  return e
+}
+
+function creature(v: unknown, now: number): CreatureInstance | null {
+  if (!isObj(v) || typeof v.uid !== 'string' || typeof v.defId !== 'string' || !(v.defId in CREATURE_BY_ID)) return null
+  const c: CreatureInstance = { uid: v.uid, defId: v.defId, mutation: mutationOf(v.mutation), bornAt: Math.min(num(v.bornAt, now), now), bond: num(v.bond, 0) }
+  if (typeof v.nick === 'string') c.nick = v.nick
+  return c
+}
+
+function request(v: unknown): RequestState | null {
+  if (!isObj(v) || typeof v.id !== 'string' || typeof v.kind !== 'string' || typeof v.text !== 'string') return null
+  const need = Math.max(1, count(v.need, 1))
+  const rw = isObj(v.reward) ? v.reward : {}
+  const reward: RequestState['reward'] = {}
+  if (typeof rw.coins === 'number' && rw.coins >= 0 && Number.isFinite(rw.coins)) reward.coins = rw.coins
+  if (typeof rw.berries === 'number' && rw.berries >= 0 && Number.isFinite(rw.berries)) reward.berries = rw.berries
+  if (typeof rw.stamp === 'string') reward.stamp = rw.stamp
+  return {
+    id: v.id, kind: v.kind as RequestState['kind'], by: typeof v.by === 'string' ? v.by : '', text: v.text,
+    target: typeof v.target === 'string' ? v.target : '', need, have: Math.min(count(v.have), need), reward,
+  }
+}
+
+/** Fill in fields added after a save was written; coerce junk to safe values. Never throws, never drops good data. */
 export function migrate(raw: unknown, now = Date.now()): GameState {
   const base = freshState(now)
-  if (!raw || typeof raw !== 'object') return base
-  const r = raw as Partial<GameState>
-  const s: GameState = {
-    ...base,
-    ...r,
-    upgrades: { ...base.upgrades, ...(r.upgrades ?? {}) },
-    rivals: { ...base.rivals, ...(r.rivals ?? {}) },
-    stats: { ...base.stats, ...(r.stats ?? {}) },
-    settings: { ...base.settings, ...(r.settings ?? {}) },
-    wardrobe: { ...base.wardrobe, ...(r.wardrobe ?? {}) },
-    buddy: r.buddy ?? null,
-    v: SAVE_VERSION,
+  if (!isObj(raw)) return base
+  try {
+    const s = base
+    s.coins = num(raw.coins, 0)
+    s.totalEarned = num(raw.totalEarned, s.coins)
+    s.berries = count(raw.berries, base.berries)
+    s.feathers = count(raw.feathers)
+    s.season = count(raw.season)
+    s.requestSeq = count(raw.requestSeq)
+    const up = isObj(raw.upgrades) ? raw.upgrades : {}
+    for (const k of Object.keys(base.upgrades) as UpgradeId[]) s.upgrades[k] = count(up[k])
+    s.projects = strs(raw.projects) as ProjectId[]
+    s.basket = list(raw.basket).map(egg).filter((e): e is EggData => !!e)
+    const inc = list(raw.incubators).map((x): IncubatorSlot => {
+      const e = isObj(x) ? egg(x.egg) : null
+      return e && isObj(x) ? { egg: e, startedAt: num(x.startedAt, now), hatchMs: num(x.hatchMs, 0) } : { egg: null, startedAt: 0, hatchMs: 0 }
+    })
+    if (inc.length) s.incubators = inc
+    s.pens = list(raw.pens).map((c) => creature(c, now)).filter((c): c is CreatureInstance => !!c)
+    s.porch = list(raw.porch).map((c) => creature(c, now)).filter((c): c is CreatureInstance => !!c)
+    s.book = {}
+    if (isObj(raw.book)) for (const [k, n] of Object.entries(raw.book)) if (typeof n === 'number' && Number.isFinite(n) && n > 0) s.book[k] = Math.floor(n)
+    s.stamps = strs(raw.stamps)
+    s.requests = list(raw.requests).map(request).filter((r): r is RequestState => !!r)
+    const rv = isObj(raw.rivals) ? raw.rivals : {}
+    for (const id of RIVALS) {
+      const r = isObj(rv[id]) ? rv[id] : {}
+      s.rivals[id] = { banked: count(r.banked), daresWon: count(r.daresWon), beat: Math.min(5, count(r.beat)) }
+    }
+    const st = isObj(raw.stats) ? raw.stats : {}
+    for (const k of Object.keys(base.stats) as (keyof GameState['stats'])[]) s.stats[k] = count(st[k])
+    const owned = new Set([...base.wardrobe.owned, ...strs(isObj(raw.wardrobe) ? raw.wardrobe.owned : [])])
+    const w = isObj(raw.wardrobe) ? raw.wardrobe : {}
+    const hat = typeof w.hat === 'string' && owned.has(`hat:${w.hat}`) && HATS.includes(w.hat as HatKind) ? (w.hat as HatKind) : 'beanie'
+    s.wardrobe = { hat, colour: typeof w.colour === 'string' && /^#[0-9a-f]{6}$/i.test(w.colour) ? w.colour : base.wardrobe.colour, owned: [...owned] }
+    const buddy = typeof raw.buddy === 'string' ? raw.buddy : null
+    s.buddy = buddy && s.pens.some((c) => c.uid === buddy) ? buddy : null
+    s.tutorial = typeof raw.tutorial === 'number' && Number.isInteger(raw.tutorial) && raw.tutorial >= -1 ? raw.tutorial : 0
+    const se = isObj(raw.settings) ? raw.settings : {}
+    for (const k of Object.keys(base.settings) as (keyof GameState['settings'])[]) {
+      if (k === 'textSize') continue
+      if (typeof se[k] === 'boolean') s.settings[k] = se[k] as boolean
+    }
+    s.settings.textSize = se.textSize === 'large' ? 'large' : 'normal'
+    s.created = Math.min(num(raw.created, now), now)
+    s.lastSeen = Math.min(num(raw.lastSeen, now), now)
+    return s
+  } catch {
+    return base
   }
-  if (!Array.isArray(s.incubators) || s.incubators.length === 0) s.incubators = base.incubators
-  if (!Number.isFinite(s.coins) || s.coins < 0) s.coins = 0
-  return s
+}
+
+/** Parse one stored string; null when it is unparseable or not an object. */
+function parse(txt: string | null, now: number): GameState | null {
+  if (!txt) return null
+  try {
+    const j: unknown = JSON.parse(txt)
+    return isObj(j) ? migrate(j, now) : null
+  } catch {
+    return null
+  }
 }
 
 export function loadState(now = Date.now()): GameState {
   try {
     const txt = localStorage.getItem(SAVE_KEY)
-    return txt ? migrate(JSON.parse(txt), now) : freshState(now)
+    if (!txt) return freshState(now)
+    const s = parse(txt, now)
+    if (s) return s
+    // corrupt: keep the raw bytes for recovery, then fall back to the previous good save
+    localStorage.setItem(SAVE_KEY + '.corrupt', txt)
+    return parse(localStorage.getItem(SAVE_KEY + '.prev'), now) ?? freshState(now)
   } catch {
     return freshState(now)
   }
@@ -123,6 +218,8 @@ export function loadState(now = Date.now()): GameState {
 export function writeState(s: GameState, now = Date.now()): void {
   s.lastSeen = now
   try {
+    const prev = localStorage.getItem(SAVE_KEY)
+    if (prev && parse(prev, now)) localStorage.setItem(SAVE_KEY + '.prev', prev)
     localStorage.setItem(SAVE_KEY, JSON.stringify(s))
   } catch {
     // storage full or blocked (private mode): keep playing, nothing else to do
