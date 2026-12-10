@@ -1,4 +1,5 @@
 // Egg system: nests that refill, carrying, tagging, loose eggs rolling home, banking, runaway golden eggs.
+import { FEATHER } from './home'
 import * as THREE from 'three'
 import { uid, type Rng } from '../core/rng'
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
@@ -70,15 +71,15 @@ export function rollCreatureId(rng: Rng, biome: BiomeId, rarity: Rarity): string
 }
 
 /** Golden is phase independent; otherwise the mutation tied to the current phase gets its chance. */
-export function rollMutation(rng: Rng, phase: DayPhase): MutationId {
-  if (rng.chance(MUTATION_DEFS.golden.chance)) return 'golden'
+export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1): MutationId {
+  if (rng.chance(MUTATION_DEFS.golden.chance * goldenMult)) return 'golden'
   for (const m of Object.values(MUTATION_DEFS)) if (m.phase === phase && rng.chance(m.chance)) return m.id
   return 'plain'
 }
 
-export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg')): EggData {
+export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1): EggData {
   const rarity = rollRarity(rng, biome)
-  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase) }
+  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase, goldenMult) }
 }
 
 // ---------------------------------------------------------------- runtime
@@ -161,7 +162,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
   const spawnInNest = (n: NestRt, forced?: EggData, slot = freeSlot(n)) => {
     const i = slot
     if (i < 0) return
-    const egg = forced ?? rollEgg(rng, n.info.biome, ctx.day.phase)
+    const egg = forced ?? rollEgg(rng, n.info.biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1)
     n.slots[i] = egg.id
     n.info.eggs.push(egg)
     mk(egg, 'nest', n.info.id, i, n.spots[i])
@@ -253,7 +254,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       n.info.eggs.splice(n.info.eggs.indexOf(old.egg), 1)
       vanish(old)
     }
-    const egg = rollEgg(rng, n.info.biome, ctx.day.phase)
+    const egg = rollEgg(rng, n.info.biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1)
     egg.ribbon = by
     spawnInNest(n, egg, slot)
     const rec = recs.get(egg.id)!

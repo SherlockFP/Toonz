@@ -91,3 +91,6 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
   meadow +4% speed, marsh guardians notice 15% slower, woods hidden range 1.5 m, bluffs +1 berry). Rival dares: a ribbon egg in the
   rival's biome, bank it first → coins, a story beat (RIVAL_STORY) and a wardrobe unlock; losing costs nothing. Wardrobe hats/colours
   unlocked by dares and stamps. Title screen shows progress (biomes, Book, stamps, best friend). Ground/paths simplified (flat fills).
+- 2026-12-10 — Round 5: Migration (prestige) with Feathers (+5% income, +2% hatch speed each; 3 → hedge gap pre-built, 6 → two incubators,
+  10 → double golden chance). Economy sim (tests/economy.test.ts) showed pacing 2–3× too fast; retuned to marsh ~4 min, woods ~18, bluffs ~51,
+  Migration ~108 min (lanterns 40k/14 hatches, bigBell 500k/22, ladder 2.5M/34, Migration needs 65 hatches; feathers = floor(√(earned/1M))).

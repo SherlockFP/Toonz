@@ -52,6 +52,7 @@ export interface GameEvents {
   'request:progress': { request: RequestState }
   'request:done': { request: RequestState }
   'stamp': { id: string; label: string }
+  'migrate': { feathers: number; season: number }
   'buddy:set': { uid: string | null }
   'wardrobe': { hat: string; colour: string }
   'unlock': { item: string; label: string }

@@ -45,6 +45,9 @@ export interface GameState {
   buddy: string | null
   /** what the player wears; owned = unlocked item ids like 'hat:straw' or 'colour:#ff4d6d' */
   wardrobe: { hat: HatKind; colour: string; owned: string[] }
+  /** prestige: feathers earned from Migrations (permanent), and how many Migrations so far */
+  feathers: number
+  season: number
   /** tutorial step; -1 = done */
   tutorial: number
   /** epoch ms of last save, used for offline progress */
@@ -77,6 +80,8 @@ export function freshState(now = Date.now()): GameState {
     },
     stats: { hatches: 0, cleanRuns: 0, catches: 0, tags: 0, pats: 0, runs: 0 },
     buddy: null,
+    feathers: 0,
+    season: 0,
     wardrobe: { hat: 'beanie', colour: '#ffc928', owned: ['hat:beanie', 'colour:#ffc928'] },
     tutorial: 0,
     lastSeen: now,

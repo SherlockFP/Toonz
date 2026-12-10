@@ -10,11 +10,17 @@ import type { GameState } from '../game/state'
 import { Requests } from './requests'
 
 export interface OfflineReport { seconds: number; coins: number; readyEggs: number }
+export interface MigrationPreview { available: boolean; reason: string; feathersGain: number; keeps: string[]; resets: string[] }
 export interface Goal { text: string; progress: number; fund?: boolean }
 
 const FIRST_EGG_MS = 8000
 const PAT_COOLDOWN = 2.5
 const MIN_HATCH_FACTOR = 0.3
+/** per-feather bonuses and the feather counts that unlock season-start perks */
+// coinsPerSquare: economy sim puts ~2.5M earned at bluffs and ~45M by 2 h, i.e. 1-6 feathers for a first season
+export const FEATHER = { income: 0.05, hatch: 0.02, hedgeAt: 3, twoIncubatorsAt: 6, goldenAt: 10, coinsPerSquare: 1_000_000 }
+export const MIGRATE_HATCHES = 65
+const MIGRATE_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
 /** stamp id -> wardrobe item it unlocks, with the label shown in the toast */
 const STAMP_UNLOCKS: Record<string, [string, string]> = {
   firstGolden: ['colour:#ffd23f', 'Sunflower beanie colour'],
@@ -98,13 +104,18 @@ export class Home {
   incomePerSecond(): number {
     let sum = 0
     for (const c of this.state.pens) sum += this.creatureIncome(c)
-    return sum
+    return sum * (1 + FEATHER.income * this.state.feathers)
   }
+
+  /** multiplier for the golden mutation chance (eggs.ts reads this); doubled at 10 feathers */
+  goldenChanceMult(): number { return this.state.feathers >= FEATHER.goldenAt ? 2 : 1 }
+
+  private baseIncubators(): number { return BASE.incubators + (this.state.feathers >= FEATHER.twoIncubatorsAt ? 1 : 0) }
 
   hatchMs(egg: EggData): number {
     const def = CREATURE_BY_ID[egg.creatureId]
     const base = (def?.hatchSeconds ?? 15) * 1000
-    const ms = base * Math.max(MIN_HATCH_FACTOR, 1 - 0.12 * this.state.upgrades.lamp)
+    const ms = base * Math.max(MIN_HATCH_FACTOR, 1 - 0.12 * this.state.upgrades.lamp) / (1 + FEATHER.hatch * this.state.feathers)
     // the very first egg is a quick win
     return this.state.stats.hatches === 0 ? Math.min(ms, FIRST_EGG_MS) : ms
   }
@@ -286,7 +297,7 @@ export class Home {
     this.spend(cost)
     const level = ++this.state.upgrades[id]
     if (id === 'nursery') {
-      while (this.state.incubators.length < BASE.incubators + level) this.state.incubators.push({ egg: null, startedAt: 0, hatchMs: 0 })
+      while (this.state.incubators.length < this.baseIncubators() + level) this.state.incubators.push({ egg: null, startedAt: 0, hatchMs: 0 })
       this.fillIncubators(Date.now())
     }
     if (id === 'pens') this.promotePorch()
@@ -321,6 +332,62 @@ export class Home {
     if (s.berries >= this.berriesMax() || s.coins < BASE.berryCost) return false
     this.spend(BASE.berryCost)
     s.berries++
+    return true
+  }
+
+  // ---------- migration (prestige)
+
+  /** Feathers a Migration would give now. totalEarned is the coins earned this season: migrate() zeroes it. */
+  feathersGain(): number { return Math.floor(Math.sqrt(this.state.totalEarned / FEATHER.coinsPerSquare)) }
+
+  migrationPreview(): MigrationPreview {
+    const s = this.state
+    const missing = MIGRATE_PROJECTS.filter((id) => !s.projects.includes(id)).map((id) => PROJECTS[id].name)
+    const feathersGain = this.feathersGain()
+    let reason = ''
+    if (missing.length) reason = `Still to do: ${missing.join(', ')}.`
+    else if (s.stats.hatches < MIGRATE_HATCHES) reason = `Hatch ${MIGRATE_HATCHES} creatures first (${s.stats.hatches}/${MIGRATE_HATCHES}).`
+    else if (feathersGain < 1) reason = 'The flock has not earned a feather yet. Keep the pens busy a little longer.'
+    const next = s.feathers + feathersGain
+    const resets = ['Coins and berries', 'Pens, porch and incubators', 'Village projects', 'Upgrades except Deeper Pockets and Quiet Paws', 'Open requests']
+    const perks = [
+      next >= FEATHER.hedgeAt && 'The hedge gap starts trimmed',
+      next >= FEATHER.twoIncubatorsAt && 'Start with two incubators',
+      next >= FEATHER.goldenAt && 'Golden eggs twice as likely',
+    ].filter((x): x is string => !!x)
+    return {
+      available: !reason, reason, feathersGain,
+      keeps: ['Book and stamps', 'Wardrobe', 'Buddy history', 'Rival stories', 'Feathers: +5% income, +2% hatch speed each', ...perks],
+      resets,
+    }
+  }
+
+  /** Send the flock off to the far valley. Returns false when not available. */
+  migrate(): boolean {
+    const p = this.migrationPreview()
+    if (!p.available) return false
+    const s = this.state
+    s.feathers += p.feathersGain
+    s.season++
+    s.coins = 0
+    s.totalEarned = 0
+    s.berries = 1
+    s.pens = []
+    s.porch = []
+    s.basket = []
+    s.buddy = null
+    s.upgrades = { pens: 0, nursery: 0, lamp: 0, paws: s.upgrades.paws, pockets: s.upgrades.pockets }
+    s.incubators = Array.from({ length: this.baseIncubators() }, () => ({ egg: null, startedAt: 0, hatchMs: 0 }))
+    s.projects = s.feathers >= FEATHER.hedgeAt ? ['hedgeGap'] : []
+    s.requests = []
+    s.tutorial = -1
+    this.incomeAcc = 0
+    this.coinDelta = 0
+    this.lastPat.clear()
+    this.notified.clear()
+    this.requests['refill']()
+    this.events.emit('migrate', { feathers: s.feathers, season: s.season })
+    this.events.emit('save', {})
     return true
   }
 

@@ -51,11 +51,11 @@ export const PROJECTS: Record<ProjectId, ProjectDef> = {
     blurb: 'Three planks are missing and one is a door. Fix it and the marsh opens up.' },
   porchSwing: { id: 'porchSwing', name: 'Build a Porch Swing', by: 'Grandpa Hollis', cost: 800, needsHatches: 5,
     blurb: 'Creatures waiting for a pen get somewhere nice to sit. Hollis has opinions on swings.' },
-  lanterns: { id: 'lanterns', name: 'Light the Lantern Path', by: 'Nell', cost: 1800, needsHatches: 6, requires: 'boardwalk',
+  lanterns: { id: 'lanterns', name: 'Light the Lantern Path', by: 'Nell', cost: 40000, needsHatches: 14, requires: 'boardwalk',
     blurb: 'Nell has been collecting jam jars for this since spring. The woods open up.' },
-  bigBell: { id: 'bigBell', name: 'Hang the Big Bell', by: 'Mayor Pim', cost: 9000, needsHatches: 10, requires: 'lanterns',
+  bigBell: { id: 'bigBell', name: 'Hang the Big Bell', by: 'Mayor Pim', cost: 500000, needsHatches: 22, requires: 'lanterns',
     blurb: 'Ring it and runaway golden eggs start turning up. Nobody knows why. Pim says tradition.' },
-  ladder: { id: 'ladder', name: 'Hang the Rope Ladder', by: 'Bram', cost: 18000, needsHatches: 12, requires: 'lanterns',
+  ladder: { id: 'ladder', name: 'Hang the Rope Ladder', by: 'Bram', cost: 2500000, needsHatches: 34, requires: 'lanterns',
     blurb: 'Bram measured the cliff twice and the rope three times. The bluffs open up.' },
 }
 

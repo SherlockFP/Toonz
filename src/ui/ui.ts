@@ -22,7 +22,7 @@ export interface UI extends System {
 const UI_LOCAL = {
   play: 'Play', credit: 'a Toonz game',
   board: 'Board', book: 'Book', settings: 'Settings', yard: 'Yard',
-  requests: 'Requests', projects: 'Projects', shop: 'Shop', stamps: 'Stamps',
+  requests: 'Requests', projects: 'Projects', shop: 'Shop', migration: 'Migration', stamps: 'Stamps',
   bringHome: 'Bring it home!', welcomeHome: 'Welcome home', newInBook: 'New in your Book!',
   safe: 'Safe!', clean: 'Clean run!', caught: 'Caught! Back to the fork.', village: 'Nook Village',
   noRequests: 'No requests right now. Check back after a hatch.', fund: 'Fund', done: 'Done', maxed: 'Maxed', buy: 'Buy',
@@ -72,6 +72,12 @@ const PHASE_ICON = { dawn: '🌅', day: '☀️', shower: '🌧️', dusk: '🌇
 const PHASE_NAME = { dawn: 'Dawn', day: 'Sunny', shower: 'Rain', dusk: 'Dusk', night: 'Night' } as const
 const PHASE_MUT: Partial<Record<keyof typeof PHASE_ICON, string>> = { dawn: 'dewy', shower: 'mossy', night: 'starry' }
 const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗', Hatch: '🐣', Board: '📋' }
+
+interface MigrationPreview { available: boolean; reason: string; feathersGain: number; keeps: string[]; resets: string[] }
+type HomeMigration = { migrationPreview(): MigrationPreview; migrate(): void }
+const MIGRATE_BIOME_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
+const MIGRATE_HATCHES = 25
+const FAREWELL_LINES = ['They will be fine.', 'Bram measured the valley twice.', 'Nobody cried. The porch light was just bright.']
 
 type PanelKind = 'board' | 'book' | 'settings' | 'wardrobe'
 
@@ -143,7 +149,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
   buddyImg.draggable = false
   const buddyChip = h('div', 'buddychip', buddyImg)
   buddyChip.hidden = true
-  topRow.append(coinPill)
+  const featherNum = h('span', '', '0')
+  const featherPill = h('div', 'pill sm feathers', h('span', 'em', '🪶'), featherNum)
+  featherPill.hidden = true
+  featherPill.title = 'Feathers'
+  topRow.append(coinPill, featherPill)
   tl.append(topRow, h('div', 'row', dayChip, buddyChip), goalChip)
 
   const tr = h('div', 'tr hud-part')
@@ -240,6 +250,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
     shownCoins = Math.abs(diff) < 0.5 ? st.coins : shownCoins + diff * Math.min(1, dt * 7)
     setText(coinNum, fmt(shownCoins))
     setText(berryCount, String(st.berries))
+    featherPill.hidden = !(st.feathers > 0)
+    setText(featherNum, String(st.feathers))
     berryBtn.classList.toggle('off', st.berries <= 0)
 
     if (st.buddy !== buddyKey) {
@@ -380,7 +392,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   let wardHint = ''
 
   const TABS: Record<PanelKind, [string, string][]> = {
-    board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop]],
+    board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop], ['migration', T.migration]],
     book: [['book', T.book], ['stamps', T.stamps], ['yard', T.yard]],
     settings: [],
     wardrobe: [],
@@ -426,7 +438,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     wallet.hidden = kind === 'settings' || kind === 'wardrobe'
     const t = tab[kind]
     const content =
-      kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : viewShop())
+      kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : t === 'migration' ? viewMigration() : viewShop())
       : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : viewYard())
       : kind === 'wardrobe' ? viewWardrobe()
       : viewSettings()
@@ -442,7 +454,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     return [
       afford, st.berries, st.projects.length, st.requests.map((r) => r.id + r.have).join(), JSON.stringify(st.upgrades),
       st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches,
-      st.buddy, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
+      st.feathers, st.season, st.buddy, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
     ].join('|')
   }
 
@@ -528,6 +540,66 @@ export function createUI(ctx: Ctx, home: Home): UI {
     g.append(h('div', 'card', h('h3', '', 'Berries'), h('p', 'grow', T.berryShop), h('div', 'small', `${st.berries} / ${home.berriesMax()}`), bb))
     return g
   }
+
+  // ---- Migration
+  const mig = home as unknown as HomeMigration
+  let migConfirm = false
+  const migBar = (label: string, have: number, need: number) => {
+    const bar = h('i'); bar.style.width = `${Math.min(100, (have / need) * 100)}%`
+    return h('div', 'migrow', h('div', 'small', `${label} ${Math.min(have, need)} / ${need}`), h('div', 'bar', bar))
+  }
+  const list = (title: string, items: string[]) => h('div', 'migcol', h('h3', '', title), h('ul', '', ...items.map((i) => h('li', '', i))))
+  function viewMigration() {
+    const pv = mig.migrationPreview()
+    const wrap = h('div', 'mig')
+    if (!pv.available) {
+      wrap.append(
+        h('div', 'card migcard',
+          h('h3', '', 'Not yet'),
+          h('p', '', pv.reason || 'The flock is not ready to leave.'),
+          h('p', '', 'Once the valley is open and the yard has seen some hatching, your creatures will want to see how far the wind carries them. Everyone leaves a feather behind.'),
+          migBar('Biomes funded', st.projects.filter((p) => MIGRATE_BIOME_PROJECTS.includes(p)).length, MIGRATE_BIOME_PROJECTS.length),
+          migBar('Hatches', st.stats.hatches, MIGRATE_HATCHES)))
+      return wrap
+    }
+    wrap.append(h('p', 'miglead', `The flock has been standing at the gate since breakfast. Season ${st.season + 1} is out there.`))
+    wrap.append(h('div', 'migcols', list('You keep', pv.keeps), list('Starts over', pv.resets)))
+    wrap.append(h('div', 'card migcard feather', h('h3', '', `🪶 ${pv.feathersGain} feather${pv.feathersGain === 1 ? '' : 's'}`),
+      h('p', '', 'Feathers stay with you for good. Each one adds 5% income and 2% hatch speed, and a few of them quietly fix things around the yard.')))
+    const go = h('button', 'btn pink big', migConfirm ? 'Yes, send them off' : 'Start the Migration')
+    go.addEventListener('click', () => {
+      if (!migConfirm) { migConfirm = true; renderPanel(); return }
+      migConfirm = false
+      farewellIds = st.pens.map((p) => p.defId)
+      mig.migrate()
+    })
+    const no = h('button', 'btn cream sm', 'Not yet')
+    no.addEventListener('click', () => { migConfirm = false; renderPanel() })
+    wrap.append(h('div', 'migact', go, migConfirm && no))
+    return wrap
+  }
+
+  // ---- farewell
+  let farewellIds: string[] = []
+  ev.on('migrate', ({ feathers, season }) => {
+    panel?.close()
+    const ids = [...new Set(farewellIds.length ? farewellIds : Object.keys(CREATURE_BY_ID).slice(0, 8))].slice(0, 10)
+    farewellIds = []
+    const sky = h('div', 'farewell')
+    ids.forEach((id, i) => {
+      const c = img(`creatures/${id}.webp`)
+      c.className = 'fw-c'
+      c.style.setProperty('--i', String(i))
+      sky.append(c)
+    })
+    const lines = h('div', 'fw-lines', ...FAREWELL_LINES.map((l, i) => { const p = h('p', '', l); p.style.animationDelay = `${1.2 + i * 1.6}s`; return p }))
+    const ok = h('button', 'btn sun', 'Back to the yard')
+    const done = h('div', 'fw-card', h('h2', '', `Season ${season} begins`), h('p', '', `${feathers} feather${feathers === 1 ? '' : 's'} in the pocket. The pens are empty and the porch light is on.`), ok)
+    sky.append(lines, done)
+    overlays++; syncModal()
+    root.append(sky)
+    ok.addEventListener('click', () => { sky.classList.add('out'); setTimeout(() => sky.remove(), 400); overlays--; syncModal() })
+  })
 
   // ---- Book
   const hatched = (id: string) => MUTATIONS.some((m) => (st.book[`${id}:${m}`] ?? 0) > 0)
