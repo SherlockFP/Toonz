@@ -3,10 +3,12 @@ import * as THREE from 'three'
 import { uid, type Rng } from '../core/rng'
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { MOVE } from '../data/economy'
-import type { BiomeId, DayPhase, EggData, MutationId, Rarity } from '../data/types'
+import { RIVAL_INFO, RIVAL_STORY } from '../data/text'
+import type { BiomeId, DayPhase, EggData, MutationId, Rarity, RivalId } from '../data/types'
 import { BIOMES } from '../data/types'
 import { buildEgg } from '../entities/eggModel'
 import type { Ctx, Keeper, System } from '../game/context'
+import type { GameState } from '../game/state'
 import { BIOME_GATE, BIOME_LAYOUT, moveWithin, onMat, walkable } from '../game/layout'
 
 export interface NestInfo { id: string; biome: BiomeId; pos: THREE.Vector3; eggs: EggData[] }
@@ -22,6 +24,38 @@ export interface EggSystem extends System {
   nearest(pos: THREE.Vector3, range: number): { egg: EggData; dist: number } | null
   /** live mesh of an egg (nest, loose or carried) so rigs can parent it with setCarried */
   meshOf(eggId: string): THREE.Object3D | null
+  /** the running dare race, if any */
+  readonly dare: DareInfo | null
+  /** place a ribbon egg in the rival's dare nest and start the race. false if a dare runs or the nest is busy */
+  startDare(by: RivalId): boolean
+}
+
+// ---------------------------------------------------------------- dare bookkeeping (pure)
+
+export interface DareInfo { by: RivalId; eggId: string; biome: BiomeId; t: number }
+export const DARE_BIOME: Record<RivalId, BiomeId> = { tansy: 'meadow', bram: 'marsh', nell: 'woods' }
+export const DARE_COINS: Record<BiomeId, number> = { meadow: 100, marsh: 400, woods: 1600, bluffs: 6400 }
+export const DARE_COOLDOWN = 240
+const DARE_TIMEOUT = 420
+const DARE_COLOUR: Record<RivalId, number> = { tansy: 0xff4d6d, bram: 0x3d8bff, nell: 0x7ed957 }
+export const DARE_UNLOCKS: Record<RivalId, { item: string; label: string }[]> = {
+  tansy: [{ item: 'hat:bow', label: 'Tansy\'s bow' }, { item: 'colour:#ff4d6d', label: 'Strawberry pink' }, { item: 'colour:#3fd0c9', label: 'Pond teal' }],
+  bram: [{ item: 'hat:cap', label: 'Bram\'s flat cap' }, { item: 'colour:#3d8bff', label: 'Boardwalk blue' }, { item: 'colour:#ffd23f', label: 'Mustard yellow' }],
+  nell: [{ item: 'hat:straw', label: 'Nell\'s straw hat' }, { item: 'colour:#7ed957', label: 'Fern green' }, { item: 'colour:#e0359b', label: 'Berry magenta' }],
+}
+
+/** Player banked the ribbon egg first: bump the rival's tally and story beat, pay coins, unlock the next wardrobe item. Mutates state. */
+export function applyDareWin(state: GameState, id: RivalId) {
+  const r = state.rivals[id]
+  r.daresWon++
+  r.beat = Math.min(r.beat + 1, 5)
+  const coins = DARE_COINS[DARE_BIOME[id]]
+  state.coins += coins
+  state.totalEarned += coins
+  const unlock = DARE_UNLOCKS[id][r.daresWon - 1] ?? null
+  if (unlock && !state.wardrobe.owned.includes(unlock.item)) state.wardrobe.owned.push(unlock.item)
+  const story = RIVAL_STORY[id][r.beat - 1]
+  return { coins, beat: r.beat, story, unlock }
 }
 
 // ---------------------------------------------------------------- pure roll logic
@@ -71,6 +105,26 @@ interface Rec {
 }
 interface NestRt { info: NestInfo; slots: (string | null)[]; spots: THREE.Vector3[]; timer: number }
 
+function ribbonDecor(colour: number): THREE.Group {
+  const g = new THREE.Group()
+  const m = new THREE.MeshBasicMaterial({ color: colour })
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.207, 0.022, 6, 20), m)
+  band.rotation.x = Math.PI / 2
+  band.position.y = -0.055
+  g.add(band)
+  for (const sx of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), m)
+    loop.scale.set(1.5, 1, 0.45)
+    loop.position.set(sx * 0.07, -0.04, 0.215)
+    loop.rotation.z = sx * 0.4
+    g.add(loop)
+  }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), m)
+  knot.position.set(0, -0.055, 0.22)
+  g.add(knot)
+  return g
+}
+
 export function createEggSystem(ctx: Ctx): EggSystem {
   const { scene, events, rng } = ctx
   const recs = new Map<string, Rec>()
@@ -89,6 +143,9 @@ export function createEggSystem(ctx: Ctx): EggSystem {
   let guardianScan = 0
   let runawayTimer = -1
   let runawayId: string | null = null
+  let dare: DareInfo | null = null
+  let beam: THREE.Mesh | null = null
+  let ribbon: THREE.Group | null = null
 
   const mk = (egg: EggData, state: EggState, nestId: string, slot: number, at: THREE.Vector3): Rec => {
     const mesh = buildEgg(egg, 1.1)
@@ -157,6 +214,61 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     rec.mesh.removeFromParent()
     recs.delete(rec.egg.id)
     if (runawayId === rec.egg.id) runawayId = null
+    if (dare?.eggId === rec.egg.id) finishDare(false)
+  }
+
+  function finishDare(playerWon: boolean) {
+    if (!dare) return
+    const d = dare
+    dare = null
+    ribbon?.removeFromParent()
+    ribbon = null
+    if (beam) {
+      beam.removeFromParent()
+      beam.geometry.dispose()
+      ;(beam.material as THREE.Material).dispose()
+      beam = null
+    }
+    const egg = recs.get(d.eggId)?.egg
+    if (egg) delete egg.ribbon
+    events.emit('dare:end', { by: d.by, playerWon })
+    if (!playerWon) return
+    const w = applyDareWin(ctx.state, d.by)
+    events.emit('coins', { delta: w.coins, total: ctx.state.coins })
+    // story card waits until the 'Dare won!' card has had its moment
+    const story = w.story
+    if (story) window.setTimeout(() => events.emit('story:beat', { who: d.by, beat: w.beat, title: story.title, lines: story.lines }), 2800)
+    if (w.unlock) events.emit('unlock', w.unlock)
+  }
+
+  const startDare: EggSystem['startDare'] = (by) => {
+    if (dare) return false
+    const n = nestById(DARE_BIOME[by])!
+    let slot = freeSlot(n)
+    if (slot < 0) {
+      // swap out a plain nest egg; skip if every slot is mid-flight
+      slot = n.slots.findIndex((id) => id && recs.get(id)?.state === 'nest')
+      if (slot < 0) return false
+      const old = recs.get(n.slots[slot]!)!
+      n.info.eggs.splice(n.info.eggs.indexOf(old.egg), 1)
+      vanish(old)
+    }
+    const egg = rollEgg(rng, n.info.biome, ctx.day.phase)
+    egg.ribbon = by
+    spawnInNest(n, egg, slot)
+    const rec = recs.get(egg.id)!
+    ribbon = ribbonDecor(DARE_COLOUR[by])
+    rec.mesh.add(ribbon)
+    beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 28, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: DARE_COLOUR[by], transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+    )
+    beam.position.set(n.spots[slot].x, 14, n.spots[slot].z)
+    scene.add(beam)
+    dare = { by, eggId: egg.id, biome: n.info.biome, t: 0 }
+    events.emit('dare:start', { by, eggId: egg.id, biome: n.info.biome })
+    events.emit('toast', { text: `${RIVAL_INFO[by].name} dares you: the ribbon egg in ${BIOME_DEFS[n.info.biome].name}.`, tone: 'good' })
+    return true
   }
 
   /** loose egg rolls back to its nest */
@@ -278,6 +390,8 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       rec.mesh.removeFromParent()
       recs.delete(egg.id)
     }
+    if (dare?.eggId === egg.id) finishDare(k.id === 'player')
+    delete egg.ribbon
   }
 
   ctx.addInteraction((p) => {
@@ -475,6 +589,17 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     }
 
     for (const k of ctx.keepers) if (k.carrying && onMat(k.id, k.pos.x, k.pos.z)) bank(k)
+
+    if (dare) {
+      const d = dare
+      const rec = recs.get(d.eggId)
+      if ((d.t += dt) > DARE_TIMEOUT) finishDare(false)
+      else if (rec && beam) {
+        rec.mesh.getWorldPosition(beam.position)
+        beam.position.y = 14
+        ;(beam.material as THREE.MeshBasicMaterial).opacity = 0.5 + Math.sin(time * 3) * 0.15
+      }
+    }
   }
 
   return {
@@ -484,6 +609,8 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     drop,
     nearest,
     meshOf: (id) => recs.get(id)?.mesh ?? null,
+    get dare() { return dare },
+    startDare,
     update,
   }
 }

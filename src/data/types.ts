@@ -133,7 +133,11 @@ export interface EggData {
   biome: BiomeId
   rarity: Rarity
   mutation: MutationId
+  /** dare egg: a ribbon tied by this rival; banking it first wins the dare */
+  ribbon?: RivalId
 }
+
+export type HatKind = 'beanie' | 'straw' | 'cap' | 'bow'
 
 export interface CreatureInstance {
   uid: string

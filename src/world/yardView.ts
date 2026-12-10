@@ -6,7 +6,7 @@ import { RIVALS } from '../data/types'
 import { buildCreature, type CreatureRig } from '../entities/creatureModel'
 import { buildEgg } from '../entities/eggModel'
 import type { Ctx, System } from '../game/context'
-import { YARDS } from '../game/layout'
+import { YARDS, insideYard } from '../game/layout'
 import { addOutline, blobShadow, flat, toon } from '../render/toon'
 import type { Home } from '../systems/home'
 import { BULB, buildNestBox, buildYardDecor, dashedTexture, haloTexture, matTexture, PenSet, signTexture } from './yardProps'
@@ -576,7 +576,9 @@ export function createYardView(ctx: Ctx, home: Home): System {
       for (const s of slots) slotUpdate(s, dt, now, s.i < count)
 
       // creatures
-      syncPets(state.pens, false)
+      // the buddy is out on the run with the player: don't draw it twice
+      const out = state.buddy && !insideYard('player', ctx.player.pos.x, ctx.player.pos.z) ? state.buddy : null
+      syncPets(out ? state.pens.filter((c) => c.uid !== out) : state.pens, false)
       syncPets(state.porch, true)
       for (const [uid, p] of pets) {
         if (p.stamp === frame) continue

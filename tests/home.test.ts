@@ -450,3 +450,50 @@ describe('nextGoal', () => {
     expect(home.nextGoal().text).toContain(UPGRADES.pens.name)
   })
 })
+
+describe('buddy and wardrobe', () => {
+  it('canBuddy needs a penned creature at bond level 2+', () => {
+    const { state, home } = setup()
+    state.pens.push(mk('buttonback', 'plain', 0, 'lo'), mk('buttonback', 'plain', 8, 'hi'))
+    state.porch.push(mk('buttonback', 'plain', 8, 'porch'))
+    expect(home.canBuddy('lo')).toBe(false)
+    expect(home.canBuddy('porch')).toBe(false)
+    expect(home.canBuddy('hi')).toBe(true)
+  })
+  it('setBuddy validates, emits, and retire clears it', () => {
+    const { state, home, events } = setup()
+    const seen: (string | null)[] = []
+    events.on('buddy:set', ({ uid }) => seen.push(uid))
+    state.pens.push(mk('buttonback', 'plain', 8, 'hi'))
+    expect(home.setBuddy('nope')).toBe(false)
+    expect(home.setBuddy('hi')).toBe(true)
+    expect(state.buddy).toBe('hi')
+    home.retire('hi')
+    expect(state.buddy).toBeNull()
+    expect(seen).toEqual(['hi', null])
+  })
+  it('bluffs buddy adds a berry slot', () => {
+    const { state, home } = setup()
+    state.pens.push(mk('pebbletoe', 'plain', 8, 'b'))
+    const base = home.berriesMax()
+    home.setBuddy('b')
+    expect(home.berriesMax()).toBe(base + 1)
+  })
+  it('stamps unlock colours once and announce them', () => {
+    const { state, home, events } = setup()
+    const items: string[] = []
+    events.on('unlock', ({ item }) => items.push(item))
+    home.addStamp('firstGolden')
+    home.addStamp('nearMiss')
+    expect(state.wardrobe.owned).toEqual(expect.arrayContaining(['colour:#ffd23f', 'colour:#2b1d3a']))
+    expect(items).toEqual(['colour:#ffd23f', 'colour:#2b1d3a'])
+  })
+  it('setWardrobe only accepts owned items', () => {
+    const { state, home } = setup()
+    expect(home.setWardrobe('straw', '#ffc928')).toBe(false)
+    expect(home.setWardrobe('beanie', '#ffd23f')).toBe(false)
+    home.addStamp('firstGolden')
+    expect(home.setWardrobe('beanie', '#ffd23f')).toBe(true)
+    expect(state.wardrobe.colour).toBe('#ffd23f')
+  })
+})

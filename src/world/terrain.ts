@@ -118,30 +118,12 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
   const bAt = (x: number, z: number) => biomeAt(x, z)
   const def = (b: BiomeId | 'village') => BIOME_DEFS[b === 'village' ? 'meadow' : b]
 
-  // ---- 2. painterly blotches: light + deep patches per biome so grass never reads as flat fill
-  const nBlot = Math.round(((X1 - X0) * (Z1 - Z0)) / 30)
+  // ---- 2. very soft large-scale two-tone variation (no small noise)
+  const nBlot = Math.round(((X1 - X0) * (Z1 - Z0)) / 400)
   for (let i = 0; i < nBlot; i++) {
     const x = rr(X0, X1), z = rr(Z0, Z1)
-    const b = bAt(x, z)
-    const d = def(b)
-    const k = rng.next()
-    const col = k < 0.45 ? d.ground2 : k < 0.8 ? deepen(d.ground, 0.18) : lighten(d.ground, 0.3)
-    dot(x, z, rr(1.6, 5), rr(1.4, 3.8), rr(0, 3.14), col, rr(0.18, 0.4))
-  }
-  // biome flavour
-  for (let i = 0; i < 700; i++) {
-    const x = rr(-40, 40), z = rr(-76, -24)
-    dot(x, z, rr(0.6, 1.6), rr(0.5, 1.2), rr(0, 3), '#ffe46b', 0.22) // buttery clover patches
-  }
-  for (let i = 0; i < 380; i++) {
-    const x = rr(X0, X1), z = rr(-120, -6)
-    if (bAt(x, z) !== 'marsh') continue
-    dot(x, z, rr(0.8, 2.4), rr(0.6, 1.6), rr(0, 3), rng.chance(0.5) ? '#2fb59a' : '#b9a36a', 0.3)
-  }
-  for (let i = 0; i < 520; i++) {
-    const x = rr(X0, X1), z = rr(-120, -6)
-    if (bAt(x, z) !== 'woods') continue
-    dot(x, z, rr(0.4, 1.1), rr(0.3, 0.8), rr(0, 3), rng.pick(['#b57cff', '#ff8fd0', '#2b8a5e', '#e6c15a']), 0.35) // leaf litter
+    const d = def(bAt(x, z))
+    dot(x, z, rr(9, 18), rr(7, 13), rr(0, 3.14), i % 2 ? d.ground2 : deepen(d.ground, 0.08), 0.22)
   }
   // bluffs strata: broad warm bands
   for (let i = 0; i < 70; i++) {
@@ -153,34 +135,6 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
     g.ellipse(x, z, rr(6, 18), rr(0.5, 1.3), rr(-0.15, 0.15), 0, Math.PI * 2)
     g.fill()
     g.globalAlpha = 1
-  }
-
-  // ---- 3. grass tick marks
-  const nTicks = Math.round(((X1 - X0) * (Z1 - Z0)) * 0.55)
-  g.lineCap = 'round'
-  g.lineWidth = 0.075
-  for (let i = 0; i < nTicks; i++) {
-    const x = rr(X0, X1), z = rr(Z0, Z1)
-    const d = def(bAt(x, z))
-    g.strokeStyle = rng.chance(0.5) ? lighten(d.ground2, 0.25) : deepen(d.ground, 0.3)
-    g.globalAlpha = 0.55
-    const h = rr(0.12, 0.28)
-    const lean = rr(-0.1, 0.1)
-    g.beginPath()
-    g.moveTo(x, z)
-    g.lineTo(x + lean, z - h)
-    g.moveTo(x + 0.1, z + 0.02)
-    g.lineTo(x + 0.1 - lean * 0.6, z - h * 0.8)
-    g.stroke()
-  }
-  g.globalAlpha = 1
-  // tiny painted flowers
-  for (let i = 0; i < 4200; i++) {
-    const x = rr(X0, X1), z = rr(Z0, Z1)
-    const b = bAt(x, z)
-    if (b === 'bluffs' && rng.chance(0.7)) continue
-    const pal = b === 'woods' ? ['#d9b3ff', '#8fd0ff', '#ffffff'] : b === 'bluffs' ? ['#ff8a5c', '#ffd23f'] : ['#ffffff', '#ffe34d', '#ff8fc0', '#ffffff', '#b9a6ff']
-    dot(x, z, 0.07, 0.07, 0, rng.pick(pal), 0.95)
   }
 
   // ---- 4. water shores (wet sand rim; the water mesh sits on top)
@@ -197,10 +151,6 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
     rim(1.7, '#ecd994', 0.9)
     rim(1.15, '#c9a96a', 1)
     rim(0.5, '#8a6f5a', 1)
-    for (let i = 0; i < 160; i++) {
-      const a = rng.next() * Math.PI * 2
-      dot(w.x + Math.cos(a) * (w.w / 2 + 1.3), w.z + Math.sin(a) * (w.d / 2 + 1.3), rr(0.06, 0.18), rr(0.05, 0.12), 0, rng.pick(['#a6a1b8', '#fff1c9', '#8c7f9e']), 0.9)
-    }
   }
 
   // ---- 5. hiding patches: richer, deeper green so cover reads on the ground too
@@ -232,31 +182,8 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
       g.stroke()
       g.globalAlpha = 1
     }
-    draw(r * 2 + 1.6, col.edge, 0.22)
-    draw(r * 2 + 0.9, col.edge, 0.4)
-    draw(r * 2 + 0.34, col.edge, 1)
-    draw(r * 2 - 0.1, col.sand, 1)
-    draw(r * 1.1, lighten(col.sand, 0.4), 0.35)
-    // pebbles along the edges + worn speckles
-    for (let s = 0; s < pts.length - 1; s++) {
-      const a = pts[s], b = pts[s + 1]
-      const len = Math.hypot(b.x - a.x, b.z - a.z)
-      const nx = -(b.z - a.z) / len, nz = (b.x - a.x) / len
-      const n = Math.round(len * 2.2)
-      for (let i = 0; i < n; i++) {
-        const t = rng.next()
-        const side = rng.chance(0.5) ? 1 : -1
-        const off = side * (r - 0.1 + rr(-0.15, 0.55))
-        const px = a.x + (b.x - a.x) * t + nx * off
-        const pz = a.z + (b.z - a.z) * t + nz * off
-        dot(px, pz, rr(0.06, 0.17), rr(0.05, 0.12), rr(0, 3), rng.pick(['#b7a98e', '#fff0cf', '#9b8a86', '#e8b98a', '#c2b39b']), 1)
-      }
-      for (let i = 0; i < len * r * 3; i++) {
-        const t = rng.next()
-        const off = rr(-r, r) * 0.9
-        dot(a.x + (b.x - a.x) * t + nx * off, a.z + (b.z - a.z) * t + nz * off, 0.05, 0.04, 0, rng.chance(0.5) ? deepen(col.sand, 0.12) : lighten(col.sand, 0.35), 0.7)
-      }
-    }
+    draw(r * 2 + 0.5, col.edge, 0.55)
+    draw(r * 2 - 0.05, col.sand, 1)
   }
   for (const c of CONNECTORS) strokePath(c.pts, c.r, PATH_COL.village)
   for (const r of ALL_ROUTES) strokePath(r.points, r.r, PATH_COL[r.biome])
@@ -265,25 +192,16 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
   // forks: round sandy checkpoints
   for (const b of Object.values(BIOME_LAYOUT)) {
     const col = PATH_COL[b.id]
-    dot(b.fork.x, b.fork.z, b.fork.r + 0.7, b.fork.r + 0.7, 0, col.edge, 0.3)
-    dot(b.fork.x, b.fork.z, b.fork.r + 0.2, b.fork.r + 0.2, 0, col.edge, 0.8)
+    dot(b.fork.x, b.fork.z, b.fork.r + 0.25, b.fork.r + 0.25, 0, col.edge, 0.55)
     dot(b.fork.x, b.fork.z, b.fork.r - 0.15, b.fork.r - 0.15, 0, col.sand, 1)
-    for (let i = 0; i < 30; i++) {
-      const a = rng.next() * 6.28, d = rr(0.4, b.fork.r - 0.3)
-      dot(b.fork.x + Math.cos(a) * d, b.fork.z + Math.sin(a) * d, 0.06, 0.05, 0, lighten(col.sand, 0.4), 0.8)
-    }
   }
 
   // ---- 7. nest fields: trampled lighter ring + straw clearing around each nest
   for (const b of Object.values(BIOME_LAYOUT)) {
     const f = b.field
-    for (let k = 0; k < 6; k++) dot(f.x, f.z, f.r * (0.5 + k * 0.085), f.r * (0.5 + k * 0.085), 0, lighten(BIOME_DEFS[b.id].ground2, 0.25), 0.07)
+    dot(f.x, f.z, f.r, f.r, 0, lighten(BIOME_DEFS[b.id].ground2, 0.25), 0.12)
     dot(b.nest.x, b.nest.z, 3.6, 3.6, 0, '#d9b86e', 0.25)
     dot(b.nest.x, b.nest.z, 3.1, 3.1, 0, '#f0d890', 0.75)
-    for (let i = 0; i < 90; i++) {
-      const a = rng.next() * 6.28, d = rr(0.3, 3.4)
-      dot(b.nest.x + Math.cos(a) * d, b.nest.z + Math.sin(a) * d, rr(0.1, 0.22), 0.025, rr(0, 3), rng.pick(['#c28f3d', '#fff0b0', '#e3b25b']), 0.8)
-    }
   }
 
   // ---- 8. yard lawns (mown stripes)
@@ -308,19 +226,14 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
 
   // ---- 9. plaza cobbles
   const P = PLAZA
-  dot(P.x, P.z, P.r + 0.7, P.r + 0.7, 0, '#c58a5c', 0.5)
-  dot(P.x, P.z, P.r + 0.25, P.r + 0.25, 0, '#b5764f', 1)
-  dot(P.x, P.z, P.r, P.r, 0, '#d9c4b4', 1)
-  const cobbles = ['#f6e8d0', '#fbf0dc', '#f0dcc0', '#e6dcd6', '#fdf3e4', '#f2d6bc', '#dfd6e6']
-  const ring = ['#e89a74', '#f0aa86', '#dc8a64', '#f4b896']
-  for (let rad = 0.55; rad < P.r - 0.2; rad += 0.64) {
-    const n = Math.floor((Math.PI * 2 * rad) / 0.7)
-    const outer = rad > P.r - 1.6
-    for (let i = 0; i < n; i++) {
-      const a = ((i + rng.next() * 0.3) / n) * Math.PI * 2 + rad
-      const rad2 = rad + rr(-0.05, 0.05)
-      dot(P.x + Math.cos(a) * rad2, P.z + Math.sin(a) * rad2, 0.37, 0.31, a + Math.PI / 2, outer ? rng.pick(ring) : rng.pick(cobbles), 1)
-    }
+  dot(P.x, P.z, P.r + 0.5, P.r + 0.5, 0, '#c58a5c', 0.55)
+  dot(P.x, P.z, P.r, P.r, 0, '#fcf0dc', 1)
+  g.lineWidth = 0.35
+  for (const [rad, col] of [[P.r - 0.8, '#efc29e'], [P.r - 5.2, '#f6dcc0']] as const) {
+    g.strokeStyle = col
+    g.beginPath()
+    g.arc(P.x, P.z, rad, 0, Math.PI * 2)
+    g.stroke()
   }
   // centre medallion
   const med = (rad: number, col: string) => dot(P.x, P.z, rad, rad, 0, col, 1)
@@ -330,17 +243,6 @@ export function buildTerrain(ctx: Ctx): { mesh: THREE.Mesh; update(): void } {
     dot(P.x + Math.cos(a) * 1.25, P.z + Math.sin(a) * 1.25, 0.95, 0.38, a, i % 2 ? '#ffd23f' : '#ff7a8a', 1)
   }
   med(0.55, '#ffd23f')
-  // grass nibbling the plaza rim
-  g.lineWidth = 0.09
-  for (let i = 0; i < 260; i++) {
-    const a = rng.next() * 6.28
-    const x = P.x + Math.cos(a) * (P.r + 0.1), z = P.z + Math.sin(a) * (P.r + 0.1)
-    g.strokeStyle = '#4fbf48'
-    g.beginPath()
-    g.moveTo(x, z)
-    g.lineTo(x + Math.cos(a) * 0.3, z + Math.sin(a) * 0.3 - 0.1)
-    g.stroke()
-  }
 
   g.setTransform(1, 0, 0, 1, 0, 0)
 

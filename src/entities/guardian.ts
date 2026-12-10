@@ -8,6 +8,7 @@ import type { Ctx, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, lineOfSight, moveWithin, walkable, type Access } from '../game/layout'
 import type { EggSystem } from '../systems/eggs'
 import { effectiveRange, napScale, noticeRate, registerGuardian, stepNotice, turnToward, visibleGeom, yawOf, type P2 } from './aiCore'
+import { buddyBiome, buddyPerk } from './buddy'
 import { createCone, createIndicator, type Cone, type IconKind, type Indicator } from './aiIndicators'
 import { buildCreature, type CreatureRig, type Mood } from './creatureModel'
 
@@ -213,6 +214,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
   const sense = (g: G, dt: number) => {
     const { def } = g
     const range = effectiveRange(def, ctx.day.phase)
+    const perk = buddyPerk(buddyBiome(ctx.state))
     let best: Keeper | null = null
     let bestScore = Infinity
     let bestD = 0
@@ -220,7 +222,8 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       const carrier = !!k.carrying && k.carryNest === def.biome
       if (!carrier && g.shooCd > 0) continue
       if (dist(k.pos, g.nest) > def.leash) continue // can't chase past the leash, so don't start noticing there
-      if (!visibleGeom(g.pos, g.facing, k.pos, range, def.viewAngleDeg, k.hidden)) continue
+      const own = k.id === 'player' && perk.hiddenSeeRange !== null // woods buddy: hidden player is seen from 1.5 m, not 2.5
+      if (!visibleGeom(g.pos, g.facing, k.pos, own && k.hidden ? Math.min(range, perk.hiddenSeeRange!) : range, def.viewAngleDeg, own ? false : k.hidden)) continue
       if (!lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) continue
       const d = dist(g.pos, k.pos)
       const score = (carrier ? 0 : 1000) + d
@@ -232,7 +235,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
         g.target = best.id
         events.emit('guardian:notice', { guardianId: def.id, target: best.id, at: { x: best.pos.x, z: best.pos.z } })
       }
-      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range, !best.running && best.speed > 0.5))
+      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range, !best.running && best.speed > 0.5) * (best.id === 'player' ? perk.noticeRate : 1))
       const carrier = !!best.carrying && best.carryNest === def.biome
       if (carrier && g.notice >= 0.5) best.seenThisRun = true
       if (g.notice >= 1) carrier ? startChase(g, best) : startShoo(g, best)
@@ -425,7 +428,8 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.ind.set(g.hold > 0 && g.state !== 'chase' ? 'none' : ICONS[g.state], g.notice)
       g.ind.update(dt)
 
-      const near = Math.abs(g.pos.x - px) < 80 && Math.abs(g.pos.z - pz) < 80
+      const reach = 80 * buddyPerk(buddyBiome(ctx.state)).coneReach
+      const near = Math.abs(g.pos.x - px) < reach && Math.abs(g.pos.z - pz) < reach
       const want = near ? CONE_ALPHA[g.state] + (g.state === 'notice' ? 0.2 * g.notice : 0) : 0
       g.coneA += (want - g.coneA) * Math.min(1, dt * 8)
       g.cone.set(g.pos.x, g.pos.z, g.facing, effectiveRange(g.def, ctx.day.phase), g.notice, g.coneA)

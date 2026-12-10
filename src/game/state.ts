@@ -1,5 +1,5 @@
 // Persistent game state: plain JSON, versioned, saved to localStorage (debounced by Game).
-import type { CreatureInstance, EggData, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
+import type { CreatureInstance, EggData, HatKind, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
 
 export const SAVE_KEY = 'nookhatch.save'
 export const SAVE_VERSION = 1
@@ -41,6 +41,10 @@ export interface GameState {
   requestSeq: number
   rivals: Record<RivalId, RivalState>
   stats: { hatches: number; cleanRuns: number; catches: number; tags: number; pats: number; runs: number }
+  /** uid of the pen creature that follows you on runs (needs bond level >= 2) */
+  buddy: string | null
+  /** what the player wears; owned = unlocked item ids like 'hat:straw' or 'colour:#ff4d6d' */
+  wardrobe: { hat: HatKind; colour: string; owned: string[] }
   /** tutorial step; -1 = done */
   tutorial: number
   /** epoch ms of last save, used for offline progress */
@@ -72,6 +76,8 @@ export function freshState(now = Date.now()): GameState {
       nell: { banked: 0, daresWon: 0, beat: 0 },
     },
     stats: { hatches: 0, cleanRuns: 0, catches: 0, tags: 0, pats: 0, runs: 0 },
+    buddy: null,
+    wardrobe: { hat: 'beanie', colour: '#ffc928', owned: ['hat:beanie', 'colour:#ffc928'] },
     tutorial: 0,
     lastSeen: now,
     created: now,
@@ -91,6 +97,8 @@ export function migrate(raw: unknown, now = Date.now()): GameState {
     rivals: { ...base.rivals, ...(r.rivals ?? {}) },
     stats: { ...base.stats, ...(r.stats ?? {}) },
     settings: { ...base.settings, ...(r.settings ?? {}) },
+    wardrobe: { ...base.wardrobe, ...(r.wardrobe ?? {}) },
+    buddy: r.buddy ?? null,
     v: SAVE_VERSION,
   }
   if (!Array.isArray(s.incubators) || s.incubators.length === 0) s.incubators = base.incubators

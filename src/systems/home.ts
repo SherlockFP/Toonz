@@ -5,7 +5,7 @@ import { BIOME_DEFS, CREATURE_BY_ID, CREATURES, MUTATION_DEFS } from '../data/cr
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
 import { STAMPS, TUTORIAL } from '../data/text'
 import { BIOMES } from '../data/types'
-import type { CreatureInstance, EggData, ProjectId, UpgradeId } from '../data/types'
+import type { CreatureInstance, EggData, HatKind, ProjectId, UpgradeId } from '../data/types'
 import type { GameState } from '../game/state'
 import { Requests } from './requests'
 
@@ -15,6 +15,16 @@ export interface Goal { text: string; progress: number; fund?: boolean }
 const FIRST_EGG_MS = 8000
 const PAT_COOLDOWN = 2.5
 const MIN_HATCH_FACTOR = 0.3
+/** stamp id -> wardrobe item it unlocks, with the label shown in the toast */
+const STAMP_UNLOCKS: Record<string, [string, string]> = {
+  firstGolden: ['colour:#ffd23f', 'Sunflower beanie colour'],
+  allMeadow: ['colour:#7ed957', 'Clover beanie colour'],
+  allMarsh: ['colour:#3d8bff', 'Puddle beanie colour'],
+  allWoods: ['colour:#8e44ec', 'Dusk beanie colour'],
+  allBluffs: ['colour:#ff6b35', 'Ember beanie colour'],
+  bond5: ['colour:#ffffff', 'Cloud beanie colour'],
+  nearMiss: ['colour:#2b1d3a', 'Close-call beanie colour'],
+}
 
 export class Home {
   readonly state: GameState
@@ -33,6 +43,7 @@ export class Home {
     this.state = state
     this.events = events
     this.rng = rng
+    events.on('player:nearMiss', () => this.addStamp('nearMiss'))
     this.requests = new Requests(this)
 
     events.on('egg:bank', ({ who, egg, clean }) => {
@@ -55,6 +66,14 @@ export class Home {
     events.on('player:enterBiome', ({ biome }) => {
       if (biome === 'meadow' && this.state.tutorial === 0) this.state.tutorial = 1
     })
+    events.on('stamp', ({ id }) => {
+      const u = STAMP_UNLOCKS[id]
+      const owned = this.state.wardrobe.owned
+      if (!u || owned.includes(u[0])) return
+      owned.push(u[0])
+      this.events.emit('unlock', { item: u[0], label: u[1] })
+      this.events.emit('save', {})
+    })
     events.on('egg:grab', ({ who }) => {
       if (who === 'player' && this.state.tutorial === 1) this.state.tutorial = 2
     })
@@ -64,7 +83,11 @@ export class Home {
 
   penCapacity(): number { return BASE.pens + this.state.upgrades.pens }
   incubatorCount(): number { return this.state.incubators.length }
-  berriesMax(): number { return BASE.berriesMax + this.state.upgrades.pockets }
+  berriesMax(): number {
+    const buddy = this.state.pens.find((c) => c.uid === this.state.buddy)
+    const perk = buddy && CREATURE_BY_ID[buddy.defId]?.biome === 'bluffs' ? 1 : 0
+    return BASE.berriesMax + this.state.upgrades.pockets + perk
+  }
 
   private creatureIncome(c: CreatureInstance): number {
     const def = CREATURE_BY_ID[c.defId]
@@ -206,6 +229,29 @@ export class Home {
     this.events.emit('creature:pat', { uid: uidStr, bondLevelUp: after > before })
   }
 
+  canBuddy(uidStr: string): boolean {
+    const c = this.state.pens.find((x) => x.uid === uidStr)
+    return !!c && bondLevel(c.bond) >= 2
+  }
+
+  setBuddy(uidStr: string | null): boolean {
+    if (uidStr !== null && !this.canBuddy(uidStr)) return false
+    this.state.buddy = uidStr
+    this.events.emit('buddy:set', { uid: uidStr })
+    this.events.emit('save', {})
+    return true
+  }
+
+  setWardrobe(hat: HatKind, colour: string): boolean {
+    const w = this.state.wardrobe
+    if (!w.owned.includes(`hat:${hat}`) || !w.owned.includes(`colour:${colour}`)) return false
+    w.hat = hat
+    w.colour = colour
+    this.events.emit('wardrobe', { hat, colour })
+    this.events.emit('save', {})
+    return true
+  }
+
   retire(uidStr: string): void {
     const s = this.state
     let i = s.pens.findIndex((x) => x.uid === uidStr)
@@ -215,6 +261,7 @@ export class Home {
     const [c] = list.splice(i, 1)
     const coins = Math.round(this.creatureIncome(c) * BASE.retireIncomeSeconds)
     this.lastPat.delete(uidStr)
+    if (s.buddy === uidStr) this.setBuddy(null)
     this.promotePorch()
     this.addCoins(coins, true)
     this.events.emit('creature:retire', { uid: uidStr, coins })

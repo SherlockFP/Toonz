@@ -8,7 +8,8 @@ import { BIOME_LAYOUT, biomeAt, inHidingCover, moveWithin } from '../game/layout
 import { flat } from '../render/toon'
 import type { EggSystem } from '../systems/eggs'
 import { installSignposts } from '../systems/runSignposts'
-import { buildKeeper, KEEPER_STYLES } from './keeperModel'
+import { buddyBiome, buddyPerk, createBuddy } from './buddy'
+import { buildKeeper, KEEPER_STYLES, type KeeperRig, type KeeperStyle } from './keeperModel'
 
 const CHASED_CARRY = 0.9 // vs MOVE.carryFactor 0.82
 const TAU = Math.PI * 2
@@ -20,18 +21,26 @@ interface Berry { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: n
 export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
   const k = ctx.player
   const { events, input } = ctx
-  const rig = buildKeeper(KEEPER_STYLES.player)
+  const outfit = (): KeeperStyle => ({ ...KEEPER_STYLES.player, hatKind: ctx.state.wardrobe.hat, hat: ctx.state.wardrobe.colour })
+  let rig: KeeperRig = buildKeeper(outfit())
   // k.object turns; body squashes; rig animates
   const body = new THREE.Group()
   body.add(rig.root)
   k.object.add(body)
+  const buddy = createBuddy(ctx)
+  events.on('wardrobe', () => {
+    body.remove(rig.root)
+    rig = buildKeeper(outfit())
+    body.add(rig.root)
+    carriedId = null // update() hands the carried egg to the new rig
+  })
 
+  let carriedId: string | null = null
   let vx = 0
   let vz = 0
   let prevSpeed = 0
   let squash = 0
   let dustT = 0
-  let carriedId: string | null = null
   let lastBiome: BiomeId | 'village' = 'village'
   let respawning = false
   let caughtIn: BiomeId = 'meadow'
@@ -152,6 +161,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     if (mag >= RUN_THRESHOLD + 0.02) runMode = true
     else if (mag < RUN_THRESHOLD - 0.05) runMode = false
     let target = runMode ? MOVE.run : MOVE.walk * Math.min(1, mag / RUN_THRESHOLD)
+    target *= buddyPerk(buddyBiome(ctx.state)).speed
     if (k.carrying) target *= chasers.size ? CHASED_CARRY : MOVE.carryFactor
     const tx = mag > 0 ? (input.move.x / mag) * target : 0
     const tz = mag > 0 ? (input.move.z / mag) * target : 0
@@ -228,6 +238,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     }
 
     posts.update()
+    buddy.update(dt)
     rig.update(dt, { speed: k.speed, running: k.running, carrying: !!k.carrying, stunned: !free, hidden: k.hidden })
   }
 

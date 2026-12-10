@@ -6,7 +6,7 @@ import type { BiomeId, RivalId } from '../data/types'
 import { BIOMES, RIVALS } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
 import { ALL_COVERS, ALL_ROUTES, BIOME_LAYOUT, biomeAt, inHidingCover, moveWithin, routeOpen, routeWaypoints, segDist, YARDS, type Pt, type RouteDef } from '../game/layout'
-import type { EggSystem } from '../systems/eggs'
+import { DARE_BIOME, DARE_COOLDOWN, type EggSystem } from '../systems/eggs'
 import { forward, guardianOf, turnToward, yawOf } from './aiCore'
 import { buildKeeper, KEEPER_STYLES, type KeeperRig } from './keeperModel'
 
@@ -61,6 +61,14 @@ const routeLen = (r: RouteDef) => r.points.reduce((s, p, i) => (i ? s + Math.hyp
 /** A rival may only start a tag when it is empty-handed, out of grace and not stunned. */
 export const rivalMayTag = (k: Pick<Keeper, 'carrying' | 'grace' | 'stunned'>) => !k.carrying && k.grace <= 0 && k.stunned <= 0
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
+/** A rival may dare only in the village, close to an empty-handed player, once the cooldown is up and no dare runs. */
+export const dareReady = (o: { tutorial: number; now: number; last: number; dist: number; inVillage: boolean; rivalFree: boolean; playerFree: boolean; running: boolean }) =>
+  o.tutorial === -1 && o.rivalFree && o.playerFree && !o.running && o.inVillage && o.dist <= 8 && o.now - o.last >= DARE_COOLDOWN
+const DARE_END: Record<RivalId, { lose: string; win: string }> = {
+  tansy: { lose: 'You got it first! Fine. Fair. Ugh. Fair.', win: 'Got it before you! No hard feelings. A few soft ones.' },
+  bram: { lose: 'You took the short way. I will be thinking about that for days. Well done.', win: 'I won. I am going to sit down now.' },
+  nell: { lose: 'Your route was good. I noted it. Do not let it go to your head.', win: 'That one is mine. You may try again.' },
+}
 
 export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   const { events, rng, state } = ctx
@@ -82,9 +90,9 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   const isActive = (id: RivalId) =>
     id === 'tansy' ? state.tutorial >= 2 || state.tutorial === -1 : id === 'bram' ? state.projects.includes('boardwalk') : state.projects.includes('lanterns')
 
-  const say = (b: Brain, key: RivalLineKey, force = false) => {
+  const say = (b: Brain, key: RivalLineKey, force = false, line?: string) => {
     if (!force && ctx.time - b.sayAt < 3) return
-    const lines = RIVAL_LINES[b.id][key]
+    const lines = line ? [line] : RIVAL_LINES[b.id][key]
     if (!lines?.length) return
     b.sayAt = ctx.time
     events.emit('rival:say', { who: b.id, line: rng.pick(lines) })
@@ -194,6 +202,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   }
 
   const planTrip = (b: Brain, only?: BiomeId) => {
+    if (!only && eggs.dare?.by === b.id) only = eggs.dare.biome
     const w: Partial<Record<BiomeId, number>> = {}
     for (const bi of BIOMES) {
       if (only && bi !== only) continue
@@ -319,6 +328,10 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       for (const x of brains) { if (best) x.lastEscape = best; x.hist = {} }
     }
   })
+  events.on('dare:end', (e) => {
+    const b = brainOf(e.by)
+    if (b) say(b, 'idle', true, DARE_END[e.by][e.playerWon ? 'lose' : 'win'])
+  })
   events.on('egg:grab', (e) => { if (e.who === 'player') for (const b of brains) b.hist = {} })
   events.on('egg:drop', (e) => {
     const b = brainOf(e.who)
@@ -361,13 +374,21 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     }
   }
 
-  /** Tansy dares an empty-handed player standing near her in the village, then bolts for the meadow. */
-  const tansyDare = (b: Brain) => {
-    if (b.id !== 'tansy' || state.tutorial !== -1 || b.state !== 'yard' || b.k.carrying || player.carrying) return
-    if (ctx.time - b.dareAt < 180 || dist(b.k.pos, player.pos) > 8 || biomeAt(b.k.pos.x, b.k.pos.z) !== 'village') return
+  /** A rival dares an empty-handed player standing near them in the village: ribbon egg in their nest, then a flat-out race for it. */
+  const offerDare = (b: Brain, force = false) => {
+    const ready = dareReady({
+      tutorial: force ? -1 : state.tutorial, now: ctx.time, last: force ? -999 : b.dareAt,
+      dist: force ? 0 : dist(b.k.pos, player.pos), inVillage: force || biomeAt(b.k.pos.x, b.k.pos.z) === 'village',
+      rivalFree: !b.k.carrying && (force || b.state === 'yard'), playerFree: !player.carrying, running: !!eggs.dare,
+    })
+    if (!ready) return
+    const biome = DARE_BIOME[b.id]
+    b.state = 'yard'
+    planTrip(b, biome)
+    if ((b.state as RState) !== 'travel') return
+    if (!eggs.startDare(b.id)) return goYard(b)
     b.dareAt = ctx.time
     say(b, 'dare', true)
-    planTrip(b, 'meadow')
   }
 
   const update = (b: Brain, dt: number) => {
@@ -413,7 +434,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
         }
         if (best) { b.state = 'loose'; b.looseId = best.id; b.t = 8 }
       }
-      if (active) tansyDare(b)
+      if (active) offerDare(b)
       fsm(b, dt, active)
       watchdog(b, dt)
     }
@@ -483,7 +504,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
           break
         }
         const hit = eggs.nearest(k.pos, MOVE.grabRange + 0.5)
-        if (hit && eggs.grab(k, hit.egg.id)) afterGrab(b)
+        if ((eggs.dare?.by === b.id && eggs.grab(k, eggs.dare.eggId)) || (hit && eggs.grab(k, hit.egg.id))) afterGrab(b)
         else goHome(b)
         break
       }
@@ -535,6 +556,9 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       for (const b of brains) update(b, dt)
     },
   }
-  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rivalSys = sys
+  if (import.meta.env.DEV) {
+    ;(window as unknown as Record<string, unknown>).__rivalSys = sys
+    ;(window as unknown as Record<string, unknown>).__forceDare = (id: RivalId) => { const b = brainOf(id); if (b) offerDare(b, true) }
+  }
   return sys
 }

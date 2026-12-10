@@ -4,8 +4,8 @@ import type { GameEvents } from '../core/events'
 import { BIOME_DEFS, CREATURE_BY_ID, MUTATION_DEFS } from '../data/creatures'
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
 import * as Text from '../data/text'
-import type { MutationId, ProjectId, UpgradeId } from '../data/types'
-import { MUTATIONS } from '../data/types'
+import type { HatKind, MutationId, ProjectId, RivalId, UpgradeId } from '../data/types'
+import { BIOMES, MUTATIONS } from '../data/types'
 import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
 import { SAVE_KEY, freshState } from '../game/state'
@@ -73,7 +73,34 @@ const PHASE_NAME = { dawn: 'Dawn', day: 'Sunny', shower: 'Rain', dusk: 'Dusk', n
 const PHASE_MUT: Partial<Record<keyof typeof PHASE_ICON, string>> = { dawn: 'dewy', shower: 'mossy', night: 'starry' }
 const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗', Hatch: '🐣', Board: '📋' }
 
-type PanelKind = 'board' | 'book' | 'settings'
+type PanelKind = 'board' | 'book' | 'settings' | 'wardrobe'
+
+const BIOME_PROJECT: Partial<Record<string, ProjectId>> = { marsh: 'boardwalk', woods: 'lanterns', bluffs: 'ladder' }
+// hat colours of the keeper models (src/entities/keeperModel.ts)
+const RIVAL_COL: Record<RivalId, string> = { tansy: '#ff3d6b', bram: '#2f7bff', nell: '#8fe05a' }
+const BUDDY_PERK: Record<string, string> = {
+  meadow: 'Buddy perk: you run a little faster.',
+  marsh: 'Buddy perk: guardians notice you slower.',
+  woods: 'Buddy perk: cones show from further, hiding works closer.',
+  bluffs: 'Buddy perk: +1 berry.',
+}
+const HATS: { kind: HatKind; name: string; hint: string }[] = [
+  { kind: 'beanie', name: 'Beanie', hint: 'You start with this one.' },
+  { kind: 'bow', name: 'Bow', hint: 'Win a dare against Tansy.' },
+  { kind: 'cap', name: 'Cap', hint: 'Win a dare against Bram.' },
+  { kind: 'straw', name: 'Straw hat', hint: 'Win a dare against Nell.' },
+]
+const COLOURS: { c: string; name: string; hint: string }[] = [
+  { c: '#ffc928', name: 'Butter', hint: 'You start with this one.' },
+  { c: '#ff4d6d', name: 'Berry', hint: 'Win a dare against anyone.' },
+  { c: '#ffd23f', name: 'Sunflower', hint: 'Hatch a golden egg.' },
+  { c: '#7ed957', name: 'Clover', hint: 'Hatch every meadow creature.' },
+  { c: '#3d8bff', name: 'Puddle', hint: 'Hatch every marsh creature.' },
+  { c: '#8e44ec', name: 'Dusk', hint: 'Hatch every woods creature.' },
+  { c: '#ff6b35', name: 'Ember', hint: 'Hatch every bluffs creature.' },
+  { c: '#ffffff', name: 'Cloud', hint: 'Make best friends: bond level 5.' },
+  { c: '#2b1d3a', name: 'Close call', hint: 'Get away with a near miss.' },
+]
 
 export function createUI(ctx: Ctx, home: Home): UI {
   const st = ctx.state
@@ -112,8 +139,12 @@ export function createUI(ctx: Ctx, home: Home): UI {
   fundPill.hidden = true
   goalChip.append(h('div', 'gt', h('span', 'em', '⭐'), goalText, fundPill), h('div', 'bar', goalBar))
   const topRow = h('div', 'row')
+  const buddyImg = document.createElement('img')
+  buddyImg.draggable = false
+  const buddyChip = h('div', 'buddychip', buddyImg)
+  buddyChip.hidden = true
   topRow.append(coinPill)
-  tl.append(topRow, dayChip, goalChip)
+  tl.append(topRow, h('div', 'row', dayChip, buddyChip), goalChip)
 
   const tr = h('div', 'tr hud-part')
   const mkRound = (emoji: string, label: string, kind: PanelKind, color: string) => {
@@ -122,7 +153,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     b.addEventListener('click', () => openPanel(kind))
     return b
   }
-  tr.append(mkRound('📋', T.board, 'board', 'sky'), mkRound('📖', T.book, 'book', 'sun'), mkRound('⚙️', T.settings, 'settings', 'cream'))
+  tr.append(mkRound('🧢', 'Wardrobe', 'wardrobe', 'pink'), mkRound('📋', T.board, 'board', 'sky'), mkRound('📖', T.book, 'book', 'sun'), mkRound('⚙️', T.settings, 'settings', 'cream'))
 
   const tc = h('div', 'tc hud-part')
   const carryBan = h('div', 'bubble carry')
@@ -133,8 +164,9 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const hintStep = h('span', 'step')
   const hintText = h('span')
   hintBan.append(hintStep, hintText)
-  tc.append(carryBan, hintBan)
-  carryBan.hidden = hintBan.hidden = true
+  const dareChip = h('div', 'bubble darechip')
+  tc.append(dareChip, carryBan, hintBan)
+  carryBan.hidden = hintBan.hidden = dareChip.hidden = true
 
   const br = h('div', 'br hud-part')
   const actBtn = h('button', 'btn act off')
@@ -171,17 +203,20 @@ export function createUI(ctx: Ctx, home: Home): UI {
 
   const arrow = h('div', 'edge-arrow')
   arrow.append(h('i', '', '▶'))
+  const dareArrow = h('div', 'edge-arrow dare')
+  dareArrow.append(h('i', '', '▶'))
   const worldLayer = layer('world')
   worldLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
   const toasts = layer('toasts')
   const notes = layer('notes') // small bottom-centre banners (biome entry, duplicate hatch)
-  root.append(tl, tr, tc, br, arrow)
+  root.append(tl, tr, tc, br, arrow, dareArrow)
   // keep banners above hud parts but below panels
   root.append(worldLayer, toasts, notes)
 
   // ---------- HUD update
   let shownCoins = st.coins
   let incTimer = 0
+  let buddyKey: string | null | undefined
   let lastKey = ''
   const setText = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s }
 
@@ -206,6 +241,16 @@ export function createUI(ctx: Ctx, home: Home): UI {
     setText(coinNum, fmt(shownCoins))
     setText(berryCount, String(st.berries))
     berryBtn.classList.toggle('off', st.berries <= 0)
+
+    if (st.buddy !== buddyKey) {
+      buddyKey = st.buddy
+      const b = st.pens.find((c) => c.uid === st.buddy)
+      buddyChip.hidden = !b
+      if (b) {
+        buddyImg.src = `${import.meta.env.BASE_URL}img/creatures/${b.defId}.webp`
+        buddyChip.title = `Buddy: ${b.nick ?? CREATURE_BY_ID[b.defId]?.name ?? ''}`
+      }
+    }
 
     incTimer -= dt
     if (incTimer <= 0) {
@@ -260,11 +305,10 @@ export function createUI(ctx: Ctx, home: Home): UI {
   }
 
   // ---------- edge arrow
-  const updateArrow = () => {
-    const t = goalTarget()
+  const placeArrow = (arrow: HTMLElement, t: { x: number; z: number } | null, onNear?: () => void) => {
     const p = ctx.player.pos
     if (!t || ctx.modal || Math.hypot(t.x - p.x, t.z - p.z) < 3.5) {
-      if (t && !ctx.modal) pointAt = null
+      if (t && !ctx.modal) onNear?.()
       arrow.classList.remove('on')
       return
     }
@@ -288,6 +332,12 @@ export function createUI(ctx: Ctx, home: Home): UI {
     }
     arrow.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${rot.toFixed(0)}deg)`
     arrow.classList.add('on')
+  }
+  /** running dare: points at the ribbon egg's nest, then at our mat once we carry it */
+  let dare: { by: RivalId; eggId: string; biome: keyof typeof BIOME_LAYOUT } | null = null
+  const updateArrow = () => {
+    placeArrow(arrow, dare ? null : goalTarget(), () => { pointAt = null })
+    placeArrow(dareArrow, dare ? (ctx.player.carrying?.id === dare.eggId ? YARDS.player.mat : BIOME_LAYOUT[dare.biome].nest) : null)
   }
 
   // ================= modal plumbing =================
@@ -317,7 +367,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
 
   // ================= panels =================
   let kind: PanelKind = 'board'
-  const tab: Record<PanelKind, string> = { board: 'requests', book: 'book', settings: '' }
+  const tab: Record<PanelKind, string> = { board: 'requests', book: 'book', settings: '', wardrobe: '' }
   let bookDetail: string | null = null
   let confirmUid: string | null = null
   let resetStep = 0
@@ -327,11 +377,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
   let tabsEl: HTMLElement
   let titleEl: HTMLElement
   let lastSig = ''
+  let wardHint = ''
 
   const TABS: Record<PanelKind, [string, string][]> = {
     board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop]],
     book: [['book', T.book], ['stamps', T.stamps], ['yard', T.yard]],
     settings: [],
+    wardrobe: [],
   }
 
   function openPanel(k: PanelKind, tb?: string) {
@@ -339,7 +391,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     kind = k
     if (tb) tab[k] = tb
     bookDetail = null; confirmUid = null; resetStep = 0
-    const card = h('div', `panel${k === 'settings' ? ' narrow' : ''}`)
+    const card = h('div', `panel${k === 'settings' || k === 'wardrobe' ? ' narrow' : ''}`)
     titleEl = h('h2')
     tabsEl = h('div', 'tabs')
     walletCoins = h('span'); walletBerries = h('span')
@@ -349,7 +401,9 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const head = h('div', 'ph', titleEl, tabsEl, wallet, x)
     body = h('div', 'pb')
     card.append(head, body)
-    const { close } = showCard(card, () => { panel = null; syncModal() })
+    const { bd, close } = showCard(card, () => { panel = null; syncModal() })
+    bd.classList.toggle('wr', k === 'wardrobe')
+    wardHint = ''
     x.addEventListener('click', close)
     panel = { el: card, close }
     syncModal()
@@ -361,7 +415,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   function renderPanel(resetScroll = false) {
     if (!panel) return
     const sc = body.scrollTop
-    titleEl.textContent = { board: T.board, book: T.book, settings: T.settings }[kind]
+    titleEl.textContent = { board: T.board, book: T.book, settings: T.settings, wardrobe: 'Wardrobe' }[kind]
     tabsEl.replaceChildren(
       ...TABS[kind].map(([id, label]) => {
         const b = h('button', `tab${tab[kind] === id ? ' on' : ''}`, label)
@@ -369,11 +423,12 @@ export function createUI(ctx: Ctx, home: Home): UI {
         return b
       }),
     )
-    wallet.hidden = kind === 'settings'
+    wallet.hidden = kind === 'settings' || kind === 'wardrobe'
     const t = tab[kind]
     const content =
       kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : viewShop())
       : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : viewYard())
+      : kind === 'wardrobe' ? viewWardrobe()
       : viewSettings()
     body.replaceChildren(content)
     body.scrollTop = resetScroll ? 0 : sc
@@ -387,6 +442,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     return [
       afford, st.berries, st.projects.length, st.requests.map((r) => r.id + r.have).join(), JSON.stringify(st.upgrades),
       st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches,
+      st.buddy, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
     ].join('|')
   }
 
@@ -535,8 +591,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const hearts = h('div', '')
     for (let i = 0; i < 5; i++) hearts.append(h('span', `heart${i < lvl ? '' : ' dim'}`, '♥'))
     const inc = incomeOf(c)
-    const info = h('div', 'info', h('b', '', c.nick ?? def.name), ' ', c.mutation !== 'plain' && mutBadge(c.mutation), hearts,
-      h('div', 'small', porch ? 'Resting. Needs a free pen.' : `${rate(inc)}/s`))
+    const isBuddy = st.buddy === c.uid
+    const info = h('div', 'info', h('b', '', c.nick ?? def.name), ' ', isBuddy && h('span', 'badge buddy', 'Buddy'), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
+      h('div', 'bondrow', hearts, h('span', 'small', `Bond ${lvl}`)),
+      h('div', 'small', porch ? 'Resting. Needs a free pen.' : `${rate(inc)}/s`),
+      !porch && h('div', 'small perk', lvl >= 2 ? BUDDY_PERK[def.biome] : 'Bond level 2 makes a buddy.'))
     const row = h('div', 'yrow', h('div', 'portrait', img(`creatures/${def.id}.webp`)), info)
     if (confirmUid === c.uid) {
       const yes = h('button', 'btn sm pink', `${T.yes} +${fmt(inc * BASE.retireIncomeSeconds)}`)
@@ -545,6 +604,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
       no.addEventListener('click', () => { confirmUid = null; renderPanel() })
       row.append(h('b', '', T.sure), yes, no)
     } else {
+      if (!porch && (isBuddy || home.canBuddy(c.uid))) {
+        const bb = h('button', `btn sm ${isBuddy ? 'cream' : 'leaf'}`, isBuddy ? 'Leave at home' : 'Make buddy')
+        bb.addEventListener('click', () => { home.setBuddy(isBuddy ? null : c.uid); renderPanel() })
+        row.append(bb)
+      }
       const b = h('button', 'btn sm cream', T.retire)
       b.addEventListener('click', () => { confirmUid = c.uid; renderPanel() })
       row.append(b)
@@ -559,6 +623,37 @@ export function createUI(ctx: Ctx, home: Home): UI {
       wrap.append(h('h4', 'sec', T.porch))
       for (const c of st.porch) wrap.append(yardRow(c, true))
     }
+    return wrap
+  }
+
+  // ---- Wardrobe
+  function viewWardrobe() {
+    const w = st.wardrobe
+    const wrap = h('div', 'wardrobe')
+    const wear = (hat: HatKind, colour: string) => { if (home.setWardrobe(hat, colour)) renderPanel() }
+    wrap.append(h('h4', 'sec', 'Hats'))
+    const hats = h('div', 'hatgrid')
+    for (const hd of HATS) {
+      const own = w.owned.includes(`hat:${hd.kind}`)
+      const b = h('button', `wtile${own ? '' : ' locked'}${w.hat === hd.kind ? ' on' : ''}`, h('b', '', hd.name), h('span', 'small', own ? (w.hat === hd.kind ? 'Wearing' : 'Wear') : '🔒 ' + hd.hint))
+      b.addEventListener('click', () => { if (own) wear(hd.kind, w.colour); else { wardHint = `${hd.name}: ${hd.hint}`; renderPanel() } })
+      hats.append(b)
+    }
+    wrap.append(hats, h('h4', 'sec', 'Colours'))
+    const sw = h('div', 'swatches')
+    const known = new Set(COLOURS.map((c) => c.c))
+    const all = [...COLOURS, ...w.owned.filter((o) => o.startsWith('colour:') && !known.has(o.slice(7))).map((o) => ({ c: o.slice(7), name: 'Special', hint: '' }))]
+    for (const co of all) {
+      const own = w.owned.includes(`colour:${co.c}`)
+      const b = h('button', `swatch${own ? '' : ' locked'}${w.colour === co.c ? ' on' : ''}`, !own && h('span', 'lk', '🔒'))
+      b.style.setProperty('--sw', co.c)
+      b.setAttribute('aria-label', co.name)
+      b.addEventListener('click', () => { if (own) wear(w.hat, co.c); else { wardHint = `${co.name}: ${co.hint}`; renderPanel() } })
+      sw.append(b)
+    }
+    wrap.append(sw)
+    const cur = COLOURS.find((c) => c.c === w.colour)?.name ?? 'Special'
+    wrap.append(h('div', 'small whint', wardHint || `Wearing: ${HATS.find((x) => x.kind === w.hat)?.name ?? ''}, ${cur}. Tap a locked one to see how to get it.`))
     return wrap
   }
 
@@ -731,7 +826,93 @@ export function createUI(ctx: Ctx, home: Home): UI {
     transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${PHASE_NAME[phase]}${m ? `: ${m} eggs` : ''}`), root, 2700)
   })
 
+  // ---- unlocks, dares, story beats
+  ev.on('unlock', ({ label }) => {
+    while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
+    const t = h('button', 'toast good tap hit', `New: ${label}`)
+    t.addEventListener('click', () => { t.remove(); openPanel('wardrobe') })
+    transient(t, toasts, 5200)
+  })
+
+  const rivalName = (id: RivalId) => Text.RIVAL_INFO[id].name
+  const nameTag = (id: RivalId) => {
+    const n = h('span', 'rname', rivalName(id))
+    n.style.setProperty('--c', RIVAL_COL[id])
+    return n
+  }
+  ev.on('dare:start', ({ by, eggId, biome }) => {
+    dare = { by, eggId, biome }
+    const where = `the ${biome}`
+    const msg = h('span', '', `Dare: ${rivalName(by)}'s ribbon egg, ${where.replace('the ', '')}`)
+    dareChip.replaceChildren(msg)
+    dareChip.style.setProperty('--c', RIVAL_COL[by])
+    dareArrow.style.setProperty('--c', RIVAL_COL[by])
+    dareChip.hidden = false
+    const b = transient(h('div', 'darebanner', h('b', '', `${rivalName(by)} dared you!`), h('span', '', `Ribbon egg in ${where}. Bank it first.`)), root, 4200)
+    b.style.setProperty('--c', RIVAL_COL[by])
+    if (st.settings.haptics) navigator.vibrate?.([30, 40, 30])
+  })
+  ev.on('dare:end', ({ by, playerWon }) => {
+    dare = null
+    dareChip.hidden = true
+    const name = rivalName(by)
+    const c = transient(h('div', `darecard ${playerWon ? 'win' : 'lose'}`,
+      h('b', '', playerWon ? 'Dare won!' : `${name} got there first`),
+      h('span', '', playerWon ? `${name} says it was practice. It was not.` : 'Nothing lost. She will bring it up later, nicely.')), root, 3800)
+    c.style.setProperty('--c', RIVAL_COL[by])
+    if (playerWon) confetti(c, 30)
+  })
+
+  const beats: GameEvents['story:beat'][] = []
+  let beating = false
+  const nextBeat = () => {
+    const b = beats.shift()
+    if (!b) { beating = false; return }
+    beating = true
+    let i = 0
+    const col = RIVAL_COL[b.who]
+    const av = h('span', 'avatar big', rivalName(b.who).charAt(0))
+    av.style.setProperty('--c', col)
+    const line = h('p', 'cline')
+    const dots = h('div', 'pips')
+    b.lines.forEach(() => dots.append(h('i')))
+    const hint = h('div', 'small', 'Tap to go on')
+    const card = h('div', 'panel narrow comic', h('div', 'cbar', av, h('div', '', nameTag(b.who), h('h3', '', b.title))), line, h('div', 'cfoot', dots, hint))
+    const show = () => {
+      line.replaceChildren(h('span', '', b.lines[i]))
+      ;[...dots.children].forEach((d, k) => d.classList.toggle('on', k <= i))
+      hint.textContent = i >= b.lines.length - 1 ? 'Tap to close' : 'Tap to go on'
+    }
+    overlays++; syncModal()
+    const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextBeat, 200) }, false)
+    card.addEventListener('click', () => { if (++i >= b.lines.length) close(); else show() })
+    show()
+  }
+  ev.on('story:beat', (b) => { beats.push(b); if (!beating) nextBeat() })
+
   // ================= title / letter =================
+  /** milestones row under the logo: biome postcards, Book, stamps, best friend */
+  const progress = () => {
+    const biomes = h('div', 'pbiomes')
+    for (const b of BIOMES) {
+      const proj = BIOME_PROJECT[b]
+      const open = !proj || st.projects.includes(proj)
+      const t = h('div', `pb-biome${open ? '' : ' locked'}`, img(`biomes/${b}.webp`, BIOME_DEFS[b].name), !open && h('span', 'lk', '🔒'))
+      t.title = BIOME_DEFS[b].name
+      biomes.append(t)
+    }
+    const defs = Object.values(CREATURE_BY_ID)
+    const row = h('div', 'pstats',
+      h('span', 'pill sm', `Book ${defs.filter((d) => hatched(d.id)).length}/${defs.length}`),
+      h('span', 'pill sm', `Stamps ${st.stamps.length}`))
+    const best = [...st.pens, ...st.porch].reduce<(typeof st.pens)[number] | null>((a, c) => (c.bond > 0 && (!a || c.bond > a.bond) ? c : a), null)
+    const bdef = best && CREATURE_BY_ID[best.defId]
+    if (best && bdef) {
+      row.append(h('span', 'pill sm friend', h('span', 'fimg', img(`creatures/${bdef.id}.webp`, bdef.name)), `${best.nick ?? bdef.name}`, h('span', 'heart', `♥${bondLevel(best.bond)}`)))
+    }
+    return h('div', 'progress', biomes, row)
+  }
+
   const title = (): Promise<void> =>
     new Promise((resolve) => {
       const logo = h('div', 'logo')
@@ -743,7 +924,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const play = h('button', 'btn tang play', T.play)
       play.dataset.testid = 'play'
       play.setAttribute('data-testid', 'play')
-      const el = h('div', 'title', img('key_art.webp'), logo, play, h('div', 'credit', T.credit))
+      const el = h('div', 'title', img('key_art.webp'), logo, progress(), play, h('div', 'credit', T.credit))
       root.append(el)
       play.addEventListener('click', () => {
         const finish = () => {

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { Rng } from '../src/core/rng'
 import { BIOME_DEFS, CREATURE_BY_ID } from '../src/data/creatures'
 import { BIOMES, RARITIES } from '../src/data/types'
-import { rollEgg, rollMutation, rollRarity } from '../src/systems/eggs'
+import { RIVAL_STORY } from '../src/data/text'
+import { freshState } from '../src/game/state'
+import { applyDareWin, DARE_BIOME, rollEgg, rollMutation, rollRarity } from '../src/systems/eggs'
 
 const N = 20000
 
@@ -48,5 +50,30 @@ describe('egg rolls', () => {
     expect(night.dewy).toBeUndefined()
     expect(count('dawn').dewy / N).toBeCloseTo(0.98 * 0.35, 1)
     expect(count('shower').mossy / N).toBeCloseTo(0.98 * 0.35, 1)
+  })
+})
+
+describe('dare bookkeeping', () => {
+  it('pays by biome tier, advances the beat and unlocks in order', () => {
+    const st = freshState(0)
+    const w1 = applyDareWin(st, 'tansy')
+    expect(w1.coins).toBe(100)
+    expect(w1.beat).toBe(1)
+    expect(w1.story).toBe(RIVAL_STORY.tansy[0])
+    expect(w1.unlock?.item).toBe('hat:bow')
+    applyDareWin(st, 'tansy')
+    applyDareWin(st, 'tansy')
+    expect(st.rivals.tansy.daresWon).toBe(3)
+    expect(st.wardrobe.owned).toEqual(expect.arrayContaining(['hat:bow', 'colour:#ff4d6d', 'colour:#3fd0c9']))
+    expect(st.coins).toBe(300)
+  })
+  it('caps the beat at 5, stops unlocking after 3 and never duplicates', () => {
+    const st = freshState(0)
+    for (let i = 0; i < 7; i++) applyDareWin(st, 'nell')
+    expect(st.rivals.nell.beat).toBe(5)
+    expect(applyDareWin(st, 'nell').unlock).toBeNull()
+    expect(new Set(st.wardrobe.owned).size).toBe(st.wardrobe.owned.length)
+    expect(DARE_BIOME.nell).toBe('woods')
+    expect(st.coins).toBe(1600 * 8)
   })
 })

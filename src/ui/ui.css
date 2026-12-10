@@ -283,3 +283,71 @@ h4.sec { margin: 6px 2px 8px; font-size: 16px; color: #6a5a7a; }
   .goal .em { font-size: 15px; }
   .goal .bar { height: 7px; }
 }
+
+/* ---------- round 4: progress, buddy, wardrobe, dares, story beats ---------- */
+.progress { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pbiomes { display: flex; gap: 8px; }
+.pb-biome { position: relative; width: 56px; height: 40px; border-radius: 12px; border: 3px solid var(--ink); overflow: hidden; box-shadow: 0 3px 0 var(--ink); background: var(--cream); }
+.pb-biome img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pb-biome.locked img { filter: grayscale(1) brightness(0.75); }
+.pb-biome .lk { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; }
+.pstats { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.pill.sm { font-size: 14px; min-height: 30px; padding: 1px 10px; box-shadow: 0 3px 0 var(--ink); }
+.pill.friend { padding-left: 3px; }
+.pill .fimg { width: 24px; height: 24px; border-radius: 50%; background: #fff6d8; border: 2px solid var(--ink); overflow: hidden; flex: none; }
+.pill .fimg img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+.buddychip { width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--ink); background: radial-gradient(circle at 50% 40%, #fff6d8, #ffd68a); box-shadow: 0 4px 0 var(--ink); overflow: hidden; flex: none; }
+.buddychip img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.badge.buddy { background: var(--pink); color: #fff; }
+.bondrow { display: flex; align-items: center; gap: 6px; }
+.yrow .perk { color: #4a3a5a; }
+
+.backdrop.wr { background: rgba(43, 29, 58, 0.12); place-items: center end; }
+.backdrop.wr .panel { width: min(330px, 100%); }
+.wardrobe h4.sec:first-child { margin-top: 0; }
+.hatgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.wtile { display: flex; flex-direction: column; gap: 2px; text-align: left; min-height: 56px; padding: 6px 10px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; box-shadow: 0 3px 0 var(--ink); cursor: pointer; font-size: 16px; }
+.wtile.on { background: var(--leaf); }
+.wtile.on .small { color: var(--ink); }
+.wtile.locked { background: #ece6f2; filter: saturate(0.5); }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatch { position: relative; width: 44px; height: 44px; border-radius: 50%; padding: 0; background: var(--sw); border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink); cursor: pointer; }
+.swatch.on { outline: 4px solid var(--pink); outline-offset: 2px; }
+.swatch.locked { filter: grayscale(0.7) brightness(1.05); opacity: 0.8; }
+.swatch .lk { position: absolute; inset: 0; display: grid; place-items: center; font-size: 18px; }
+.whint { margin-top: 10px; min-height: 2.6em; }
+.toast.tap { cursor: pointer; pointer-events: auto; animation: toastin 0.4s cubic-bezier(.3, 2, .5, 1), toastout 0.4s 4.7s forwards; }
+
+.darebanner, .darecard { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); width: min(430px, 92vw); text-align: center; background: var(--c); border: 3px solid var(--ink); border-radius: 20px; padding: 10px 16px; box-shadow: 0 6px 0 var(--ink); animation: banner 4.2s forwards; pointer-events: none; color: #fff; text-shadow: 0 2px 0 rgba(43, 29, 58, 0.55); }
+.darecard { animation-duration: 3.8s; }
+.darebanner b, .darecard b { display: block; font-size: 26px; line-height: 1.05; }
+.darebanner span, .darecard span { display: block; margin-top: 3px; font-size: 16px; }
+.darecard.lose { filter: saturate(0.7); }
+.darechip { --c: var(--sun); border-left-width: 12px; border-left-color: var(--c); font-size: 14px; padding: 4px 12px; }
+.edge-arrow.dare i { color: var(--c, var(--pink)); font-size: 40px; }
+
+.comic { background: #fffdf4; }
+.cbar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 4px solid var(--ink); background: linear-gradient(var(--sky), #8fd8ff); }
+.cbar h3 { margin: 0; font-size: 20px; line-height: 1.05; }
+.avatar.big { width: 52px; height: 52px; font-size: 26px; box-shadow: 0 3px 0 var(--ink); }
+.rname { font-size: 15px; color: var(--c); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; letter-spacing: 0.5px; }
+.cline { position: relative; margin: 16px 16px 8px; padding: 12px 16px; min-height: 3.2em; background: #fff; border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 4px 0 var(--ink); font-size: 18px; line-height: 1.3; font-weight: 700; }
+.cline::before { content: ''; position: absolute; left: 22px; top: -11px; width: 16px; height: 16px; background: #fff; border: 3px solid var(--ink); border-bottom: 0; border-right: 0; transform: rotate(45deg); }
+.cline > span { display: block; animation: pop 0.25s cubic-bezier(.3, 2, .5, 1); }
+.cfoot { display: flex; align-items: center; justify-content: space-between; padding: 4px 18px 12px; }
+
+@media (max-width: 700px) {
+  .backdrop.wr { place-items: end center; }
+  .backdrop.wr .panel { width: min(420px, 100%); max-height: 52%; }
+  .pb-biome { width: 48px; height: 36px; }
+  .darebanner, .darecard { top: 26%; }
+}
+@media (max-height: 420px) and (min-width: 701px) {
+  .title { gap: 8px; padding-bottom: calc(var(--safe-bottom) + 20px); }
+  .title .play { min-height: 54px; font-size: 26px; }
+  .pb-biome { width: 46px; height: 32px; }
+  .progress { gap: 5px; }
+  .pill.sm { min-height: 26px; font-size: 13px; }
+  .backdrop.wr .panel { max-height: 100%; }
+}

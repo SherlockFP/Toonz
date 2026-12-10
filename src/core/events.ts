@@ -1,5 +1,5 @@
 // Tiny typed event bus. Systems talk through this instead of importing each other.
-import type { BiomeId, CreatureInstance, DayPhase, EggData, OwnerId, ProjectId, RequestState, UpgradeId } from '../data/types'
+import type { BiomeId, CreatureInstance, DayPhase, EggData, OwnerId, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
 
 type Handler<T> = (payload: T) => void
 
@@ -52,6 +52,12 @@ export interface GameEvents {
   'request:progress': { request: RequestState }
   'request:done': { request: RequestState }
   'stamp': { id: string; label: string }
+  'buddy:set': { uid: string | null }
+  'wardrobe': { hat: string; colour: string }
+  'unlock': { item: string; label: string }
+  'dare:start': { by: RivalId; eggId: string; biome: BiomeId }
+  'dare:end': { by: RivalId; playerWon: boolean }
+  'story:beat': { who: RivalId; beat: number; title: string; lines: string[] }
   // --- world ---
   'day:phase': { phase: DayPhase; next: DayPhase; secondsLeft: number }
   'rival:say': { who: OwnerId; line: string }

@@ -87,3 +87,7 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
   frame). Catch range → 1.3; speeds Clover 8.0, Pondmaw 10.0 (water forces it onto the boardwalk), Grumbleram 12.5 (committed charge). Hushwing unchanged.
   Target: exposed straight run from 3–5 m usually caught, from 8 m usually escapes, berry thrown early saves a 5 m grab.
   Added story intro (first launch), biome postcards on project cards, PWA offline cache, world perf pass (≤78 calls / ≤116k tris per view).
+- 2026-12-10 — Round 4 (GPT quota out; director's own design): Buddy companion (bond ≥ 2 creature follows you; perk by its biome:
+  meadow +4% speed, marsh guardians notice 15% slower, woods hidden range 1.5 m, bluffs +1 berry). Rival dares: a ribbon egg in the
+  rival's biome, bank it first → coins, a story beat (RIVAL_STORY) and a wardrobe unlock; losing costs nothing. Wardrobe hats/colours
+  unlocked by dares and stamps. Title screen shows progress (biomes, Book, stamps, best friend). Ground/paths simplified (flat fills).

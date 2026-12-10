@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GUARDIANS } from '../src/data/creatures'
 import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
-import { rivalMayTag } from '../src/entities/rival'
+import { dareReady, rivalMayTag } from '../src/entities/rival'
 
 const O = { x: 0, z: 0 }
 const nocturnal = GUARDIANS.find((g) => g.trait === 'nocturnal')!
@@ -75,5 +75,19 @@ describe('rival tagging gate', () => {
     expect(rivalMayTag({ carrying: null, grace: 1, stunned: 0 })).toBe(false)
     expect(rivalMayTag({ carrying: null, grace: 0, stunned: 0.4 })).toBe(false)
     expect(rivalMayTag({ carrying: {} as never, grace: 0, stunned: 0 })).toBe(false)
+  })
+})
+
+describe('dare offer gate', () => {
+  const ok = { tutorial: -1, now: 500, last: -999, dist: 5, inVillage: true, rivalFree: true, playerFree: true, running: false }
+  it('offers only when everything lines up', () => {
+    expect(dareReady(ok)).toBe(true)
+    for (const bad of [{ tutorial: 3 }, { dist: 8.5 }, { inVillage: false }, { rivalFree: false }, { playerFree: false }, { running: true }]) {
+      expect(dareReady({ ...ok, ...bad })).toBe(false)
+    }
+  })
+  it('waits 4 minutes between dares', () => {
+    expect(dareReady({ ...ok, last: 300 })).toBe(false)
+    expect(dareReady({ ...ok, last: 260 })).toBe(true)
   })
 })
