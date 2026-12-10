@@ -614,7 +614,7 @@ export const SYS: SysText = {
     hushwing: 'Üst üste üç. Hushwing hiçbir şey duymadı. Yine.',
     grumbleram: 'Üst üste üç. Grumbleram yanlış çimenliğe tepiniyor.',
   },
-  mutation: { plain: 'Sade', dewy: 'Çiyli', mossy: 'Yosunlu', starry: 'Yıldızlı', golden: 'Altın' },
+  mutation: { plain: 'Sade', dewy: 'Çiyli', mossy: 'Yosunlu', starry: 'Yıldızlı', golden: 'Altın', prism: 'Prizma' },
   projectDone: (name) => `${name}: tamam!`,
   requestDone: (by) => `${by} memnun: istek tamam!`,
   dareToast: (who, biome) => `${who} sana meydan okuyor: ${biome} bölgesindeki kurdelalı yumurta.`,

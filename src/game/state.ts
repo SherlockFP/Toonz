@@ -58,6 +58,10 @@ export interface GameState {
   daily: { last: string; stored: number }
   /** pocket finds collected: id -> count */
   finds: Record<string, number>
+  /** egg stand: eggs on offer, restocked by wild banks (no clock) */
+  stand: { stock: number }
+  /** rival time trials: best time in ms per trial id */
+  trials: Record<string, number>
   /** first-10-minutes quest strip step (0..6), -1 = finished */
   quest: number
   /** earned milestone ids */
@@ -99,6 +103,8 @@ export function freshState(now = Date.now()): GameState {
     decor: { placed: [], owned: [] },
     daily: { last: '', stored: 1 },
     finds: {},
+    stand: { stock: 0 },
+    trials: {},
     quest: 0,
     milestones: [],
     counters: {},
@@ -131,6 +137,7 @@ function egg(v: unknown): EggData | null {
   }
   if (typeof v.ribbon === 'string' && (RIVALS as readonly string[]).includes(v.ribbon)) e.ribbon = v.ribbon as RivalId
   if (v.quirk === 'heavy' || v.quirk === 'shiny' || v.quirk === 'wobbly') e.quirk = v.quirk
+  if (v.bought === true) e.bought = true
   return e
 }
 
@@ -202,6 +209,9 @@ export function migrate(raw: unknown, now = Date.now()): GameState {
     s.milestones = strs(raw.milestones)
     s.counters = {}
     if (isObj(raw.counters)) for (const [k, n] of Object.entries(raw.counters)) if (typeof n === 'number' && Number.isFinite(n) && n >= 0) s.counters[k] = Math.floor(n)
+    s.stand = { stock: Math.min(2, count(isObj(raw.stand) ? raw.stand.stock : 0)) }
+    s.trials = {}
+    if (isObj(raw.trials)) for (const [k, n] of Object.entries(raw.trials)) if (typeof n === 'number' && Number.isFinite(n) && n > 0) s.trials[k] = Math.floor(n)
     s.finds = {}
     if (isObj(raw.finds)) for (const [k, n] of Object.entries(raw.finds)) if (typeof n === 'number' && Number.isFinite(n) && n > 0) s.finds[k] = Math.floor(n)
     const dc = isObj(raw.decor) ? raw.decor : {}

@@ -6,7 +6,7 @@ export const BIOMES: readonly BiomeId[] = ['meadow', 'marsh', 'woods', 'bluffs']
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic'
 export const RARITIES: readonly Rarity[] = ['common', 'uncommon', 'rare', 'epic']
 
-export type MutationId = 'plain' | 'dewy' | 'mossy' | 'starry' | 'golden'
+export type MutationId = 'plain' | 'dewy' | 'mossy' | 'starry' | 'golden' | 'prism'
 export const MUTATIONS: readonly MutationId[] = ['plain', 'dewy', 'mossy', 'starry', 'golden']
 
 export type RivalId = 'tansy' | 'bram' | 'nell'
@@ -138,6 +138,8 @@ export interface EggData {
   mutation: MutationId
   /** risk dial: heavy (x3 hatch coins, slower carry, louder), shiny (seen from twice as far), wobbly (drops on a full-tilt dash) */
   quirk?: 'heavy' | 'shiny' | 'wobbly'
+  /** bought at the Egg Stand: never counts toward project hatch gates or wild-run goals */
+  bought?: boolean
   /** dare egg: a ribbon tied by this rival; banking it first wins the dare */
   ribbon?: RivalId
 }

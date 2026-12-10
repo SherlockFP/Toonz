@@ -139,6 +139,8 @@ export const MUTATION_DEFS: Record<string, MutationDef> = {
   mossy: { id: 'mossy', name: 'Mossy', mult: 2, chance: 0.35, phase: 'shower', tint: '#7ee06a' },
   starry: { id: 'starry', name: 'Starry', mult: 3, chance: 0.3, phase: 'night', tint: '#b9a6ff' },
   golden: { id: 'golden', name: 'Golden', mult: 5, chance: 0.02, phase: null, tint: '#ffd23f' },
+  // the one players chase: ~1 in 250 wild eggs; a flex, not a payday (income capped at golden so it never skips biome gates)
+  prism: { id: 'prism', name: 'Prism', mult: 5, chance: 0.004, phase: null, tint: '#ff7ad9' },
 }
 
 // Turkish quirk/welcome copy replaces the English at load; creature and biome names stay proper names, mutation names are words

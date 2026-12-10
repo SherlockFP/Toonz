@@ -62,6 +62,9 @@ export interface GameEvents {
   'decor': { owned: string[] }
   'daily': { reward: string }
   'villager:talk': { id: string; line: string; at: Vec2 }
+  'stand:buy': { tier: string; cost: number }
+  'trial:start': { biome: string }
+  'trial:end': { biome: string; ms: number; beat: string[]; best: boolean }
   'buddy:set': { uid: string | null }
   'wardrobe': { hat: string; colour: string }
   'unlock': { item: string; label: string }
