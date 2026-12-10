@@ -31,6 +31,8 @@ const MIN_HATCH_FACTOR = 0.3
 /** per-feather bonuses and the feather counts that unlock season-start perks */
 // coinsPerSquare: economy sim puts ~2.5M earned at bluffs and ~45M by 2 h, i.e. 1-6 feathers for a first season
 export const FEATHER = { income: 0.05, hatch: 0.02, hedgeAt: 3, twoIncubatorsAt: 6, goldenAt: 10, coinsPerSquare: 1_000_000 }
+/** seconds of a creature's income its coin bubble can hold; more than that goes straight to the purse */
+export const HELD_SECONDS = 60
 export const MIGRATE_HATCHES = 65
 const MIGRATE_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
 /** stamp id -> wardrobe item it unlocks (the toast label lives in SYS.unlock) */
@@ -62,8 +64,11 @@ export class Home {
   /** consecutive clean banks this session (not saved, never shown as lost) */
   streak = 0
   private streakToasted = false
+  /** tests / sim: income skips the bubbles and lands in the purse as before */
+  private readonly autoCollect: boolean
 
-  constructor(state: GameState, events: Events<GameEvents>, rng: Rng) {
+  constructor(state: GameState, events: Events<GameEvents>, rng: Rng, opts: { autoCollect?: boolean } = {}) {
+    this.autoCollect = !!opts.autoCollect
     this.state = state
     this.events = events
     this.rng = rng
@@ -127,10 +132,47 @@ export class Home {
     return def.income * (MUTATION_DEFS[c.mutation]?.mult ?? 1) * (1 + bondLevel(c.bond) * BASE.bondIncomePerLevel)
   }
 
+  private featherMult(): number { return 1 + FEATHER.income * this.state.feathers }
+
   incomePerSecond(): number {
     let sum = 0
     for (const c of this.state.pens) sum += this.creatureIncome(c)
-    return sum * (1 + FEATHER.income * this.state.feathers)
+    return sum * this.featherMult()
+  }
+
+  /** most coins a creature's bubble can hold */
+  heldCap(c: CreatureInstance): number { return this.creatureIncome(c) * this.featherMult() * HELD_SECONDS }
+
+  /** put `n` coins into the bubble; returns what did not fit */
+  private hold(c: CreatureInstance, n: number): number {
+    if (this.autoCollect) return n
+    const have = c.held || 0
+    const take = Math.max(0, Math.min(n, this.heldCap(c) - have))
+    c.held = have + take
+    return n - take
+  }
+
+  /** Move a creature's bubble into the purse. Returns the whole coins collected. */
+  collect(uidStr: string, at?: { x: number; z: number }): number {
+    const c = this.state.pens.find((x) => x.uid === uidStr)
+    return c ? this.payOut([c], at) : 0
+  }
+
+  collectAll(at?: { x: number; z: number }): number { return this.payOut(this.state.pens, at) }
+
+  private payOut(list: CreatureInstance[], at?: { x: number; z: number }): number {
+    let n = 0
+    for (const c of list) {
+      const w = Math.floor(c.held || 0)
+      if (w < 1) continue
+      c.held = (c.held || 0) - w
+      n += w
+    }
+    if (n < 1) return 0
+    this.addCoins(n)
+    this.events.emit('coins', { delta: n, total: this.state.coins })
+    this.events.emit('coin:collect', { amount: n, at })
+    return n
   }
 
   /** multiplier for the golden mutation chance (eggs.ts reads this); doubled at 10 feathers */
@@ -189,7 +231,8 @@ export class Home {
   tick(dt: number, now: number): void {
     this.clock += dt
     const s = this.state
-    this.incomeAcc += this.incomePerSecond() * dt
+    const fm = this.featherMult()
+    for (const c of s.pens) this.incomeAcc += this.hold(c, this.creatureIncome(c) * fm * dt)
     const whole = Math.floor(this.incomeAcc)
     if (whole > 0) {
       this.incomeAcc -= whole
@@ -301,6 +344,7 @@ export class Home {
     if (i < 0) i = s.porch.findIndex((x) => x.uid === uidStr)
     if (i < 0) return
     const [c] = list.splice(i, 1)
+    if (c.held) { this.addCoins(Math.floor(c.held)); c.held = 0 }
     const coins = Math.round(this.creatureIncome(c) * BASE.retireIncomeSeconds)
     this.lastPat.delete(uidStr)
     if (s.buddy === uidStr) this.setBuddy(null)
@@ -431,8 +475,16 @@ export class Home {
     const s = this.state
     const raw = (now - s.lastSeen) / 1000
     const seconds = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), BASE.offlineCapHours * 3600) : 0
-    const coins = Math.floor(this.incomePerSecond() * seconds * BASE.offlineRate)
-    this.addCoins(coins)
+    const fm = this.featherMult()
+    let total = 0
+    let over = 0
+    for (const c of s.pens) {
+      const n = this.creatureIncome(c) * fm * seconds * BASE.offlineRate
+      total += n
+      over += this.hold(c, n)
+    }
+    const coins = Math.floor(total)
+    this.addCoins(Math.floor(over))
     const readyEggs = s.incubators.filter((_, i) => this.isReady(i, now)).length
     s.lastSeen = now
     return { seconds, coins, readyEggs }

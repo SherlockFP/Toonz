@@ -556,10 +556,15 @@ export interface SysText {
   keeps: string[]
   resets: string[]
   perks: [string, string, string]
+  /** milestone labels by id (epic ones come from milestoneEpic) */
+  milestones: Record<string, string>
+  milestoneEpic: (name: string) => string
+  milestoneToast: (label: string) => string
 }
 export const SYS: SysText = {
   unlock: {
     firstGolden: 'Sunflower beanie colour', allMeadow: 'Clover beanie colour', allMarsh: 'Puddle beanie colour',
+    'quest:colour:#ffb020': 'Marigold beanie colour',
     allWoods: 'Dusk beanie colour', allBluffs: 'Ember beanie colour', bond5: 'Cloud beanie colour', nearMiss: 'Close-call beanie colour',
     'dare:hat:bow': "Tansy's bow", 'dare:colour:#ff4d6d': 'Strawberry pink', 'dare:colour:#3fd0c9': 'Pond teal',
     'dare:hat:cap': "Bram's flat cap", 'dare:colour:#3d8bff': 'Boardwalk blue', 'dare:colour:#ffd23f': 'Mustard yellow',
@@ -589,4 +594,19 @@ export const SYS: SysText = {
   keeps: ['Book and stamps', 'Wardrobe', 'Buddy history', 'Rival stories', 'Feathers: +5% income, +2% hatch speed each'],
   resets: ['Coins and berries', 'Pens, porch and incubators', 'Village projects', 'Upgrades except Deeper Pockets and Quiet Paws', 'Open requests'],
   perks: ['The hedge gap starts trimmed', 'Start with two incubators', 'Golden eggs twice as likely'],
+  milestones: {
+    clean1: 'Unseen: 1 clean run', clean5: 'Ghost feet: 5 clean runs', clean25: 'Shadow of the valley: 25 clean runs',
+    near1: 'Phew: 1 near miss', near10: 'Cutting it fine: 10 near misses',
+    tag1: 'Tag, you are it: 1 tag', tag10: 'Playground legend: 10 tags',
+    hatch10: 'Hatched 10 creatures', hatch50: 'Hatched 50 creatures', hatch100: 'Hatched 100 creatures',
+    allMeadow: 'Every creature of the Meadow', allMarsh: 'Every creature of the Marsh', allWoods: 'Every creature of the Woods', allBluffs: 'Every creature of the Bluffs',
+    golden: 'Something shiny: a golden egg', lantern: 'Lantern Night: attended',
+    mig1: 'First Migration', mig3: 'Third Migration',
+    nick1: 'Named a creature', nick10: 'Named 10 creatures',
+    photo1: 'Say cheese: 1 photo', photo10: 'Photographer: 10 photos',
+    pat50: '50 pats', pat500: '500 pats', berry10: 'Berry arm: 10 berries thrown',
+    dare1: 'Won a dare', dare5: 'Won 5 dares',
+  },
+  milestoneEpic: (name) => `Met ${name}`,
+  milestoneToast: (label) => `Milestone: ${label}`,
 }

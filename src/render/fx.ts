@@ -245,3 +245,96 @@ export function createFx(scene: THREE.Scene): Fx {
     },
   }
 }
+
+// ---------------------------------------------------------------- juice: expanding ground rings + speed streaks
+
+export interface Juice {
+  /** flat ground ring that expands 0 -> maxR metres over dur seconds while fading */
+  ring(x: number, z: number, maxR: number, dur: number, color?: number): void
+  /** spawn speed streaks around (x,z) travelling along (dx,dz); rate = streaks per second (call every frame while fast) */
+  streaks(x: number, z: number, dx: number, dz: number, rate: number, dt: number): void
+  update(dt: number): void
+}
+
+const RINGS = 4
+const STREAKS = 16
+const STREAK_LIFE = 0.28
+
+export function createJuice(scene: THREE.Scene): Juice {
+  const ringGeo = new THREE.RingGeometry(0.86, 1, 40)
+  ringGeo.rotateX(-Math.PI / 2)
+  const rings = Array.from({ length: RINGS }, () => {
+    const mesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xf6ecd2, transparent: true, opacity: 0, depthWrite: false, fog: false }))
+    mesh.visible = false
+    mesh.renderOrder = 3
+    mesh.userData.noOutline = true
+    scene.add(mesh)
+    return { mesh, t: 1, dur: 1, r: 1 }
+  })
+  const lineGeo = new THREE.PlaneGeometry(1, 1)
+  lineGeo.rotateX(-Math.PI / 2)
+  const lines = new THREE.InstancedMesh(lineGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, fog: false }), STREAKS)
+  lines.frustumCulled = false
+  lines.visible = false
+  lines.renderOrder = 11
+  lines.userData.noOutline = true
+  scene.add(lines)
+  const st = Array.from({ length: STREAKS }, () => ({ age: 1, x: 0, y: 0, z: 0, yaw: 0, len: 1 }))
+  let cursor = 0
+  let acc = 0
+  const o = new THREE.Object3D()
+  const hide = new THREE.Matrix4().makeScale(0, 0, 0)
+
+  return {
+    ring(x, z, maxR, dur, color = 0xf6ecd2) {
+      const r = rings.find((q) => q.t >= 1) ?? rings[0]
+      r.t = 0
+      r.dur = dur
+      r.r = maxR
+      ;(r.mesh.material as THREE.MeshBasicMaterial).color.setHex(color)
+      r.mesh.position.set(x, 0.12, z)
+      r.mesh.visible = true
+    },
+    streaks(x, z, dx, dz, rate, dt) {
+      acc += rate * dt
+      while (acc >= 1) {
+        acc -= 1
+        const s = st[cursor]
+        cursor = (cursor + 1) % STREAKS
+        const side = (Math.random() - 0.5) * 2.6
+        const ahead = Math.random() * 2.4 - 0.8
+        s.x = x - dz * side + dx * ahead
+        s.z = z + dx * side + dz * ahead
+        s.y = 0.2 + Math.random() * 1.5
+        s.yaw = Math.atan2(-dz, dx) // plane long axis (x) along travel
+        s.len = 1.2 + Math.random() * 1.6
+        s.age = 0
+      }
+    },
+    update(dt) {
+      for (const r of rings) {
+        if (r.t >= 1) { r.mesh.visible = false; continue }
+        r.t = Math.min(1, r.t + dt / r.dur)
+        const e = 1 - (1 - r.t) * (1 - r.t)
+        r.mesh.scale.setScalar(Math.max(0.01, r.r * e))
+        ;(r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - r.t)
+        if (r.t >= 1) r.mesh.visible = false
+      }
+      let live = false
+      for (let i = 0; i < STREAKS; i++) {
+        const s = st[i]
+        if (s.age >= STREAK_LIFE) { if (s.age < 99) { lines.setMatrixAt(i, hide); s.age = 99 } continue }
+        live = true
+        s.age += dt
+        const k = 1 - Math.min(1, s.age / STREAK_LIFE)
+        o.position.set(s.x, s.y, s.z)
+        o.rotation.set(0, s.yaw, 0)
+        o.scale.set(s.len * k, 1, 0.05 * (0.4 + k))
+        o.updateMatrix()
+        lines.setMatrixAt(i, o.matrix)
+      }
+      lines.instanceMatrix.needsUpdate = true
+      lines.visible = live
+    },
+  }
+}

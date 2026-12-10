@@ -96,7 +96,7 @@ export function createCone(angleDeg: number): Cone {
 
 // ---------------------------------------------------------------- icon + bubble sprites
 
-export type IconKind = 'none' | 'q' | 'qs' | 'x' | 'xs' | 'z'
+export type IconKind = 'none' | 'q' | 'qs' | 'x' | 'xs' | 'z' | 'bang'
 
 function makeSprite(w: number, h: number) {
   const canvas = document.createElement('canvas')
@@ -156,6 +156,9 @@ function drawIcon(g: CanvasRenderingContext2D, kind: IconKind, meter: number) {
   } else if (kind === 'x' || kind === 'xs') {
     bubble(kind === 'x' ? '#ff3b3b' : '#ff9a3d')
     outlinedText(g, '!', 64, 68, 82, '#ffffff')
+  } else if (kind === 'bang') {
+    bubble('#ffd23f')
+    outlinedText(g, '!', 64, 68, 82, '#ff3b3b')
   } else if (kind === 'z') {
     bubble('#dfe9ff')
     outlinedText(g, 'Zzz', 64, 66, 44, '#5a4bd6', '#ffffff', 6)
@@ -242,7 +245,7 @@ export function createIndicator(height: number, size: number): Indicator {
       t += dt
       if (kind !== 'none') {
         pop = Math.min(1, pop + dt * 5)
-        const k = pop >= 1 ? 1 : 1 + 2.7 * (pop - 1) ** 3 + 1.7 * (pop - 1) ** 2 // easeOutBack
+        const k = (pop >= 1 ? 1 : 1 + 2.7 * (pop - 1) ** 3 + 1.7 * (pop - 1) ** 2) * (kind === 'bang' ? 1.3 : 1) // easeOutBack, the notice '!' a size up
         const beat = kind === 'x' ? 1 + Math.sin(t * 18) * 0.06 : 1
         icon.sprite.scale.setScalar(s * k * beat)
         icon.sprite.position.y = height + Math.sin(t * 4) * 0.12

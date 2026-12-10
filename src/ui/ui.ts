@@ -9,8 +9,11 @@ import { BIOMES, MUTATIONS } from '../data/types'
 import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
 import { SAVE_KEY, freshState } from '../game/state'
+import { sprintState } from '../entities/player'
 import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../systems/home'
+import { MILESTONES, createMilestones, milestoneLabel, milestoneProgress } from '../systems/milestones'
 import { S } from './i18n'
+import { createQuest } from './quest'
 import './ui.css'
 
 export interface UI extends System {
@@ -75,8 +78,8 @@ const keeperSvg = (kind: HatKind, col: string) => {
   return s
 }
 const fmt = (n: number): string => {
-  if (n < 10000) return String(Math.floor(n))
-  const u = ['K', 'M', 'B', 'T']
+  if (n < 1000) return String(Math.floor(n))
+  const u = ['K', 'M', 'B', 'T', 'Qa']
   let i = -1
   while (n >= 1000 && i < u.length - 1) { n /= 1000; i++ }
   return (n < 100 ? n.toFixed(1).replace(/\.0$/, '') : Math.floor(n)) + u[i]
@@ -188,8 +191,13 @@ epicChip.hidden = true
   const featherPill = h('div', 'pill sm feathers', h('span', 'em', '🪶'), featherNum)
   featherPill.hidden = true
   featherPill.title = T.feathers
-  topRow.append(coinPill, dayChip, epicChip, featherPill, buddyChip)
+  const collectBtn = h('button', 'pill sm collectall hit', icon('coin'), T.collectAll)
+  collectBtn.hidden = true
+  collectBtn.addEventListener('click', () => (home as { collectAll?: () => void }).collectAll?.())
+  topRow.append(coinPill, collectBtn, dayChip, epicChip, featherPill, buddyChip)
   tl.append(topRow, goalChip)
+  const quest = createQuest(ctx, home, tl)
+  const milestones = createMilestones(st, ev, home)
 
   const tr = h('div', 'tr hud-part')
   const mkRound = (ic: keyof typeof ICONS, label: string, kind: PanelKind, color: string) => {
@@ -300,6 +308,7 @@ epicChip.hidden = true
     }
   }
 
+  let shownCd = 0
   const updateHud = (dt: number) => {
     // coins count-up
     const diff = st.coins - shownCoins
@@ -309,6 +318,9 @@ epicChip.hidden = true
     featherPill.hidden = !(st.feathers > 0)
     setText(featherNum, String(st.feathers))
     berryBtn.classList.toggle('off', st.berries <= 0)
+    let holders = 0
+    for (const c of st.pens) if ((c.held ?? 0) >= 1) holders++
+    collectBtn.hidden = holders < 5 || st.tutorial >= 0
 
     if (st.buddy !== buddyKey) {
       buddyKey = st.buddy
@@ -355,6 +367,12 @@ epicChip.hidden = true
     const raw = it?.label
     const label = raw ? (T.actions[raw] ?? raw) : T.action
     actBtn.classList.toggle('off', !it)
+    const cd = Math.max(0, Math.min(1, sprintState.cooldown01))
+    if (cd !== shownCd) {
+      shownCd = cd
+      actBtn.classList.toggle('cool', cd > 0)
+      actBtn.style.setProperty('--cd', `${Math.round(cd * 360)}deg`)
+    }
     setText(actLabel, label)
     setText(actIcon, it ? (ACT_ICON[raw ?? ''] ?? '✨') : '·')
 
@@ -549,6 +567,7 @@ epicChip.hidden = true
     g.strokeText(d, x, y); g.fillText(d, x, y)
     g.font = `800 ${fs}px "Baloo 2", system-ui, sans-serif`
     g.strokeText('Nookhatch', x, y - fs * 0.7); g.fillStyle = '#ffc928'; g.fillText('Nookhatch', x, y - fs * 0.7)
+    st.counters.photos = (st.counters.photos ?? 0) + 1
     flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go')
     shutter.classList.remove('press'); void shutter.offsetWidth; shutter.classList.add('press')
     if (st.settings.haptics) navigator.vibrate?.(20)
@@ -586,7 +605,7 @@ epicChip.hidden = true
 
   const TABS: Record<PanelKind, [string, string][]> = {
     board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop], ['migration', T.migration]],
-    book: [['book', T.book], ['stamps', T.stamps], ['yard', T.yard]],
+    book: [['book', T.book], ['stamps', T.stamps], ['milestones', T.milestones], ['yard', T.yard]],
     settings: [],
     wardrobe: [],
   }
@@ -634,7 +653,7 @@ epicChip.hidden = true
     const t = tab[kind]
     const content =
       kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : t === 'migration' ? viewMigration() : viewShop())
-      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : viewYard())
+      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : t === 'milestones' ? viewMilestones() : viewYard())
       : kind === 'wardrobe' ? viewWardrobe()
       : viewSettings()
     body.replaceChildren(content)
@@ -649,7 +668,7 @@ epicChip.hidden = true
       + (st.coins >= BASE.berryCost ? 1 : 0)
     return [
       afford, st.berries, st.projects.length, st.requests.map((r) => r.id + r.have).join(), JSON.stringify(st.upgrades),
-      st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches,
+      st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches, st.milestones.length, st.stats.pats,
       st.feathers, st.season, st.buddy, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
     ].join('|')
   }
@@ -851,10 +870,24 @@ epicChip.hidden = true
     return row
   }
 
+  function viewMilestones() {
+    const list = h('div', 'mslist', h('div', 'small mshead', `${st.milestones.length}/${MILESTONES.length}`))
+    for (const m of MILESTONES) {
+      const done = st.milestones.includes(m.id)
+      const p = milestoneProgress(m, st)
+      const bar = h('div', 'bar', h('i'))
+      ;(bar.firstElementChild as HTMLElement).style.width = `${Math.round(p * 100)}%`
+      list.append(h('div', `msrow${done ? ' done' : ''}`, h('b', '', done ? '✓' : ''), h('span', 'mslabel', milestoneLabel(m)), bar,
+        h('small', '', `${fmt(Math.min(m.value(st), m.goal))}/${fmt(m.goal)}`)))
+    }
+    return list
+  }
+
   // ---- Yard
   /** trimmed nickname, max 14 chars; empty clears it */
   const setNick = (c: { nick?: string }, v: string) => {
     const n = v.trim().slice(0, 14)
+    if (n && !c.nick) st.counters.nicknames = (st.counters.nicknames ?? 0) + 1
     if (n) c.nick = n; else delete c.nick
     ev.emit('save', {})
   }
@@ -1106,14 +1139,43 @@ epicChip.hidden = true
     transient(h('div', `toast ${tone ?? 'info'}`, text), toasts, 2900)
   })
 
-  ev.on('coins', ({ delta, at }) => {
-    coinPill.classList.remove('bump'); void coinPill.offsetWidth; coinPill.classList.add('bump')
-    if (!at || delta <= 0 || worldLayer.children.length > 40) return
-    const s = toScreen(at.x, 1.5, at.z)
-    if (s.behind) return
-    const f = h('div', 'float', h('span', '', `+${fmt(delta)}`))
-    f.style.transform = `translate(${s.x}px, ${s.y}px)`
+  const bumpPill = () => { coinPill.classList.remove('bump'); void coinPill.offsetWidth; coinPill.classList.add('bump') }
+  /** floater sized by amount: <100 white, >=100 gold 1.25x, >=1000 outlined 1.5x */
+  const popCoins = (amount: number, x: number, y: number) => {
+    if (worldLayer.children.length > 40) return
+    const f = h('div', `float ${amount >= 1000 ? 'c2' : amount >= 100 ? 'c1' : 'c0'}`, h('span', '', `+${fmt(amount)}`))
+    f.style.transform = `translate(${x}px, ${y}px)`
     transient(f, worldLayer, 1150)
+  }
+  let lastCollect = -1e9
+  ev.on('coin:collect', ({ amount, at }) => {
+    lastCollect = performance.now()
+    bumpPill()
+    const s = at ? toScreen(at.x, 1.5, at.z) : { x: W / 2, y: H * 0.55, behind: false }
+    if (s.behind) return
+    popCoins(amount, s.x, s.y)
+    if (st.settings.reduceMotion || worldLayer.children.length > 40) return
+    const to = coinPill.getBoundingClientRect()
+    const dx = to.left + 20 - s.x, dy = to.top + to.height / 2 - s.y
+    for (let i = 0; i < Math.min(8, Math.max(1, Math.ceil(amount / 10))); i++) {
+      const c = h('div', 'flycoin', icon('coin'))
+      worldLayer.append(c)
+      const a = c.animate([
+        { transform: `translate(${s.x}px, ${s.y}px) scale(1)`, opacity: 1 },
+        { transform: `translate(${s.x + dx}px, ${s.y + dy}px) scale(.6)`, opacity: 0.9 },
+      ], { duration: 500, delay: i * 30, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'both' })
+      a.onfinish = () => c.remove()
+    }
+  })
+  ev.on('coins', ({ delta, at }) => {
+    bumpPill()
+    if (!at || delta <= 0) return
+    // a coin:collect for the same payout draws its own floater
+    setTimeout(() => {
+      if (performance.now() - lastCollect < 250) return
+      const s = toScreen(at.x, 1.5, at.z)
+      if (!s.behind) popCoins(delta, s.x, s.y)
+    }, 0)
   })
 
   // rival speech bubbles follow the keeper
@@ -1344,6 +1406,8 @@ epicChip.hidden = true
     welcomeBack,
     update(dt: number) {
       updateHud(dt)
+      quest.update()
+      milestones.update(dt)
       updateArrow()
       updateBubbles(dt)
       if (panel) {

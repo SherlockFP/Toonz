@@ -106,3 +106,7 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
 - 2026-12-10 — Round 12: four epics (Mistlewick dawn/meadow, Puddlequill shower/marsh, Lanterncub Lantern Night/woods, Starhoof night/bluffs);
   1 in 12 nest eggs while the condition holds, never otherwise. Forecast chip announces upcoming epic windows. Portraits made with ChatGPT in the
   browser (Codex quota out) using the anti-slop spec; Book now 16 species.
+- 2026-12-10 — Gap analysis (5-lens panel) → Wave A juice: notice sting (hit-stop, FOV kick, '!'), chase FOV/speed lines/shake, grab arc + bank hop
+  into the incubator, hatch ceremony v2 tiered by rarity (focus/dolly/slow-mo), coin bubbles collected by walking (never lost), number pops + fly-to-pill,
+  first-10-minutes quest strip, 31 milestones, sprint (double-tap Action). Balance: Swift Sneakers +2%/level (+4% broke catches), Grumbleram 13.5,
+  carrying dash is a 0.6 s dodge + 0.8 s stumble (net distance ~even) — berries remain the escape tool. Rejected from the panel: base raiding, spin wheels.

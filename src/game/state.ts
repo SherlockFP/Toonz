@@ -127,6 +127,8 @@ function creature(v: unknown, now: number): CreatureInstance | null {
   if (!isObj(v) || typeof v.uid !== 'string' || typeof v.defId !== 'string' || !(v.defId in CREATURE_BY_ID)) return null
   const c: CreatureInstance = { uid: v.uid, defId: v.defId, mutation: mutationOf(v.mutation), bornAt: Math.min(num(v.bornAt, now), now), bond: num(v.bond, 0) }
   if (typeof v.nick === 'string') c.nick = v.nick
+  const held = num(v.held, 0)
+  if (held > 0) c.held = held
   return c
 }
 

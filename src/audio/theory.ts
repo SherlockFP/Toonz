@@ -105,3 +105,23 @@ export const snoreVolume = (dist: number, maxDist = 30): number => {
   const k = Math.max(0, 1 - dist / maxDist)
   return k * k
 }
+
+/** Heartbeat gap (s) from guardian distance (m): 60 bpm at 20 m+, 140 bpm at 2 m. */
+export const heartbeatGapByDist = (dist: number): number => {
+  const k = Math.min(1, Math.max(0, (20 - dist) / 18))
+  return 60 / (60 + k * 80)
+}
+
+export interface Tier { inst: Inst; notes: number[]; pad: number[]; drop: boolean; sparkle: boolean }
+/** Hatch stinger recipe per rarity: pluck -> chime -> bell+pad -> bass drop+pad+sparkle. */
+export const tierSting = (rarity: string): Tier => {
+  switch (rarity) {
+    case 'uncommon': return { inst: 'bell', notes: [76, 79, 84], pad: [], drop: false, sparkle: false }
+    case 'rare': return { inst: 'bell', notes: [72, 76, 79, 84], pad: [60, 64, 67], drop: false, sparkle: false }
+    case 'epic': return { inst: 'bell', notes: [72, 76, 79, 84, 88], pad: [48, 60, 64, 67], drop: true, sparkle: true }
+    default: return { inst: 'pluck', notes: [72, 76, 79], pad: [], drop: false, sparkle: false }
+  }
+}
+
+/** Coin pickup pitch (midi): steps up a whole-tone-ish scale per coin in a streak, capped at 8. */
+export const coinMidi = (streak: number): number => 84 + [0, 2, 4, 5, 7, 9, 11, 12][Math.min(7, Math.max(0, streak - 1))]

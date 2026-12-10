@@ -1,3 +1,4 @@
+import { SNEAKERS_PER_LEVEL } from '../src/entities/player'
 // Chase fairness: a deterministic headless re-run of the guardian chase maths (see src/entities/guardian.ts, player.ts).
 // Prints a table; asserts only sanity, so retuning data never makes it brittle.
 import { describe, expect, it } from 'vitest'
@@ -11,6 +12,7 @@ const DT = 1 / 60
 const KEEPER_GAP = 0.9
 const BODY_RAD = 0.9
 const CHASED_CARRY = 0.9 // player.ts
+const SPRINT = { dur: 0.6, speed: 1.3, notice: 2, stumble: 0.8, stumbleSpeed: 0.7 } // player.ts SPRINT (carrying); guardian.ts doubles notice while a carrier dashes
 const ACCESS: Access = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap'], rival: true }
 const ANGLES = 13 // guardian starts in the rear half-plane (-90..90 deg step 15) relative to the flee direction; a guardian ahead is a sidestep, not a race
 const MAX_T = 45
@@ -18,6 +20,8 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
 
 type Route = 'exposed' | 'covered'
 interface Scenario { route: Route; berry: boolean }
+/** sprint: none, 'start' = dash the moment the egg is grabbed (doubles notice), 'chase' = dash when the guardian starts chasing */
+interface Runner { sneakers: number; sprint: 'none' | 'start' | 'chase' }
 interface Result { caught: boolean; t: number }
 
 /** nest -> straight to the route's field end -> back along the route to the fork */
@@ -39,7 +43,7 @@ function pointAt(path: Pt[], s: number): { p: Pt; dir: Pt } {
   throw new Error('unreachable')
 }
 
-function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, catchR: number): Result | null {
+function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, catchR: number, pl: Runner): Result | null {
   const b = BIOME_LAYOUT[def.biome]
   const nest = b.nest
   const path = pathFor(def, sc.route)
@@ -63,10 +67,14 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
   let berryThrown = false
   let player: Pt = { x: nest.x, z: nest.z }
   let chased = false
+  let chaseT = -1
 
   for (let t = 0; t < MAX_T; t += DT) {
     // ---- player: runs the route at a fixed speed (a seen runner never gets to sneak)
-    const spd = MOVE.run * (chased ? CHASED_CARRY : MOVE.carryFactor)
+    const sprinting = pl.sprint === 'start' ? t < SPRINT.dur : pl.sprint === 'chase' && chaseT >= 0 && t - chaseT < SPRINT.dur
+    const st0 = pl.sprint === 'start' ? 0 : chaseT
+    const stumbling = !sprinting && pl.sprint !== 'none' && st0 >= 0 && t - st0 >= SPRINT.dur && t - st0 < SPRINT.dur + SPRINT.stumble
+    const spd = MOVE.run * (1 + SNEAKERS_PER_LEVEL * pl.sneakers) * (chased ? CHASED_CARRY : MOVE.carryFactor) * (sprinting ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1)
     s += spd * DT
     const pa = pointAt(path, s)
     player = pa.p
@@ -118,11 +126,12 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
       const seen = dist(player, nest) <= def.leash && visibleGeom(g, g.facing, player, range, def.viewAngleDeg, false) && lineOfSight(g.x, g.z, player.x, player.z)
       if (seen) {
         state = 'notice'
-        notice = stepNotice(notice, DT, true, noticeRate(def.noticeSeconds, 0, true, pd, range))
+        notice = stepNotice(notice, DT, true, noticeRate(def.noticeSeconds, 0, true, pd, range) * (pl.sprint === 'start' && sprinting ? SPRINT.notice : 1))
         g.facing = turnToward(g.facing, yawOf(player.x - g.x, player.z - g.z), 6 * DT)
         if (notice >= 1) {
           state = 'chase'
           chased = true
+          chaseT = t
           noLos = 0
           wind = def.trait === 'charger' ? 0.4 : 0
         }
@@ -172,7 +181,7 @@ const SCENARIOS: Record<string, Scenario> = {
 const SHIPPED = { catchR: 1.0, speed: {} as Record<string, number> }
 const RECOMMENDED = { catchR: 1.3, speed: { motherClover: 8.0, oldPondmaw: 10.0, hushwing: 7.9, grumbleram: 12.5 } as Record<string, number> }
 
-function table(title: string, cfg: { catchR: number; speed: Record<string, number> }): string[] {
+function table(title: string, cfg: { catchR: number; speed: Record<string, number> }, pl: Runner = { sneakers: 0, sprint: 'none' }): string[] {
   const lines = [`${title}: catch radius ${cfg.catchR}, carry ${(MOVE.run * MOVE.carryFactor).toFixed(2)} m/s (chased ${(MOVE.run * CHASED_CARRY).toFixed(2)}), ${ANGLES} rear-half bearings, catch% / mean seconds to resolution`]
   lines.push('guardian        spd leash | D | ' + Object.keys(SCENARIOS).join(' | '))
   for (const base of GUARDIANS) {
@@ -183,7 +192,7 @@ function table(title: string, cfg: { catchR: number; speed: Record<string, numbe
         let n = 0
         let tt = 0
         for (let i = 0; i < ANGLES; i++) {
-          const r = simulate(def, d0, ((i - (ANGLES - 1) / 2) * Math.PI) / 12, sc, cfg.catchR)
+          const r = simulate(def, d0, ((i - (ANGLES - 1) / 2) * Math.PI) / 12, sc, cfg.catchR, pl)
           if (!r) continue
           n++
           if (r.caught) caught++
@@ -200,6 +209,20 @@ function table(title: string, cfg: { catchR: number; speed: Record<string, numbe
 describe('chase fairness', () => {
   it('prints catch rates per guardian, start distance and route', () => {
     const out = [...table('SHIPPED', SHIPPED), '', ...table('RECOMMENDED', RECOMMENDED)]
+    // the shipped speeds (guardian.ts / creatures.ts) with the new runner kit
+    const live = { catchR: 1.3, speed: {} as Record<string, number> }
+    const kits: [string, Runner][] = [
+      ['LIVE sneakers 0', { sneakers: 0, sprint: 'none' }],
+      ['LIVE sneakers 2', { sneakers: 2, sprint: 'none' }],
+      ['LIVE sneakers 3 + sprint when chased', { sneakers: 3, sprint: 'chase' }],
+      ['LIVE sneakers 5', { sneakers: 5, sprint: 'none' }],
+      ['LIVE sneakers 5 + sprint on grab', { sneakers: 5, sprint: 'start' }],
+      ['LIVE sneakers 5 + sprint when chased', { sneakers: 5, sprint: 'chase' }],
+    ]
+    for (const [name, pl] of kits) out.push('', ...table(name, live, pl))
+    // candidate: guardians ~15% faster so the top upgrade tier still leaves them ahead of a sneakers-5 runner
+    const fast = { catchR: 1.3, speed: { motherClover: 9.2, oldPondmaw: 11.5, hushwing: 9.0, grumbleram: 14.5 } as Record<string, number> }
+    out.push('', ...table('CANDIDATE guardians +15%, sneakers 5', fast, { sneakers: 5, sprint: 'none' }), '', ...table('CANDIDATE guardians +15%, sneakers 5 + sprint when chased', fast, { sneakers: 5, sprint: 'chase' }))
     console.log(['', ...out].join(String.fromCharCode(10)))
     expect(out.length).toBeGreaterThan(20)
   }, 60000)

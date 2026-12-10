@@ -77,7 +77,7 @@ function simulate(seed: number, needHatches = NEED_HATCHES): Result {
   const rng = new Rng(seed)
   const state = freshState(T0)
   const events = new Events<GameEvents>()
-  const home = new Home(state, events, new Rng(seed * 7 + 1))
+  const home = new Home(state, events, new Rng(seed * 7 + 1), { autoCollect: true })
   const res: Result = {
     seed, fundable: {}, hatchesMet: {}, coinsMet: {}, funded: {}, hatch25: Infinity, migration: Infinity, snaps: [], runs: 0, requestCoins: 0, totalEarned: 0,
     upgrades: state.upgrades,

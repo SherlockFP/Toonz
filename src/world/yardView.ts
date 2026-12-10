@@ -128,7 +128,27 @@ function updatePet(ctx: Ctx, p: Pet, dt: number): void {
 // ---------------------------------------------------------------- incubators
 
 interface Shell { mesh: THREE.Mesh; vel: THREE.Vector3; spin: number; rest: number }
-interface Ceremony { t: number; cracked: boolean; pop: Pet | null; shells: Shell[]; egg: EggData; crack: () => void; cleanup: () => void }
+interface Ceremony {
+  t: number
+  cracked: boolean
+  pop: Pet | null
+  shells: Shell[]
+  egg: EggData
+  /** 0 common, 1 uncommon, 2 rare, 3 epic / golden / any mutation */
+  tier: number
+  tint: string
+  focus: THREE.Vector3
+  glow: number
+  burst2: boolean
+  crack: () => void
+  cleanup: () => void
+}
+
+const PRE = 0.8
+/** four wobbles: start and duration in seconds, the period shrinks 120 -> 60 ms */
+const WOBBLES: readonly (readonly [number, number])[] = [[0, 0.12], [0.26, 0.1], [0.46, 0.08], [0.62, 0.06]]
+const TINTS: Record<string, string> = { common: '#fff2a8', uncommon: '#8dffb0', rare: '#7cc4ff', epic: '#d08cff' }
+const tierOf = (e: EggData) => (e.mutation !== 'plain' || e.rarity === 'epic' ? 3 : e.rarity === 'rare' ? 2 : e.rarity === 'uncommon' ? 1 : 0)
 
 interface Slot {
   i: number
@@ -444,7 +464,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
     chipPet = best
     chip.visible = !!best
     if (!best) return
-    chip.position.set(best.holder.position.x, 1.95 * best.baseScale, best.holder.position.z)
+    // lift the chip clear of a coin bubble
+    chip.position.set(best.holder.position.x, 1.95 * best.baseScale + (Math.floor(state.pens.find((c) => c.uid === best!.uid)?.held ?? 0) >= 1 ? 0.5 : 0), best.holder.position.z)
     const nm = best.nick ?? best.def.name
     const key = best.uid + nm + fmtN(incomeOf(best))
     if (key === chipKey) return
@@ -520,12 +541,48 @@ export function createYardView(ctx: Ctx, home: Home): System {
   }
 
   // ---- hatch ceremony
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }))
+  flash.renderOrder = 30
+  flash.visible = false
+  const lightShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 0.9, 7, 14, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#fff6c0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+  )
+  lightShaft.visible = false
+  root.add(flash, lightShaft)
+  const fl = { t: 1, dur: 1, s0: 1, s1: 1 }
+  let shaftT = 1
+  const doFlash = (x: number, y: number, z: number, color: string, dur: number, s0: number, s1: number) => {
+    flash.position.set(x, y, z)
+    flash.material.color.set(color)
+    fl.t = 0; fl.dur = dur; fl.s0 = s0; fl.s1 = s1
+  }
+  const stepFx = (dt: number) => {
+    fl.t += dt
+    const k = fl.t / fl.dur
+    flash.visible = k < 1
+    if (flash.visible) { flash.material.opacity = 1 - k; flash.scale.setScalar(fl.s0 + (fl.s1 - fl.s0) * k) }
+    shaftT += dt
+    const sk = shaftT / 0.3
+    lightShaft.visible = sk < 1
+    if (lightShaft.visible) { lightShaft.material.opacity = 0.4 * (1 - sk); lightShaft.scale.set(1 + sk * 0.3, 1, 1 + sk * 0.3) }
+  }
+
   const startCeremony = (slot: Slot, egg: EggData) => {
     const def = CREATURE_BY_ID[egg.creatureId]
     const shells: Shell[] = []
-    const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, crack: () => {}, cleanup: () => {} }
+    const tier = tierOf(egg)
+    const tint = egg.mutation === 'golden' ? '#ffd23f' : TINTS[egg.rarity] ?? TINTS.common
+    const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, tier, tint, focus: new THREE.Vector3(slot.x, 0, slot.z), glow: 0, burst2: false, crack: () => {}, cleanup: () => {} }
     slot.cer = cer
-    const crack = () => {
+    ctx.events.emit('hatch:begin', { slot: slot.i, rarity: egg.rarity, mutation: egg.mutation })
+    const burst = (n: number) => {
+      const at = tmp.set(slot.x, 0.7, slot.z)
+      ctx.fx.burst('confetti', at, n)
+      ctx.fx.burst('sparkle', at, Math.ceil(n / 2))
+      ctx.fx.burst('stars', at, 6)
+    }
+    cer.crack = () => {
       cer.cracked = true
       if (slot.egg) slot.egg.visible = false
       const [c0, c1] = def?.eggColors ?? ['#fff6e0', '#ff9a3c']
@@ -537,13 +594,22 @@ export function createYardView(ctx: Ctx, home: Home): System {
         root.add(m)
         return m
       }
-      const topM = half(true, c0)
-      const botM = half(false, c1)
-      shells.push({ mesh: topM, vel: new THREE.Vector3(0.9, 3.4, 0.5), spin: 5, rest: 0.18 }, { mesh: botM, vel: new THREE.Vector3(-0.5, 1.2, 0.4), spin: -3, rest: 0.1 })
-      const at = tmp.set(slot.x, 0.7, slot.z)
-      ctx.fx.burst('confetti', at, 28)
-      ctx.fx.burst('sparkle', at, 14)
-      ctx.fx.burst('stars', at, 6)
+      shells.push(
+        { mesh: half(true, c0), vel: new THREE.Vector3(0.9, 3.4, 0.5), spin: 5, rest: 0.18 },
+        { mesh: half(false, c1), vel: new THREE.Vector3(-0.5, 1.2, 0.4), spin: -3, rest: 0.1 },
+      )
+      burst(28)
+      doFlash(slot.x, 0.8, slot.z, '#ffffff', 0.08, 14, 14)
+      ctx.cam.hitstop(60)
+      if (tier >= 1) for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2
+        ctx.fx.burst('sparkle', tmp.set(slot.x + Math.cos(a) * 1.1, 0.8, slot.z + Math.sin(a) * 1.1), 2)
+      }
+      if (tier === 2) { lightShaft.position.set(slot.x, 3.5, slot.z); shaftT = 0 }
+      if (tier === 3) {
+        ctx.cam.slowmo(700, 0.3)
+        doFlash(slot.x, 0.9, slot.z, tint, 0.45, 3, 20)
+      }
       if (def) cer.pop = makePet(root, shimmers, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z })
       if (cer.pop) {
         cer.pop.rig.setMood('happy')
@@ -551,57 +617,83 @@ export function createYardView(ctx: Ctx, home: Home): System {
         cer.pop.yaw = 0
       }
     }
-    const finish = () => {
+    cer.cleanup = () => {
       for (const s of shells) { root.remove(s.mesh); s.mesh.geometry.dispose() }
       if (cer.pop) drop(cer.pop)
       slot.cer = null
+      slot.glow.material.color.set('#ffffff')
+      if (!slots.some((x) => x.cer)) ctx.cam.focus(null)
       const at = cer.pop?.holder.position
       if (at) pending.push({ x: at.x, z: at.z, at: ctx.time })
       const before = state.pens.length + state.porch.length
       const got = home.hatch(slot.i, Date.now())
       if (!got || state.pens.length + state.porch.length === before) pending.length = 0
     }
-    cer.cleanup = finish
-    cer.crack = crack
   }
 
   const updateCeremony = (slot: Slot, dt: number) => {
     const cer = slot.cer!
     cer.t += dt
+    ctx.cam.focus(cer.focus, 0.6)
+    ctx.cam.dolly(0.25)
     if (!cer.cracked) {
-      if (cer.t >= 0.8) cer.crack()
+      if (cer.t >= PRE) cer.crack()
       else if (slot.egg) {
-        const k = cer.t / 0.8
-        slot.egg.rotation.z = Math.sin(cer.t * 70) * (0.12 + k * 0.3)
-        slot.egg.rotation.x = Math.cos(cer.t * 53) * 0.1 * k
-        const s = 1 + k * 0.12
-        slot.egg.scale.set(s, s * (1 + Math.sin(cer.t * 40) * 0.04), s)
+        const k = cer.t / PRE
+        let ang = 0
+        WOBBLES.forEach(([st, dur], i) => {
+          const w = (cer.t - st) / dur
+          if (w >= 0 && w < 1) ang = Math.sin(w * Math.PI * 2) * (0.16 + i * 0.07)
+        })
+        slot.egg.position.y = 0.48
+        slot.egg.rotation.z = ang
+        slot.egg.rotation.x = 0
+        const s = 1 + k * 0.1
+        slot.egg.scale.set(s, s, s)
+        // crack glow in the rarity colour at 40% and 70% of the build-up
+        cer.glow += ((k >= 0.7 ? 1 : k >= 0.4 ? 0.5 : 0) - cer.glow) * Math.min(1, dt * 18)
+        const g = slot.glow
+        g.visible = true
+        g.material.color.set(cer.tint)
+        g.material.opacity = 0.3 + cer.glow * 0.7
+        g.scale.setScalar(2.4 + cer.glow * 1.2)
       }
       return
     }
-    const u = cer.t - 0.8
+    const u = cer.t - PRE
+    const end = cer.tier === 3 ? 1.6 : 0.6
+    slot.glow.visible = false
+    if (cer.tier === 2 && !cer.burst2 && u >= 0.38) {
+      cer.burst2 = true
+      ctx.fx.burst('confetti', tmp.set(slot.x, 0.9, slot.z), 20)
+      ctx.fx.burst('sparkle', tmp.set(slot.x, 0.9, slot.z), 12)
+    }
     for (const s of cer.shells) {
       s.vel.y -= 11 * dt
       s.mesh.position.addScaledVector(s.vel, dt)
       if (s.mesh.position.y < s.rest) { s.mesh.position.y = s.rest; s.vel.set(0, 0, 0); s.spin *= 0.8 }
       s.mesh.rotation.z += s.spin * dt
-      const sc = clamp01((1.7 - cer.t) / 0.4)
+      const sc = clamp01((end - u) / 0.4)
       s.mesh.scale.set(sc, sc * 1.3, sc)
     }
     const p = cer.pop
     if (p) {
-      // jump out (stretch) -> land (squash) -> two happy hops
       let y = 0
       let sy = 1
-      if (u < 0.45) { const k = u / 0.45; y = Math.sin(k * Math.PI) * 1.0; sy = 1 + 0.3 * Math.sin(k * Math.PI) }
-      else if (u < 0.6) { sy = 1 - 0.3 * Math.sin(((u - 0.45) / 0.15) * Math.PI) }
-      else { const k = ((u - 0.6) % 0.4) / 0.4; y = Math.sin(k * Math.PI) * 0.3 * (1 - (u - 0.6) / 0.9); sy = 1 + 0.08 * Math.sin(k * Math.PI) }
+      if (cer.tier === 3) {
+        // three squash-bounces, each lower than the last, then settle
+        const n = Math.min(2, Math.floor(u / 0.45))
+        const k = u < 1.35 ? (u - n * 0.45) / 0.45 : 0
+        y = u < 1.35 ? Math.sin(k * Math.PI) * (1.1 - n * 0.3) : 0
+        sy = 1 + (u < 1.35 ? 0.28 * Math.sin(k * Math.PI) - 0.3 * Math.max(0, 1 - Math.min(k, 1 - k) / 0.12) : 0)
+      } else if (u < 0.45) { const k = u / 0.45; y = Math.sin(k * Math.PI) * 1.0; sy = 1 + 0.3 * Math.sin(k * Math.PI) }
+      else sy = 1 - 0.3 * Math.sin(Math.min(1, (u - 0.45) / 0.15) * Math.PI)
       p.holder.position.y = y
       p.holder.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy))
       p.holder.rotation.y = Math.sin(u * 8) * 0.35
       p.rig.update(dt, 0)
     }
-    if (cer.t >= 1.7) cer.cleanup()
+    if (u >= end) cer.cleanup()
   }
 
   // ---- interactions
@@ -644,6 +736,93 @@ export function createYardView(ctx: Ctx, home: Home): System {
       },
     }
   })
+
+  // ---- coin bubbles: one instanced draw for every bubble and for the coins flying to the player
+  const BUB_MAX = 24
+  const FLY_MAX = 24
+  const bubbles = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(1, 10, 8),
+    new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.88, depthWrite: false }),
+    BUB_MAX + FLY_MAX,
+  )
+  bubbles.frustumCulled = false
+  bubbles.renderOrder = 3
+  bubbles.count = 0
+  root.add(bubbles)
+  const flyers: { t: number; x: number; y: number; z: number }[] = []
+  const amtCanvas = document.createElement('canvas')
+  amtCanvas.width = 192
+  amtCanvas.height = 80
+  const amtTex = new THREE.CanvasTexture(amtCanvas)
+  amtTex.colorSpace = THREE.SRGBColorSpace
+  const amt = new THREE.Sprite(new THREE.SpriteMaterial({ map: amtTex, transparent: true, depthTest: false, depthWrite: false }))
+  amt.scale.set(1.2, 0.5, 1)
+  amt.renderOrder = 22
+  amt.visible = false
+  root.add(amt)
+  let amtKey = ''
+  const COLLECT_R = 1.2
+  const SHOW_R = 5
+  const bm = new THREE.Matrix4()
+  const updateBubbles = (dt: number, photo: boolean) => {
+    let n = 0
+    let near: { x: number; y: number; z: number; held: number; uid: string; r: number } | null = null
+    let nd = SHOW_R
+    const pp = ctx.player.pos
+    for (const c of state.pens) {
+      const p = pets.get(c.uid)
+      const held = Math.floor(c.held ?? 0)
+      if (!p || p.stamp !== frame || held < 1 || photo) continue
+      const px = p.holder.position.x
+      const pz = p.holder.position.z
+      const d = Math.hypot(pp.x - px, pp.z - pz)
+      const k = clamp01(held / Math.max(1, home.heldCap(c)))
+      const r = (0.16 + 0.26 * k) * (k > 0.95 ? 1 + Math.sin(ctx.time * 9) * 0.07 : 1)
+      const y = 1.3 * p.baseScale + 0.1 + Math.sin(ctx.time * 2.4 + hash(c.uid)) * 0.06
+      if (d < COLLECT_R) {
+        if (home.collect(c.uid, { x: px, z: pz }) > 0) {
+          for (let i = 0, m = Math.min(6, 2 + Math.floor(Math.log10(held + 1) * 2)); i < m && flyers.length < FLY_MAX; i++) flyers.push({ t: -i * 0.06, x: px, y, z: pz })
+          ctx.fx.burst('sparkle', tmp.set(px, y, pz), 4)
+        }
+        continue
+      }
+      if (n < BUB_MAX) {
+        bm.makeScale(r, r, r)
+        bm.setPosition(px, y, pz)
+        bubbles.setMatrixAt(n++, bm)
+      }
+      if (d < nd) { nd = d; near = { x: px, y, z: pz, held, uid: c.uid, r } }
+    }
+    for (let i = flyers.length - 1; i >= 0; i--) {
+      const f = flyers[i]
+      f.t += dt / 0.55
+      if (f.t >= 1) { flyers.splice(i, 1); continue }
+      if (f.t < 0) continue
+      const e = f.t * f.t
+      const sc = 0.12 * (1 - 0.4 * f.t)
+      bm.makeScale(sc, sc, sc)
+      bm.setPosition(f.x + (pp.x - f.x) * e, f.y + (pp.y + 1 - f.y) * e + Math.sin(f.t * Math.PI) * 0.7, f.z + (pp.z - f.z) * e)
+      bubbles.setMatrixAt(n++, bm)
+    }
+    bubbles.count = n
+    bubbles.instanceMatrix.needsUpdate = true
+    amt.visible = !!near
+    if (!near) return
+    amt.position.set(near.x, near.y, near.z)
+    const key = near.uid + fmtN(near.held)
+    if (key === amtKey) return
+    amtKey = key
+    const g = amtCanvas.getContext('2d')!
+    g.clearRect(0, 0, 192, 80)
+    g.fillStyle = 'rgba(43,29,58,0.9)'
+    g.beginPath(); g.roundRect(6, 8, 180, 64, 32); g.fill()
+    g.font = 'bold 36px sans-serif'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillStyle = '#ffd23f'
+    g.fillText('+' + fmtN(near.held), 96, 42, 160)
+    amtTex.needsUpdate = true
+  }
 
   // ---- per frame
   const slotUpdate = (s: Slot, dt: number, now: number, owned: boolean) => {
@@ -790,6 +969,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
         chip.visible = sign.visible = penTag.spr.visible = incTag.spr.visible = false
         for (const s of slots) s.label.visible = s.ring.visible = s.sale.visible = false
       }
+      stepFx(dt)
+      updateBubbles(dt, photo)
       shadows.instanceMatrix.needsUpdate = true
       firstSync = false
       pensSet.flush()

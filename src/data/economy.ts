@@ -42,7 +42,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     cost: (l) => Math.round(100 * Math.pow(3, l)) },
   paws: { id: 'paws', name: 'Quiet Paws', blurb: 'Guardians take longer to notice you.', maxLevel: 5,
     cost: (l) => Math.round(120 * Math.pow(3, l)) },
-  sneakers: { id: 'sneakers', name: 'Swift Sneakers', blurb: 'Run 4% faster per level. Guardians still run faster.', maxLevel: 5,
+  sneakers: { id: 'sneakers', name: 'Swift Sneakers', blurb: 'Run 2% faster per level. Guardians still run faster.', maxLevel: 5,
     cost: (l) => Math.round(400 * Math.pow(4.5, l)) },
   pockets: { id: 'pockets', name: 'Deeper Pockets', blurb: 'Carry one more berry.', maxLevel: 3,
     cost: (l) => Math.round(80 * Math.pow(4, l)) },

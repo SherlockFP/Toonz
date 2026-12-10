@@ -8,10 +8,11 @@ import { RIVAL_INFO, RIVAL_STORY, SYS } from '../data/text'
 import type { BiomeId, DayPhase, EggData, MutationId, Rarity, RivalId } from '../data/types'
 import { BIOMES } from '../data/types'
 import { buildEgg } from '../entities/eggModel'
+import { createJuice } from '../render/fx'
 import type { Ctx, Keeper, System } from '../game/context'
 import type { GameState } from '../game/state'
 import { createFestival, FESTIVAL_REFILL_MULT, FESTIVAL_STARRY_MULT } from './festival'
-import { BIOME_GATE, BIOME_LAYOUT, moveWithin, onMat, walkable } from '../game/layout'
+import { BIOME_GATE, BIOME_LAYOUT, moveWithin, onMat, walkable, YARDS } from '../game/layout'
 
 export interface NestInfo { id: string; biome: BiomeId; pos: THREE.Vector3; eggs: EggData[] }
 export interface LooseEgg { egg: EggData; nestId: string; pos: THREE.Vector3; age: number }
@@ -118,7 +119,13 @@ interface Rec {
   loose: LooseEgg | null
   run: RunState | null
   fl: Flight | null
+  /** grab juice: the egg arcs from the nest to the keeper's hands before the rig takes it */
+  arc: { t: number; from: THREE.Vector3; k: Keeper } | null
 }
+/** banked egg hopping to its incubator (visual only; the rec is already gone) */
+interface Hop { mesh: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number }
+const ARC_S = 0.25
+const HOP_S = 0.9
 interface NestRt { info: NestInfo; slots: (string | null)[]; spots: THREE.Vector3[]; timer: number }
 
 function ribbonDecor(colour: number): THREE.Group {
@@ -160,6 +167,9 @@ export function createEggSystem(ctx: Ctx): EggSystem {
   let runawayTimer = -1
   let runawayId: string | null = null
   let dare: DareInfo | null = null
+  const juice = createJuice(scene)
+  const hops: Hop[] = []
+  let dollyT = 0
   let beam: THREE.Mesh | null = null
   let ribbon: THREE.Group | null = null
 
@@ -167,7 +177,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     const mesh = buildEgg(egg, 1.1)
     mesh.position.copy(at)
     scene.add(mesh)
-    const rec: Rec = { egg, mesh, state, nestId, slot, phase: rng.range(0, 6.28), pop: 0, squash: 0, loose: null, run: null, fl: null }
+    const rec: Rec = { egg, mesh, state, nestId, slot, phase: rng.range(0, 6.28), pop: 0, squash: 0, loose: null, run: null, fl: null, arc: null }
     recs.set(egg.id, rec)
     return rec
   }
@@ -354,6 +364,12 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     // a loose egg dropped by a tag is the same run: a guardian sighting still counts
     if (fromNest) k.seenThisRun = false
     ctx.fx.burst('sparkle', rec.mesh.position, 4)
+    if (k.id === 'player') {
+      rec.arc = { t: 0, from: rec.mesh.position.clone(), k }
+      ctx.fx.burst('leaves', rec.mesh.position, 3) // nest puff
+      juice.ring(rec.mesh.position.x, rec.mesh.position.z, 1.4, 0.3)
+      ctx.cam.hitstop(60)
+    }
     events.emit('egg:grab', { who: k.id, egg: rec.egg, nestId: rec.nestId, at: { x: k.pos.x, z: k.pos.z } })
     return true
   }
@@ -364,6 +380,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     if (!egg || !rec) return
     k.carrying = null
     k.carryNest = null
+    rec.arc = null
     // listeners (rigs) let go of the mesh first; only then do we put it back in the scene
     events.emit('egg:drop', { who: k.id, egg, at: { x: k.pos.x, z: k.pos.z }, reason })
     scene.add(rec.mesh)
@@ -409,12 +426,28 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     const rec = recs.get(egg.id)
     k.carrying = null
     k.carryNest = null
-    events.emit('egg:bank', { who: k.id, egg, clean: !k.seenThisRun })
+    const clean = !k.seenThisRun
+    events.emit('egg:bank', { who: k.id, egg, clean })
     ctx.fx.burst('confetti', k.pos, 18)
     if (rec) {
       releaseSlot(rec)
-      rec.mesh.removeFromParent()
       recs.delete(egg.id)
+      if (k.id === 'player') {
+        // hop to the incubator that took it (home fills it synchronously in the event above), else the first one
+        const inc = YARDS.player.incubators
+        const i = Math.max(0, ctx.state.incubators.findIndex((x) => x.egg?.id === egg.id))
+        const at = inc[Math.min(i, inc.length - 1)]
+        rec.arc = null
+        scene.add(rec.mesh)
+        rec.mesh.rotation.set(0, 0, 0)
+        rec.mesh.scale.setScalar(1)
+        rec.mesh.position.set(k.pos.x, 1.2, k.pos.z)
+        hops.push({ mesh: rec.mesh, from: rec.mesh.position.clone(), to: new THREE.Vector3(at.x, 0.9, at.z), t: 0 })
+        ctx.cam.hitstop(100)
+        dollyT = 0.4
+        juice.ring(k.pos.x, k.pos.z, 3, 0.35)
+        if (clean) for (let y = 0; y < 5; y++) ctx.fx.burst('sparkle', new THREE.Vector3(k.pos.x, y * 0.6, k.pos.z), 3)
+      } else rec.mesh.removeFromParent()
     }
     if (dare?.eggId === egg.id) finishDare(k.id === 'player')
     delete egg.ribbon
@@ -514,7 +547,17 @@ export function createEggSystem(ctx: Ctx): EggSystem {
   // ---------------------------------------------------------------- per frame
   const animate = (rec: Rec, dt: number, time: number) => {
     const m = rec.mesh
-    if (rec.state === 'carried') return
+    if (rec.state === 'carried') {
+      const a = rec.arc
+      if (a) {
+        a.t += dt / ARC_S
+        const u = Math.min(1, a.t)
+        m.position.set(a.from.x + (a.k.pos.x - a.from.x) * u, a.from.y + (1.3 - a.from.y) * u + 1.1 * 4 * u * (1 - u), a.from.z + (a.k.pos.z - a.from.z) * u)
+        m.rotation.z = Math.sin(u * Math.PI) * 0.6
+        if (u >= 1) rec.arc = null
+      }
+      return
+    }
     if (m.parent !== scene) scene.add(m)
     let rx = 0
     let rz = 0
@@ -617,6 +660,24 @@ export function createEggSystem(ctx: Ctx): EggSystem {
 
     for (const k of ctx.keepers) if (k.carrying && onMat(k.id, k.pos.x, k.pos.z)) bank(k)
 
+    juice.update(dt)
+    if (dollyT > 0) { dollyT -= dt; ctx.cam.dolly(0.06) }
+    for (let i = hops.length - 1; i >= 0; i--) {
+      const h = hops[i]
+      h.t += dt / HOP_S
+      const u = Math.min(1, h.t)
+      const w = Math.abs(Math.sin(Math.PI * 2 * u)) * (1 - 0.5 * u) // two hops
+      h.mesh.position.set(h.from.x + (h.to.x - h.from.x) * u, h.from.y + (h.to.y - h.from.y) * u + 1.1 * w, h.from.z + (h.to.z - h.from.z) * u)
+      const sq = Math.max(0, 1 - w * 4) * 0.3 // squash at ground contact, stretch in the air
+      const st = w * 0.2
+      h.mesh.scale.set(1 + sq - st * 0.5, 1 - sq + st, 1 + sq - st * 0.5)
+      if (u >= 1) {
+        hops.splice(i, 1)
+        ctx.fx.burst('sparkle', h.to, 6)
+        h.mesh.removeFromParent()
+      }
+    }
+
     if (dare) {
       const d = dare
       const rec = recs.get(d.eggId)
@@ -635,7 +696,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     grab,
     drop,
     nearest,
-    meshOf: (id) => recs.get(id)?.mesh ?? null,
+    meshOf: (id) => { const r = recs.get(id); return r && !r.arc ? r.mesh : null },
     get dare() { return dare },
     get festival() { return festival.on },
     startDare,

@@ -18,7 +18,7 @@ export interface KeeperRig {
   update(dt: number, s: KeeperAnimState): void
   /** parent an egg mesh into the arms (null clears) */
   setCarried(egg: THREE.Object3D | null): void
-  emote(kind: 'happy' | 'shock' | 'whistle' | 'wave' | 'dizzy'): void
+  emote(kind: 'happy' | 'shock' | 'whistle' | 'wave' | 'dizzy' | 'flop'): void
   /** free the rig's geometry (materials and the egg-rim shell are shared); detaches any carried egg first */
   dispose(): void
 }
@@ -211,7 +211,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     const sw = Math.sin(ph)
 
     // emote channels
-    let eY = 0, eSq = 0, armUp = 0, armOut = 0, eyeW = 1, mouthO = 0, hTilt = 0, hPitch = 0, bPitch = 0, wave = 0, armBack = 0
+    let flop = 0, eY = 0, eSq = 0, armUp = 0, armOut = 0, eyeW = 1, mouthO = 0, hTilt = 0, hPitch = 0, bPitch = 0, wave = 0, armBack = 0
     let dz = s.stunned
     if (em) {
       em.t += dt
@@ -225,6 +225,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
           case 'whistle': mouthO = 0.8 * (Math.sin(p * 30) > -0.4 ? 1 : 0.4) * Math.min(1, env * 3); hTilt = 0.25 * env; armBack = 0.7 * env; hPitch = -0.12 * env; break
           case 'wave': wave = env; mouthO = 0.4 * env; hTilt = 0.1 * env; break
           case 'dizzy': dz = true; break
+          case 'flop': flop = p < 0.3 ? Math.sin((p / 0.3) * Math.PI * 0.5) : 1 - Math.max(0, (p - 0.75) / 0.25); dz = p > 0.35; break // topple sideways, lie a beat, then the dizzy sway
         }
       }
     }
@@ -233,8 +234,8 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     const bob = Math.abs(sw) * (fast ? 0.07 : sneak ? 0.015 : 0.04) * am
     const breathe = Math.sin(t * 2.4) * 0.014
     const crY = -crouch * 0.24 - (sneak ? 0.07 * am : 0)
-    hips.position.set(0, bob + crY + eY, 0)
-    hips.rotation.set((fast ? 0.12 : sneak ? 0.16 : 0.05) * am + bPitch + crouch * 0.22 + carryK * -0.12 * am, 0, dz ? Math.sin(t * 7) * 0.1 : -sw * 0.04 * am)
+    hips.position.set(0, bob + crY + eY - flop * 0.3, 0)
+    hips.rotation.set((fast ? 0.12 : sneak ? 0.16 : 0.05) * am + bPitch + crouch * 0.22 + carryK * -0.12 * am, 0, (dz ? Math.sin(t * 7) * 0.1 : -sw * 0.04 * am) + flop * 1.35)
     const sy = 1 + breathe + eSq - crouch * 0.12 + (fast ? Math.cos(ph * 2) * 0.03 * am : 0)
     hips.scale.set(1 / Math.sqrt(Math.max(0.5, sy)), sy, 1 / Math.sqrt(Math.max(0.5, sy)))
 
@@ -276,7 +277,8 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     if (scarfTail) { scarfTail.rotation.x = 0.1 + 0.55 * am + Math.sin(t * 9) * 0.1 * am; scarfTail.rotation.z = Math.sin(ph * 0.5) * 0.15 * am }
     for (let i = 0; i < braids.length; i++) { braids[i].rotation.x = 0.12 + (-0.35 + sw * 0.6 * (i ? -1 : 1) * 0.5 + Math.abs(sw) * 0.3) * am + Math.sin(t * 2 + i) * 0.03; braids[i].rotation.z = (i ? -1 : 1) * (0.06 + Math.sin(ph * 0.5) * 0.25 * am) }
     // the egg bobs a little with each step
-    carry.position.y = 0.95 + Math.abs(sw) * 0.03 * am
+    carry.position.y = 0.95 + Math.abs(sw) * 0.06 * am
+    carry.rotation.z = sw * 0.07 * am
     carry.scale.setScalar(1.65 * (1 + Math.sin(t * 3) * 0.01))
   }
 
@@ -291,7 +293,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       if (egg) { egg.position.set(0, 0, 0); egg.rotation.set(0, 0, 0); carry.add(egg) }
     },
     emote(kind) {
-      const dur = { happy: 0.75, shock: 0.9, whistle: 1.2, wave: 1.5, dizzy: 1.6 }[kind]
+      const dur = { happy: 0.75, shock: 0.9, whistle: 1.2, wave: 1.5, dizzy: 1.6, flop: 0.55 }[kind]
       em = { kind, t: 0, dur }
     },
     dispose() {

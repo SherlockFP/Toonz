@@ -11,6 +11,7 @@ import { effectiveRange, napScale, noticeRate, registerGuardian, stepNotice, tur
 import { buddyBiome, buddyPerk } from './buddy'
 import { createCone, createIndicator, type Cone, type IconKind, type Indicator } from './aiIndicators'
 import { buildCreature, type CreatureRig, type Mood } from './creatureModel'
+import { sprintState } from './player'
 
 export type GuardianState = 'nap' | 'patrol' | 'notice' | 'chase' | 'search' | 'return' | 'distracted' | 'shoo'
 export interface GuardianAgent { def: GuardianDef; pos: THREE.Vector3; state: GuardianState; notice: number; target: OwnerId | null; facing: number }
@@ -29,6 +30,8 @@ const STAND_OUT: Record<string, CreatureLook['colors']> = {
   oldPondmaw: { main: '#2f7fb8', belly: '#fff1b8', accent: '#ffb020' }, // blue frog, warm yellow-orange spots + eye ridges
 }
 const NAP_OFFSET = 3.2 // metres beside the nest, so a sleeper never merges with the egg area
+const STING_GAP = 3 // s between notice stings per guardian, so a flickering sighting does not stutter the game
+const REAR_S = 0.3 // 150 ms squat, 150 ms spring back
 const OPEN: Access = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap'], rival: true }
 
 interface G extends GuardianAgent {
@@ -64,6 +67,11 @@ interface G extends GuardianAgent {
   mood: Mood | ''
   coneA: number
   clock: number
+  /** notice sting: seconds of rear-up squash left, '!' flash left, when it last fired, root scale at rest */
+  rear: number
+  bang: number
+  stingAt: number
+  bs: number
 }
 
 export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
@@ -109,6 +117,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       rig, ind, cone, nest, napSpot, speed: 0, patrol, pi: 1 % patrol.length, pause: rng.range(0.5, 2), pauseTotal: 1, base: 0,
       napIn: 0, stuck: 0, napT: 0, zzz: 0, shoo: 0, shooCd: 0, noLos: 0, minD: 99, wind: 0, dash: 0, dashing: false, recover: 0,
       search: 0, eat: 0, eatAt: null, travel: 0, hold: 0, holdMood: 'idle', mood: '', coneA: 0, clock: rng.range(0, 10),
+      rear: 0, bang: 0, stingAt: -99, bs: rig.root.scale.x,
     }
     g.base = g.facing
     g.napIn = napDelay(g)
@@ -258,8 +267,16 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
         g.state = 'notice'
         g.target = best.id
         events.emit('guardian:notice', { guardianId: def.id, target: best.id, at: { x: best.pos.x, z: best.pos.z } })
+        if (best.id === 'player' && ctx.time - g.stingAt > STING_GAP) {
+          // notice sting: a beat of freeze, a lens pinch, the guardian rears up and a '!' pops
+          g.stingAt = ctx.time
+          g.rear = REAR_S
+          g.bang = 0.4
+          ctx.cam.hitstop(80)
+          ctx.cam.punch(-6, 500)
+        }
       }
-      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range, !best.running && best.speed > 0.5) * (best.id === 'player' ? perk.noticeRate : 1))
+      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range, !best.running && best.speed > 0.5) * (best.id === 'player' ? perk.noticeRate : 1) * (best.id === 'player' && best.carrying && sprintState.dashing ? 2 : 1))
       const carrier = !!best.carrying && best.carryNest === def.biome
       if (carrier && g.notice >= 0.5) best.seenThisRun = true
       if (g.notice >= 1) carrier ? startChase(g, best) : startShoo(g, best)
@@ -405,6 +422,8 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.clock += dt
       g.shooCd -= dt
       if (g.hold > 0) g.hold -= dt
+      if (g.rear > 0) g.rear -= dt
+      if (g.bang > 0) g.bang -= dt
       if (g.state !== 'notice' && g.state !== 'chase') g.notice = stepNotice(g.notice, dt, false, 0)
       // tutorial fairness: Mother Clover dozes until the first egg is banked
       if (g.def.id === 'motherClover' && ctx.state.tutorial >= 0 && ctx.state.tutorial <= 2) {
@@ -445,6 +464,9 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       // ---- visuals
       const root = g.rig.root
       root.rotation.y = g.facing
+      const ru = g.rear > 0 ? 1 - g.rear / REAR_S : 1
+      const rs = ru >= 1 ? 0 : ru < 0.5 ? -0.2 * Math.sin(ru * Math.PI) : 0.12 * Math.sin((ru - 0.5) * 2 * Math.PI) // squat, then spring up
+      root.scale.set(g.bs * (1 - rs * 0.5), g.bs * (1 + rs), g.bs * (1 - rs * 0.5))
       root.rotation.z = g.state === 'chase' && g.wind > 0 ? Math.sin(g.clock * 60) * 0.05 : 0
       const asleep = g.state === 'nap' && dist(g.pos, g.napSpot) <= 0.4
       const mood: Mood = g.state === 'nap' && !asleep ? 'idle' : g.hold > 0 ? g.holdMood : g.state === 'chase' && g.recover > 0 ? 'confused' : g.state === 'distracted' && g.travel <= 0 ? 'eat' : MOODS[g.state]
@@ -452,7 +474,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.rig.update(dt, g.speed)
 
       g.ind.group.position.set(g.pos.x, 0, g.pos.z)
-      g.ind.set(g.hold > 0 && g.state !== 'chase' ? 'none' : g.state === 'nap' && !asleep ? 'none' : ICONS[g.state], g.notice)
+      g.ind.set(g.bang > 0 && g.state === 'notice' ? 'bang' : g.hold > 0 && g.state !== 'chase' ? 'none' : g.state === 'nap' && !asleep ? 'none' : ICONS[g.state], g.notice)
       g.ind.update(dt)
 
       const reach = 80 * buddyPerk(buddyBiome(ctx.state)).coneReach

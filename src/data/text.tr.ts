@@ -575,13 +575,14 @@ export const UPGRADE_TR: Record<string, { name: string; blurb: string }> = {
   nursery: { name: 'İkinci El Kuluçka Makinesi', blurb: 'Aynı anda iki yumurta kuluçkala. Sonra üç.' },
   lamp: { name: 'Sıcak Lamba', blurb: 'Her seviyede yumurtalar %12 daha hızlı çatlar.' },
   paws: { name: 'Sessiz Patiler', blurb: 'Bekçiler seni daha geç fark eder.' },
-  sneakers: { name: 'Çevik Ayakkabılar', blurb: 'Her seviyede %4 daha hızlı koş. Bekçiler yine de daha hızlı.' },
+  sneakers: { name: 'Çevik Ayakkabılar', blurb: 'Her seviyede %2 daha hızlı koş. Bekçiler yine de daha hızlı.' },
   pockets: { name: 'Derin Cepler', blurb: 'Bir böğürtlen daha taşı.' },
 }
 
 export const SYS: SysText = {
   unlock: {
     firstGolden: 'Ayçiçeği bere rengi', allMeadow: 'Yonca bere rengi', allMarsh: 'Su birikintisi bere rengi',
+    'quest:colour:#ffb020': 'Kadife çiçeği bere rengi',
     allWoods: 'Alacakaranlık bere rengi', allBluffs: 'Kor bere rengi', bond5: 'Bulut bere rengi', nearMiss: 'Burun farkı bere rengi',
     'dare:hat:bow': 'Tansy\'nin fiyongu', 'dare:colour:#ff4d6d': 'Çilek pembesi', 'dare:colour:#3fd0c9': 'Gölet turkuazı',
     'dare:hat:cap': 'Bram\'ın yassı kasketi', 'dare:colour:#3d8bff': 'Rıhtım mavisi', 'dare:colour:#ffd23f': 'Hardal sarısı',
@@ -611,4 +612,19 @@ export const SYS: SysText = {
   keeps: ['Kitap ve pullar', 'Gardırop', 'Dost geçmişi', 'Rakip hikâyeleri', 'Tüyler: her biri +%5 gelir, +%2 kuluçka hızı'],
   resets: ['Altın ve böğürtlenler', 'Kulübeler, veranda ve kuluçka makineleri', 'Köy projeleri', 'Derin Cepler ve Sessiz Patiler dışındaki yükseltmeler', 'Açık istekler'],
   perks: ['Çit aralığı budanmış başlar', 'İki kuluçka makinesiyle başla', 'Altın yumurta iki kat daha olası'],
+  milestones: {
+    clean1: 'Görünmez: 1 temiz kaçış', clean5: 'Hayalet adımlar: 5 temiz kaçış', clean25: 'Vadinin gölgesi: 25 temiz kaçış',
+    near1: 'Oh be: 1 kıl payı', near10: 'İple çekmek: 10 kıl payı',
+    tag1: 'Ebe sensin: 1 dokunuş', tag10: 'Oyun bahçesi efsanesi: 10 dokunuş',
+    hatch10: '10 yaratık çıkardın', hatch50: '50 yaratık çıkardın', hatch100: '100 yaratık çıkardın',
+    allMeadow: 'Çayırdaki her yaratık', allMarsh: 'Bataklıktaki her yaratık', allWoods: 'Ormandaki her yaratık', allBluffs: 'Uçurumlardaki her yaratık',
+    golden: 'Pırıl pırıl: altın yumurta', lantern: 'Fener Gecesi: katıldın',
+    mig1: 'İlk Göç', mig3: 'Üçüncü Göç',
+    nick1: 'Bir yaratığa ad verdin', nick10: '10 yaratığa ad verdin',
+    photo1: 'Gülümse: 1 fotoğraf', photo10: 'Fotoğrafçı: 10 fotoğraf',
+    pat50: '50 sevgi', pat500: '500 sevgi', berry10: 'Böğürtlen atıcı: 10 böğürtlen',
+    dare1: 'Bir meydan okuma kazandın', dare5: '5 meydan okuma kazandın',
+  },
+  milestoneEpic: (name) => `${name} ile tanıştın`,
+  milestoneToast: (label) => `Başarı: ${label}`,
 }

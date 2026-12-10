@@ -44,7 +44,7 @@
   padding: 2px 11px 2px 7px; box-shadow: 0 4px 0 var(--ink); font-size: calc(19px * var(--fs, 1)); line-height: 1.1; min-height: 38px; white-space: nowrap;
 }
 .pill small { font-size: calc(12px * var(--fs, 1)); color: #b05a00; font-weight: 800; }
-.pill.bump { animation: bump 0.3s cubic-bezier(.3, 2, .5, 1); }
+.pill.bump { animation: bump 0.16s ease-out; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .daychip { position: relative; flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: calc(19px * var(--fs, 1)); line-height: 1; background: var(--cream); border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink); }
 .daychip.mut::after { content: ''; position: absolute; right: -3px; top: -3px; width: 12px; height: 12px; border-radius: 50%; background: var(--pink); border: 2.5px solid var(--ink); animation: bump 1.4s infinite; }
@@ -524,3 +524,24 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 @keyframes epicshine { to { background-position: -250% 0; } }
 .epicsoon { position: fixed; left: 12px; top: 68px; max-width: 34vw; white-space: normal; line-height: 1.15; background: #efe1ff; z-index: 5; }
 @media (prefers-reduced-motion: reduce) { .reveal.epic .rv-banner { animation: none; } }
+
+/* number pops */
+.float.c0 { color: #fff; }
+.float.c1 { color: var(--sun); font-size: calc(27px * var(--fs, 1)); }
+.float.c2 { color: var(--sun); font-size: calc(33px * var(--fs, 1)); -webkit-text-stroke: 8px var(--ink); text-shadow: 0 0 12px #fff8; }
+.flycoin { position: absolute; left: -10px; top: -10px; pointer-events: none; will-change: transform; }
+.pill.collectall { background: #ffe9a8; cursor: pointer; pointer-events: auto; }
+.act.cool::before { content: ''; position: absolute; inset: -6px; border-radius: 50%; pointer-events: none; background: conic-gradient(rgba(43, 29, 58, 0.55) var(--cd, 0deg), transparent 0); -webkit-mask: radial-gradient(circle, transparent 58%, #000 60%); mask: radial-gradient(circle, transparent 58%, #000 60%); }
+/* first-steps quest strip */
+.queststrip { display: flex; align-items: center; gap: 7px; padding: 3px 10px; max-width: min(38vw, 340px); background: var(--cream); border: 3px solid var(--ink); border-radius: 99px; box-shadow: 0 3px 0 var(--ink); font-size: calc(13px * var(--fs, 1)); font-weight: 800; }
+.queststrip .qdots { display: flex; gap: 3px; flex: none; }
+.queststrip .qdots i { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--ink); background: #fff; }
+.queststrip .qdots i.on { background: var(--leaf); }
+.queststrip .qtxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* milestones */
+.mslist { display: flex; flex-direction: column; gap: 6px; }
+.msrow { display: grid; grid-template-columns: 22px 1fr 90px 54px; align-items: center; gap: 8px; font-size: calc(14px * var(--fs, 1)); font-weight: 700; }
+.msrow b { color: var(--leaf); text-align: center; }
+.msrow.done .mslabel { opacity: 0.6; }
+.msrow small { text-align: right; color: #7a6a8a; }
+@media (max-width: 600px) { .msrow { grid-template-columns: 20px 1fr 54px; } .msrow .bar { grid-column: 2 / 4; } .msrow small { grid-row: 1; grid-column: 3; } }

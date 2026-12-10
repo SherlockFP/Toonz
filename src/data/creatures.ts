@@ -109,7 +109,7 @@ export const GUARDIANS: GuardianDef[] = [
     quirk: 'Sleeps all day and still says she was "resting her eyes".',
     look: { body: 'egg', size: 3.4, colors: { main: '#8e44ec', belly: '#f3e1ff', accent: '#1fbf6a' }, eyes: 'big', legs: 2,
       extras: ['featherTufts', 'needleCape', 'beak'], gait: 'waddle' } },
-  { id: 'grumbleram', name: 'Grumbleram', biome: 'bluffs', speed: 12.5, viewRange: 14, viewAngleDeg: 90,
+  { id: 'grumbleram', name: 'Grumbleram', biome: 'bluffs', speed: 13.5, viewRange: 14, viewAngleDeg: 90,
     noticeSeconds: 0.75, napSeconds: [3, 6], napEvery: [14, 20], leash: 26, trait: 'charger',
     quirk: 'Charges in perfectly straight lines and apologises to every rock he meets.',
     look: { body: 'blob', size: 3.4, colors: { main: '#6b7fa8', belly: '#e8ecf7', accent: '#ff6b35' }, ears: 'floppy', eyes: 'sleepy', legs: 4,

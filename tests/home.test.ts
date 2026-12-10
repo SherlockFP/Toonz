@@ -11,16 +11,16 @@ import { Home, streakMult } from '../src/systems/home'
 
 const T0 = 1_700_000_000_000
 
-function setup(tweak?: (s: ReturnType<typeof freshState>) => void) {
+function setup(tweak?: (s: ReturnType<typeof freshState>) => void, autoCollect = true) {
   const state = freshState(T0)
   state.tutorial = -1
   tweak?.(state)
   const events = new Events<GameEvents>()
   const log: { type: string; payload: any }[] = []
-  for (const t of ['hatch', 'incubator:ready', 'coins', 'creature:pat', 'request:done', 'request:progress', 'project:funded', 'stamp', 'toast', 'upgrade', 'creature:retire'] as const) {
+  for (const t of ['hatch', 'incubator:ready', 'coins', 'creature:pat', 'request:done', 'request:progress', 'project:funded', 'stamp', 'toast', 'upgrade', 'creature:retire', 'coin:collect'] as const) {
     events.on(t, (payload) => log.push({ type: t, payload }))
   }
-  const home = new Home(state, events, new Rng(7))
+  const home = new Home(state, events, new Rng(7), { autoCollect })
   return { state, events, home, log }
 }
 const egg = (creatureId = 'buttonback', mutation: EggData['mutation'] = 'plain', id = 'e' + Math.random()): EggData => ({
@@ -556,5 +556,43 @@ describe('hot streak', () => {
     for (let i = 0; i < 5; i++) bank(events, egg(), true)
     expect(home.streak).toBe(5)
     expect(toasts.filter((t) => t.startsWith('Three in a row'))).toHaveLength(1)
+  })
+})
+
+describe('coin bubbles', () => {
+  const bubbles = () => setup((s) => s.pens.push(mk('buttonback')), false) // 1/s, cap 60
+  it('income lands in the bubble, not the purse, until collected', () => {
+    const { state, home, log } = bubbles()
+    for (let i = 0; i < 10; i++) home.tick(1, T0 + i * 1000)
+    expect(state.coins).toBe(0)
+    expect(state.pens[0].held).toBeCloseTo(10)
+    expect(home.collect(state.pens[0].uid, { x: 1, z: 2 })).toBe(10)
+    expect(state.coins).toBe(10)
+    expect(state.totalEarned).toBe(10)
+    expect(state.pens[0].held).toBeCloseTo(0)
+    expect(log.filter((l) => l.type === 'coin:collect').map((l) => l.payload)).toEqual([{ amount: 10, at: { x: 1, z: 2 } }])
+    expect(home.collect(state.pens[0].uid)).toBe(0)
+  })
+  it('overflow beyond 60 s goes straight to the purse, nothing is lost', () => {
+    const { state, home } = bubbles()
+    for (let i = 0; i < 100; i++) home.tick(1, T0 + i * 1000)
+    expect(state.pens[0].held).toBeCloseTo(60)
+    expect(state.coins).toBe(40)
+    expect(home.collectAll()).toBe(60)
+    expect(state.coins).toBe(100)
+  })
+  it('offline income fills bubbles up to the cap and pays the rest', () => {
+    const { state, home } = bubbles()
+    const r = home.applyOffline(T0 + 3600_000)
+    expect(r.coins).toBe(Math.floor(3600 * BASE.offlineRate))
+    expect(state.pens[0].held).toBeCloseTo(60)
+    expect(state.coins).toBe(r.coins - 60)
+  })
+  it('retiring pays out the bubble', () => {
+    const { state, home } = bubbles()
+    home.tick(5, T0)
+    const before = state.coins
+    home.retire(state.pens[0].uid)
+    expect(state.coins).toBeGreaterThanOrEqual(before + 5)
   })
 })

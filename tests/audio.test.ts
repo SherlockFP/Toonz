@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AREAS, hash01, heartbeatGap, midiToFreq, musicStep, rateLimiter, scaleNote, snoreVolume, stepSeconds } from '../src/audio/theory'
+import { AREAS, hash01, coinMidi, heartbeatGap, heartbeatGapByDist, midiToFreq, musicStep, rateLimiter, scaleNote, snoreVolume, stepSeconds, tierSting } from '../src/audio/theory'
 import type { AreaId } from '../src/audio/theory'
 import { createAudio } from '../src/audio/audio'
 
@@ -55,6 +55,25 @@ describe('musicStep', () => {
   it('night is slower, hash in [0,1)', () => {
     expect(stepSeconds(AREAS.village, true)).toBeGreaterThan(stepSeconds(AREAS.village, false))
     for (let i = 0; i < 100; i++) expect(hash01(i)).toBeGreaterThanOrEqual(0), expect(hash01(i)).toBeLessThan(1)
+  })
+})
+
+describe('juice helpers', () => {
+  it('heartbeat 60 -> 140 bpm as guardian closes', () => {
+    expect(60 / heartbeatGapByDist(40)).toBeCloseTo(60)
+    expect(60 / heartbeatGapByDist(0)).toBeCloseTo(140)
+    expect(heartbeatGapByDist(5)).toBeLessThan(heartbeatGapByDist(10))
+  })
+  it('tiers escalate', () => {
+    expect(tierSting('common').pad).toHaveLength(0)
+    expect(tierSting('rare').pad.length).toBeGreaterThan(0)
+    expect(tierSting('epic').drop && tierSting('epic').sparkle).toBe(true)
+    expect(tierSting('nope')).toEqual(tierSting('common'))
+  })
+  it('coin pitch steps up and caps at 8', () => {
+    expect(coinMidi(2)).toBeGreaterThan(coinMidi(1))
+    expect(coinMidi(8)).toBe(coinMidi(20))
+    expect(coinMidi(0)).toBe(coinMidi(1))
   })
 })
 

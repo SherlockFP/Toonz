@@ -1,9 +1,9 @@
 // Everything is synthesized with WebAudio: SFX, procedural music, ambience. No asset files.
 import type { Ctx, System } from '../game/context'
 import type { OwnerId } from '../data/types'
-import { GUARDIAN_BY_ID } from '../data/creatures'
+import { CREATURE_BY_ID, GUARDIAN_BY_ID } from '../data/creatures'
 import { ALL_ROUTES, ALL_WATER, BIOME_LAYOUT, biomeAt } from '../game/layout'
-import { AREAS, heartbeatGap, midiToFreq, musicStep, rateLimiter, snoreVolume, stepSeconds } from './theory'
+import { AREAS, coinMidi, heartbeatGapByDist, midiToFreq, musicStep, rateLimiter, snoreVolume, stepSeconds, tierSting } from './theory'
 import type { AreaId, Inst, Voice } from './theory'
 
 export interface Audio extends System {
@@ -40,6 +40,8 @@ export function createAudio(ctx: Ctx): Audio {
   let noticeUntil = 0
   const napping = new Map<string, { x: number; z: number; next: number }>()
   let beatT = 0
+  let streak = 0
+  let lastCollect = -9
   let stepDist = 0
   let wasWet = false
   let cricketT = 0
@@ -107,11 +109,18 @@ export function createAudio(ctx: Ctx): Audio {
 
   const fx = {
     grab(t: number) {
-      tone(300, t, 0.06, { type: 'triangle', to: 700, vol: 0.35 })
-      tone(220, t + 0.04, 0.24, { type: 'triangle', to: 620, vol: 0.3 })
-      tone(620, t + 0.2, 0.12, { to: 480, vol: 0.12 })
+      tone(150, t, 0.07, { to: 55, vol: 0.4 })
+      noise(t, 0.03, { type: 'highpass', f: 3500, vol: 0.25 })
+      tone(320, t + 0.02, 0.05, { type: 'triangle', to: 800, vol: 0.35 })
+      tone(240, t + 0.05, 0.18, { type: 'triangle', to: 700, vol: 0.3 })
+      tone(700, t + 0.17, 0.09, { to: 520, vol: 0.12 })
     },
-    notice(t: number) { mallet(76, t, 0.55); mallet(83, t + 0.16, 0.6) },
+    notice(t: number) {
+      tone(330, t, 0.1, { type: 'square', to: 560, vol: 0.12 })
+      tone(660, t + 0.09, 0.12, { type: 'triangle', to: 880, vol: 0.18 })
+      tone(110, t + 0.1, 0.35, { type: 'sawtooth', to: 98, vol: 0.14 })
+      tone(116, t + 0.1, 0.35, { type: 'sawtooth', to: 104, vol: 0.1 })
+    },
     chase(t: number) {
       tone(494, t, 0.2, { type: 'sawtooth', to: 440, vol: 0.12 })
       tone(740, t, 0.2, { type: 'square', to: 660, vol: 0.06 })
@@ -131,10 +140,39 @@ export function createAudio(ctx: Ctx): Audio {
       noise(t + 0.17, 0.05, { type: 'highpass', f: 2500, vol: 0.35 })
       tone(420, t + 0.17, 0.08, { to: 150, vol: 0.35 })
     },
-    bank(t: number) {
-      run([72, 76, 79, 84, 88], t, 0.07, 0.6)
-      for (let i = 0; i < 4; i++) tone(2400 + Math.random() * 1600, t + 0.3 + i * 0.05, 0.12, { type: 'triangle', vol: 0.1 })
+    bank(t: number, clean: boolean) {
+      run([72, 79, 84], t, 0.09, 0.6)
+      if (clean) run([88, 91, 96, 100, 103], t + 0.3, 0.05, 0.3, 'bell')
     },
+    wobble(t: number) {
+      for (let i = 0; i < 4; i++) tone(300 + i * 90, t + i * 0.25, 0.07, { type: 'triangle', to: 260 + i * 80, vol: 0.2 })
+      noise(t + 1, 0.06, { type: 'highpass', f: 3000, vol: 0.35 })
+      tone(500, t + 1, 0.08, { to: 150, vol: 0.3 })
+    },
+    tier(t: number, rarity: string) {
+      const r = tierSting(rarity)
+      run(r.notes, t, 0.1, 0.55, r.inst)
+      if (r.drop) { tone(110, t, 0.6, { to: 38, vol: 0.55 }); noise(t, 0.3, { type: 'lowpass', f: 400, vol: 0.3 }) }
+      for (const m of r.pad) tone(midiToFreq(m), t + 0.1, 1.6, { type: 'triangle', vol: 0.08, a: 0.25 })
+      if (r.sparkle) for (let i = 0; i < 6; i++) mallet(91 + (i % 4) * 3 + Math.floor(i / 4) * 12, t + 0.6 + i * 0.06, 0.25, 'bell')
+    },
+    collect(t: number, n: number) {
+      mallet(coinMidi(n), t, 0.4, 'bell')
+      mallet(coinMidi(n) + 7, t + 0.05, 0.2, 'bell')
+    },
+    whoosh(t: number, heavy: boolean) {
+      noise(t, 0.3, { f: heavy ? 500 : 800, to: heavy ? 1800 : 3000, q: 0.5, vol: 0.18, a: 0.1 })
+    },
+    milestone(t: number) {
+      run([67, 72, 76, 79], t, 0.1, 0.5, 'bell')
+      for (const m of [55, 64, 67]) tone(midiToFreq(m), t, 1.5, { type: 'triangle', vol: 0.09, a: 0.2 })
+    },
+    quest(t: number, step: number) {
+      const b = 67 + (step % 6)
+      run([b, b + 4, b + 7], t, 0.09, 0.5, 'pluck')
+      mallet(b + 12, t + 0.3, 0.55, 'bell')
+    },
+    phew(t: number) { run([84, 79], t, 0.2, 0.28, 'bell') },
     hatch(t: number, first: boolean) {
       ;[0, 0.1, 0.19].forEach((d) => noise(t + d, 0.04, { type: 'highpass', f: 3500, vol: 0.35 }))
       mallet(79, t + 0.32, 0.6, 'bell')
@@ -333,8 +371,19 @@ export function createAudio(ctx: Ctx): Audio {
     ctx.events.on(k, (p) => { try { fn(p) } catch { /* audio must never break the game */ } })
 
   on('egg:grab', (e) => { if (isPlayer(e.who)) S(fx.grab) })
+  on('hatch:begin', () => S(fx.wobble))
+  on('coin:collect', () => {
+    if (!ac) return
+    const t = ac.currentTime
+    streak = t - lastCollect < 0.7 ? streak + 1 : 1
+    lastCollect = t
+    S((tt) => fx.collect(tt, streak))
+  })
+  on('sprint', (e) => S((t) => fx.whoosh(t, e.carrying)))
+  on('milestone', () => S(fx.milestone))
+  on('quest:step', (e) => S((t) => fx.quest(t, e.step)))
   on('egg:returned', () => S(fx.ding))
-  on('egg:bank', (e) => { if (isPlayer(e.who)) { S(fx.bank); vibrate(ctx, 25) } })
+  on('egg:bank', (e) => { if (isPlayer(e.who)) { S((t) => fx.bank(t, e.clean)); vibrate(ctx, 25) } })
   on('guardian:notice', (e) => {
     if (!isPlayer(e.target)) return
     noticeUntil = (ctx.time ?? 0) + 2.5
@@ -347,7 +396,7 @@ export function createAudio(ctx: Ctx): Audio {
     napping.delete(e.guardianId)
     S(fx.chase)
   })
-  on('guardian:lost', (e) => { if (chasing.delete(e.guardianId)) S(fx.relief) })
+  on('guardian:lost', (e) => { if (chasing.delete(e.guardianId)) S(fx.phew) })
   on('guardian:catch', (e) => {
     chasing.delete(e.guardianId)
     if (!isPlayer(e.target)) return
@@ -371,9 +420,9 @@ export function createAudio(ctx: Ctx): Audio {
   })
   on('player:nearMiss', () => S(fx.nearMiss))
   on('berry:throw', () => S(fx.throw))
-  on('hatch', (e) => { S((t) => fx.hatch(t, e.first)); vibrate(ctx, [30, 40, 30, 40, 70]) })
+  on('hatch', (e) => { S((t) => { fx.tier(t, CREATURE_BY_ID[e.creature.defId]?.rarity ?? 'common'); if (e.first) run([88, 91, 96], t + 1.0, 0.12, 0.55, 'bell') }); vibrate(ctx, [30, 40, 30, 40, 70]) })
   on('creature:pat', (e) => S((t) => fx.pat(t, e.bondLevelUp)))
-  on('coins', (e) => { if (e.delta > 0 && ac && coinGate(ac.currentTime)) S(fx.coins) })
+  on('coins', (e) => { if (e.delta > 0 && ac && ac.currentTime - lastCollect > 0.15 && coinGate(ac.currentTime)) S(fx.coins) })
   on('creature:retire', () => S(fx.coins))
   on('incubator:ready', () => S(fx.ding))
   on('upgrade', () => S(fx.good))
@@ -405,9 +454,10 @@ export function createAudio(ctx: Ctx): Audio {
     if (chasing.size) {
       beatT -= dt
       if (beatT <= 0) {
+        // no guardian positions in ctx: estimate the gap closing from time since the chase began
         const since = Math.max(0, (ctx.time ?? 0) - Math.min(...chasing.values()))
         fx.heartbeat(t)
-        beatT = heartbeatGap(since)
+        beatT = heartbeatGapByDist(18 - since * 2)
       }
     }
 
