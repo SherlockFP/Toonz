@@ -170,13 +170,14 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const carryEgg = h('i', 'egg')
   const carryMut = h('span', 'badge')
   carryBan.append(carryEgg, h('span', '', T.bringHome), carryMut)
+  const streakChip = h('div', 'bubble streakchip')
   const hintBan = h('div', 'bubble hint')
   const hintStep = h('span', 'step')
   const hintText = h('span')
   hintBan.append(hintStep, hintText)
   const dareChip = h('div', 'bubble darechip')
-  tc.append(dareChip, carryBan, hintBan)
-  carryBan.hidden = hintBan.hidden = dareChip.hidden = true
+  tc.append(dareChip, carryBan, streakChip, hintBan)
+  carryBan.hidden = hintBan.hidden = dareChip.hidden = streakChip.hidden = true
 
   const br = h('div', 'br hud-part')
   const actBtn = h('button', 'btn act off')
@@ -232,6 +233,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   let incTimer = 0
   let buddyKey: string | null | undefined
   let lastKey = ''
+  let lastStreak = 0
   const setText = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s }
 
   /** set by the welcome letter: point at the incubators until the player gets there */
@@ -312,6 +314,14 @@ export function createUI(ctx: Ctx, home: Home): UI {
         carryMut.textContent = m.name
         carryMut.style.setProperty('--tint', m.tint)
       }
+    }
+    // hot streak chip: tiny eggs, one per clean bank (max 4), only while streak >= 2
+    const sk = home.streak
+    streakChip.hidden = sk < 2
+    if (sk !== lastStreak) {
+      lastStreak = sk
+      streakChip.replaceChildren(...Array.from({ length: Math.min(sk, 4) }, () => h('i', 'egg mini')), h('b', '', `${Math.min(sk, 4)}x${sk > 4 ? '+' : ''}`))
+      streakChip.style.setProperty('--s', String(1 + 0.08 * Math.min(sk - 2, 2)))
     }
     // tutorial hint
     const tut = st.tutorial

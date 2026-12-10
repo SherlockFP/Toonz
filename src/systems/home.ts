@@ -1,7 +1,7 @@
 import type { Events, GameEvents } from '../core/events'
 import { uid } from '../core/rng'
 import type { Rng } from '../core/rng'
-import { BIOME_DEFS, CREATURE_BY_ID, CREATURES, MUTATION_DEFS } from '../data/creatures'
+import { BIOME_DEFS, CREATURE_BY_ID, GUARDIANS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
 import { STAMPS, TUTORIAL } from '../data/text'
 import { BIOMES } from '../data/types'
@@ -32,6 +32,15 @@ const STAMP_UNLOCKS: Record<string, [string, string]> = {
   nearMiss: ['colour:#2b1d3a', 'Close-call beanie colour'],
 }
 
+/** clean-run coin bonus multiplier for a streak: 2 = +10%, 3 = +20%, 4+ = +30% */
+export const streakMult = (n: number): number => 1 + 0.1 * Math.min(3, Math.max(0, n - 1))
+const STREAK_TOAST: Record<string, string> = {
+  motherClover: 'Three in a row. Mother Clover is starting to take it personally.',
+  oldPondmaw: 'Three in a row. Old Pondmaw has checked his lily pad hat twice.',
+  hushwing: 'Three in a row. Hushwing did not hear a thing. Again.',
+  grumbleram: 'Three in a row. Grumbleram is stamping at the wrong patch of grass.',
+}
+
 export class Home {
   readonly state: GameState
   readonly events: Events<GameEvents>
@@ -44,6 +53,9 @@ export class Home {
   private coinTimer = 0
   private lastPat = new Map<string, number>()
   private notified = new Set<string>()
+  /** consecutive clean banks this session (not saved, never shown as lost) */
+  streak = 0
+  private streakToasted = false
 
   constructor(state: GameState, events: Events<GameEvents>, rng: Rng) {
     this.state = state
@@ -60,12 +72,20 @@ export class Home {
       this.state.basket.push(egg)
       this.fillIncubators(Date.now())
       this.state.stats.runs++
+      if (!clean) this.streak = 0
       if (clean) {
+        this.streak++
         this.state.stats.cleanRuns++
         const def = CREATURE_BY_ID[egg.creatureId]
         const mult = MUTATION_DEFS[egg.mutation]?.mult ?? 1
-        if (def) this.addCoins(Math.max(1, Math.round(def.income * mult * 60 * BASE.cleanRunBonus)), true)
+        if (def) this.addCoins(Math.max(1, Math.round(def.income * mult * 60 * BASE.cleanRunBonus * streakMult(this.streak))), true)
         this.addStamp('cleanRun')
+        if (this.streak >= 3 && !this.streakToasted) {
+          this.streakToasted = true
+          const g = GUARDIANS.find((x) => x.biome === egg.biome)
+          const text = (g && STREAK_TOAST[g.id]) ?? STREAK_TOAST.motherClover
+          this.events.emit('toast', { text, tone: 'good' })
+        }
       }
       if (this.state.tutorial === 2) this.state.tutorial = 3
     })

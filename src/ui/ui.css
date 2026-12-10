@@ -394,3 +394,8 @@ h4.sec { margin: 6px 2px 8px; font-size: 16px; color: #6a5a7a; }
 .tut-bob i { font-style: normal; font-size: 40px; line-height: 0.8; color: var(--sun); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--ink)); }
 .tut-lbl { translate: -50% -50%; width: auto; height: auto; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 12px; padding: 1px 8px; font-size: 16px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 0 var(--ink); }
 @keyframes tutbob { from { translate: 0 -10px; } to { translate: 0 4px; } }
+
+/* hot streak chip */
+.streakchip { display: flex; align-items: center; gap: 4px; background: var(--sun); transform: scale(var(--s, 1)); }
+.streakchip .egg.mini { width: 14px; height: 18px; border-width: 2px; background: linear-gradient(135deg, #fff, var(--pink)); }
+.streakchip b { margin-left: 4px; font-size: 15px; }

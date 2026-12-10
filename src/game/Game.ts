@@ -123,8 +123,22 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (near) goal.lerp(near, 0.25 * (1 - nd / 14) + 0.05)
     camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
     camera.position.copy(camTarget).addScaledVector(camOffset, pull)
+    if (shake > 0) {
+      const a = shake * 0.35
+      camera.position.x += (Math.random() - 0.5) * a
+      camera.position.y += (Math.random() - 0.5) * a
+    }
     camera.lookAt(camTarget.x, camTarget.y + 0.6, camTarget.z - 1.5)
   }
+
+  // ---------- juice: hit-stop + shake on a catch, a breath of slow-mo on a near miss
+  let shake = 0
+  let slowFor = 0
+  let slowScale = 1
+  const slow = (seconds: number, scale: number) => { slowFor = seconds; slowScale = scale }
+  events.on('guardian:catch', (e) => { if (e.target === 'player') { shake = 1; slow(0.22, 0.12) } })
+  events.on('player:nearMiss', () => slow(0.45, 0.4))
+  events.on('keeper:tag', (e) => { if (e.target === 'player' || e.by === 'player') shake = Math.max(shake, 0.5) })
 
   // ---------- resize (safe areas are handled in CSS; canvas is full-bleed)
   const resize = () => {
@@ -187,7 +201,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const raw = (t - last) / 1000
     last = t
     if (paused) return
-    const dt = Math.min(raw, 0.05)
+    let dt = Math.min(raw, 0.05)
+    if (slowFor > 0) { slowFor -= dt; dt *= slowScale }
+    shake = Math.max(0, shake - raw * 3)
     ctx.time += dt
     const prevPhase = ctx.day.phase
     ctx.day = dayAt(ctx.time)

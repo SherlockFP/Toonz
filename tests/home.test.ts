@@ -7,7 +7,7 @@ import { TUTORIAL } from '../src/data/text'
 import type { CreatureInstance, EggData, RequestState } from '../src/data/types'
 import { freshState } from '../src/game/state'
 import { bookSummary } from '../src/systems/book'
-import { Home } from '../src/systems/home'
+import { Home, streakMult } from '../src/systems/home'
 
 const T0 = 1_700_000_000_000
 
@@ -495,5 +495,37 @@ describe('buddy and wardrobe', () => {
     home.addStamp('firstGolden')
     expect(home.setWardrobe('beanie', '#ffd23f')).toBe(true)
     expect(state.wardrobe.colour).toBe('#ffd23f')
+  })
+})
+
+describe('hot streak', () => {
+  const coinsFor = (n: number) => {
+    const { state, events, home } = setup()
+    state.requests.length = 0
+    for (let i = 0; i < n; i++) bank(events, egg('tasselhop'), true)
+    return { state, events, home }
+  }
+  it('multiplier steps 1, 1.1, 1.2, 1.3 and caps', () => {
+    expect([0, 1, 2, 3, 4, 9].map(streakMult)).toEqual([1, 1, 1.1, 1.2, 1.3, 1.3].map((x) => expect.closeTo(x, 5)))
+  })
+  it('bonus applies to the clean-run coins', () => {
+    const base = Math.round(3 * 60 * BASE.cleanRunBonus)
+    const { state } = coinsFor(3)
+    expect(state.coins).toBe(base + Math.round(base * 1.1) + Math.round(base * 1.2))
+  })
+  it('unclean bank resets quietly; rivals do not', () => {
+    const { events, home } = coinsFor(2)
+    bank(events, egg(), true, 'tansy')
+    expect(home.streak).toBe(2)
+    bank(events, egg(), false)
+    expect(home.streak).toBe(0)
+  })
+  it('toasts once at 3', () => {
+    const { events, home } = setup()
+    const toasts: string[] = []
+    events.on('toast', (t) => toasts.push(t.text))
+    for (let i = 0; i < 5; i++) bank(events, egg(), true)
+    expect(home.streak).toBe(5)
+    expect(toasts.filter((t) => t.startsWith('Three in a row'))).toHaveLength(1)
   })
 })
