@@ -84,6 +84,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   // ---------- modules (order matters for update)
   const home = new Home(state, events, rng)
+  home.clock = ctx.time
   const offline = home.applyOffline(Date.now())
   const world = buildWorld(ctx)
   const eggs = createEggSystem(ctx)
@@ -95,11 +96,12 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const ui = createUI(ctx, home)
   events.on('project:funded', () => world.refreshGates())
   events.on('save', () => ctx.save())
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nook = { ctx, home, eggs, guardians, world }
 
   const systems: System[] = [eggs, playerSys, rivals, guardians, yard, world, ctx.fx, audio, ui]
 
   // ---------- camera follow (fixed yaw looking north, ~52° pitch, lead in travel direction)
-  const camOffset = new THREE.Vector3(0, 15.5, 12.2)
+  const camOffset = new THREE.Vector3(0, 11.5, 9)
   const lead = new THREE.Vector3()
   const camTarget = new THREE.Vector3().copy(player.pos)
   const placeCamera = (dt: number, snap = false) => {
@@ -162,11 +164,13 @@ export async function startGame(root: HTMLElement): Promise<void> {
   audio.unlock()
   if (offline.seconds > 60) ui.welcomeBack(offline)
 
-  const clock = new THREE.Clock()
+  let last = performance.now()
   let autosave = 0
   const frame = () => {
     requestAnimationFrame(frame)
-    const raw = clock.getDelta()
+    const t = performance.now()
+    const raw = (t - last) / 1000
+    last = t
     if (paused) return
     const dt = Math.min(raw, 0.05)
     ctx.time += dt
@@ -175,6 +179,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (ctx.day.phase !== prevPhase) events.emit('day:phase', { phase: ctx.day.phase, next: ctx.day.next, secondsLeft: ctx.day.secondsLeft })
 
     input.enabled = !ctx.modal
+    input.setLeftHanded(state.settings.leftHanded)
     input.update()
 
     const now = Date.now()

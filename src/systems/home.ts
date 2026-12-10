@@ -1,36 +1,336 @@
-// STUB — owned by the "home logic" agent. Keep the public API (add more methods if needed).
 import type { Events, GameEvents } from '../core/events'
+import { uid } from '../core/rng'
 import type { Rng } from '../core/rng'
+import { BIOME_DEFS, CREATURE_BY_ID, CREATURES, MUTATION_DEFS } from '../data/creatures'
+import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
+import { STAMPS, TUTORIAL } from '../data/text'
+import { BIOMES } from '../data/types'
 import type { CreatureInstance, EggData, ProjectId, UpgradeId } from '../data/types'
 import type { GameState } from '../game/state'
+import { Requests } from './requests'
 
 export interface OfflineReport { seconds: number; coins: number; readyEggs: number }
 export interface Goal { text: string; progress: number }
+
+const FIRST_EGG_MS = 8000
+const PAT_COOLDOWN = 2.5
+const MIN_HATCH_FACTOR = 0.3
 
 export class Home {
   readonly state: GameState
   readonly events: Events<GameEvents>
   readonly rng: Rng
+  readonly requests: Requests
+  /** game seconds since launch (sum of tick dt): drives pat cooldowns and the request day forecast */
+  clock = 0
+  private incomeAcc = 0
+  private coinDelta = 0
+  private coinTimer = 0
+  private lastPat = new Map<string, number>()
+  private notified = new Set<string>()
+
   constructor(state: GameState, events: Events<GameEvents>, rng: Rng) {
     this.state = state
     this.events = events
     this.rng = rng
+    this.requests = new Requests(this)
+
+    events.on('egg:bank', ({ who, egg, clean }) => {
+      if (who !== 'player') {
+        this.state.rivals[who].banked++
+        return
+      }
+      this.state.basket.push(egg)
+      this.fillIncubators(Date.now())
+      this.state.stats.runs++
+      if (clean) {
+        this.state.stats.cleanRuns++
+        const def = CREATURE_BY_ID[egg.creatureId]
+        const mult = MUTATION_DEFS[egg.mutation]?.mult ?? 1
+        if (def) this.addCoins(Math.max(1, Math.round(def.income * mult * 60 * BASE.cleanRunBonus)), true)
+        this.addStamp('cleanRun')
+      }
+      if (this.state.tutorial === 2) this.state.tutorial = 3
+    })
+    events.on('player:enterBiome', ({ biome }) => {
+      if (biome === 'meadow' && this.state.tutorial === 0) this.state.tutorial = 1
+    })
+    events.on('egg:grab', ({ who }) => {
+      if (who === 'player' && this.state.tutorial === 1) this.state.tutorial = 2
+    })
   }
-  applyOffline(_now: number): OfflineReport { return { seconds: 0, coins: 0, readyEggs: 0 } }
-  tick(_dt: number, _now: number): void {}
-  incomePerSecond(): number { return 0 }
-  penCapacity(): number { return 3 }
-  incubatorCount(): number { return 1 }
-  berriesMax(): number { return 2 }
-  hatchMs(_egg: EggData): number { return 15000 }
-  isReady(_slot: number, _now: number): boolean { return false }
-  hatch(_slot: number, _now: number): CreatureInstance | null { return null }
-  pat(_uid: string): void {}
-  retire(_uid: string): void {}
-  upgradeCost(_id: UpgradeId): number { return 0 }
-  buyUpgrade(_id: UpgradeId): boolean { return false }
-  canFund(_id: ProjectId): { ok: boolean; reason?: string } { return { ok: false } }
-  fundProject(_id: ProjectId): boolean { return false }
-  buyBerry(): boolean { return false }
-  nextGoal(): Goal { return { text: '', progress: 0 } }
+
+  // ---------- numbers
+
+  penCapacity(): number { return BASE.pens + this.state.upgrades.pens }
+  incubatorCount(): number { return this.state.incubators.length }
+  berriesMax(): number { return BASE.berriesMax + this.state.upgrades.pockets }
+
+  private creatureIncome(c: CreatureInstance): number {
+    const def = CREATURE_BY_ID[c.defId]
+    if (!def) return 0
+    return def.income * (MUTATION_DEFS[c.mutation]?.mult ?? 1) * (1 + bondLevel(c.bond) * BASE.bondIncomePerLevel)
+  }
+
+  incomePerSecond(): number {
+    let sum = 0
+    for (const c of this.state.pens) sum += this.creatureIncome(c)
+    return sum
+  }
+
+  hatchMs(egg: EggData): number {
+    const def = CREATURE_BY_ID[egg.creatureId]
+    const base = (def?.hatchSeconds ?? 15) * 1000
+    const ms = base * Math.max(MIN_HATCH_FACTOR, 1 - 0.12 * this.state.upgrades.lamp)
+    // the very first egg is a quick win
+    return this.state.stats.hatches === 0 ? Math.min(ms, FIRST_EGG_MS) : ms
+  }
+
+  // ---------- coins / stamps
+
+  private addCoins(n: number, announce = false): void {
+    if (n <= 0) return
+    this.state.coins += n
+    this.state.totalEarned += n
+    if (announce) this.events.emit('coins', { delta: n, total: this.state.coins })
+  }
+
+  /** Grant coins from a one-off source (requests, bonuses) with an immediate event. */
+  grant(n: number): void { this.addCoins(n, true) }
+
+  private spend(n: number): void {
+    this.state.coins -= n
+    this.events.emit('coins', { delta: -n, total: this.state.coins })
+  }
+
+  addStamp(id: string): void {
+    if (this.state.stamps.includes(id)) return
+    this.state.stamps.push(id)
+    this.events.emit('stamp', { id, label: stampLabel(id) })
+  }
+
+  // ---------- incubators
+
+  private fillIncubators(now: number): void {
+    for (const slot of this.state.incubators) {
+      if (slot.egg || this.state.basket.length === 0) continue
+      const egg = this.state.basket.shift()!
+      slot.egg = egg
+      slot.startedAt = now
+      slot.hatchMs = this.hatchMs(egg)
+    }
+  }
+
+  isReady(slot: number, now: number): boolean {
+    const s = this.state.incubators[slot]
+    return !!s && !!s.egg && now - s.startedAt >= s.hatchMs
+  }
+
+  tick(dt: number, now: number): void {
+    this.clock += dt
+    const s = this.state
+    this.incomeAcc += this.incomePerSecond() * dt
+    const whole = Math.floor(this.incomeAcc)
+    if (whole > 0) {
+      this.incomeAcc -= whole
+      this.addCoins(whole)
+      this.coinDelta += whole
+    }
+    this.coinTimer += dt
+    if (this.coinTimer >= 1) {
+      this.coinTimer = 0
+      if (this.coinDelta > 0) {
+        this.events.emit('coins', { delta: this.coinDelta, total: s.coins })
+        this.coinDelta = 0
+      }
+    }
+    this.fillIncubators(now)
+    s.incubators.forEach((slot, i) => {
+      if (!slot.egg) return
+      if (slot.startedAt > now) slot.startedAt = now // clock went backwards
+      if (this.isReady(i, now) && !this.notified.has(slot.egg.id)) {
+        this.notified.add(slot.egg.id)
+        this.events.emit('incubator:ready', { slot: i, egg: slot.egg })
+      }
+    })
+  }
+
+  hatch(slot: number, now: number): CreatureInstance | null {
+    if (!this.isReady(slot, now)) return null
+    const s = this.state
+    const inc = s.incubators[slot]
+    const egg = inc.egg!
+    inc.egg = null
+    inc.startedAt = 0
+    inc.hatchMs = 0
+    this.notified.delete(egg.id)
+
+    const creature: CreatureInstance = { uid: uid('c'), defId: egg.creatureId, mutation: egg.mutation, bornAt: now, bond: 0 }
+    ;(s.pens.length < this.penCapacity() ? s.pens : s.porch).push(creature)
+    const key = `${creature.defId}:${creature.mutation}`
+    const first = !s.book[key]
+    s.book[key] = (s.book[key] ?? 0) + 1
+    const firstEver = s.stats.hatches === 0
+    s.stats.hatches++
+
+    if (firstEver) this.addStamp('firstHatch')
+    this.addStamp(`hatch:${creature.defId}`)
+    if (creature.mutation !== 'plain') this.addStamp(`first${cap(creature.mutation)}`)
+    const def = CREATURE_BY_ID[creature.defId]
+    if (def && CREATURES.filter((c) => c.biome === def.biome).every((c) => s.stamps.includes(`hatch:${c.id}`))) {
+      this.addStamp(`all${cap(def.biome)}`)
+    }
+    if (s.tutorial === 3) s.tutorial = 4
+
+    this.fillIncubators(now)
+    this.events.emit('hatch', { creature, first })
+    this.events.emit('save', {})
+    return creature
+  }
+
+  // ---------- creatures
+
+  pat(uidStr: string): void {
+    const s = this.state
+    const c = s.pens.find((x) => x.uid === uidStr) ?? s.porch.find((x) => x.uid === uidStr)
+    if (!c) return
+    const last = this.lastPat.get(uidStr)
+    if (last !== undefined && this.clock - last < PAT_COOLDOWN) return
+    this.lastPat.set(uidStr, this.clock)
+    const before = bondLevel(c.bond)
+    c.bond += BASE.bondPerPat
+    const after = bondLevel(c.bond)
+    s.stats.pats++
+    if (after >= 5) this.addStamp('bond5')
+    if (s.tutorial === 4) s.tutorial = -1
+    this.events.emit('creature:pat', { uid: uidStr, bondLevelUp: after > before })
+  }
+
+  retire(uidStr: string): void {
+    const s = this.state
+    let i = s.pens.findIndex((x) => x.uid === uidStr)
+    const list = i >= 0 ? s.pens : s.porch
+    if (i < 0) i = s.porch.findIndex((x) => x.uid === uidStr)
+    if (i < 0) return
+    const [c] = list.splice(i, 1)
+    const coins = Math.round(this.creatureIncome(c) * BASE.retireIncomeSeconds)
+    this.lastPat.delete(uidStr)
+    this.promotePorch()
+    this.addCoins(coins, true)
+    this.events.emit('creature:retire', { uid: uidStr, coins })
+    this.events.emit('save', {})
+  }
+
+  private promotePorch(): void {
+    const s = this.state
+    while (s.porch.length && s.pens.length < this.penCapacity()) s.pens.push(s.porch.shift()!)
+  }
+
+  // ---------- upgrades / projects / berries
+
+  upgradeCost(id: UpgradeId): number {
+    const lvl = this.state.upgrades[id]
+    return lvl >= UPGRADES[id].maxLevel ? Infinity : UPGRADES[id].cost(lvl)
+  }
+
+  buyUpgrade(id: UpgradeId): boolean {
+    const cost = this.upgradeCost(id)
+    if (!Number.isFinite(cost) || this.state.coins < cost) return false
+    this.spend(cost)
+    const level = ++this.state.upgrades[id]
+    if (id === 'nursery') {
+      while (this.state.incubators.length < BASE.incubators + level) this.state.incubators.push({ egg: null, startedAt: 0, hatchMs: 0 })
+      this.fillIncubators(Date.now())
+    }
+    if (id === 'pens') this.promotePorch()
+    this.events.emit('upgrade', { id, level })
+    this.events.emit('save', {})
+    return true
+  }
+
+  canFund(id: ProjectId): { ok: boolean; reason?: string } {
+    const p = PROJECTS[id]
+    const s = this.state
+    if (!p) return { ok: false, reason: 'Unknown project.' }
+    if (s.projects.includes(id)) return { ok: false, reason: 'Already done.' }
+    if (p.requires && !s.projects.includes(p.requires)) return { ok: false, reason: `Needs "${PROJECTS[p.requires].name}" first.` }
+    if (s.stats.hatches < p.needsHatches) return { ok: false, reason: `Hatch ${p.needsHatches} creatures first (${s.stats.hatches}/${p.needsHatches}).` }
+    if (s.coins < p.cost) return { ok: false, reason: `Needs ${p.cost} coins.` }
+    return { ok: true }
+  }
+
+  fundProject(id: ProjectId): boolean {
+    if (!this.canFund(id).ok) return false
+    this.spend(PROJECTS[id].cost)
+    this.state.projects.push(id)
+    this.events.emit('project:funded', { id })
+    this.events.emit('toast', { text: `${PROJECTS[id].name}: done!`, tone: 'good' })
+    this.events.emit('save', {})
+    return true
+  }
+
+  buyBerry(): boolean {
+    const s = this.state
+    if (s.berries >= this.berriesMax() || s.coins < BASE.berryCost) return false
+    this.spend(BASE.berryCost)
+    s.berries++
+    return true
+  }
+
+  // ---------- offline
+
+  applyOffline(now: number): OfflineReport {
+    const s = this.state
+    const raw = (now - s.lastSeen) / 1000
+    const seconds = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), BASE.offlineCapHours * 3600) : 0
+    const coins = Math.floor(this.incomePerSecond() * seconds * BASE.offlineRate)
+    this.addCoins(coins)
+    const readyEggs = s.incubators.filter((_, i) => this.isReady(i, now)).length
+    s.lastSeen = now
+    return { seconds, coins, readyEggs }
+  }
+
+  // ---------- goals
+
+  nextGoal(): Goal {
+    const s = this.state
+    if (s.tutorial >= 0) return { text: TUTORIAL[s.tutorial] ?? '', progress: s.tutorial / TUTORIAL.length }
+
+    let best: { id: ProjectId; cost: number } | null = null
+    for (const p of Object.values(PROJECTS)) {
+      if (s.projects.includes(p.id) || (p.requires && !s.projects.includes(p.requires))) continue
+      if (!best || p.cost < best.cost) best = { id: p.id, cost: p.cost }
+    }
+    if (best) {
+      const p = PROJECTS[best.id]
+      if (s.stats.hatches < p.needsHatches) {
+        return { text: `${p.name}: hatch ${p.needsHatches} creatures (${s.stats.hatches}/${p.needsHatches})`, progress: s.stats.hatches / p.needsHatches }
+      }
+      return { text: `${p.name}: ${Math.floor(s.coins)}/${p.cost} coins`, progress: Math.min(1, s.coins / p.cost) }
+    }
+    const r = s.requests[0]
+    if (r) return { text: r.text, progress: Math.min(1, r.have / r.need) }
+
+    let up: UpgradeId | null = null
+    for (const id of Object.keys(UPGRADES) as UpgradeId[]) {
+      if (Number.isFinite(this.upgradeCost(id)) && (!up || this.upgradeCost(id) < this.upgradeCost(up))) up = id
+    }
+    if (up) {
+      const cost = this.upgradeCost(up)
+      return { text: `${UPGRADES[up].name}: ${Math.floor(s.coins)}/${cost} coins`, progress: Math.min(1, s.coins / cost) }
+    }
+    return { text: 'Everything is built. Enjoy the yard.', progress: 1 }
+  }
+}
+
+const cap = (x: string): string => x[0].toUpperCase() + x.slice(1)
+
+function stampLabel(id: string): string {
+  if (STAMPS[id]) return STAMPS[id]
+  if (id.startsWith('hatch:')) return `Hatched ${CREATURE_BY_ID[id.slice(6)]?.name ?? id.slice(6)}`
+  const biome = BIOMES.find((b) => id === `all${cap(b)}`)
+  if (biome) return `All of ${BIOME_DEFS[biome].name}`
+  if (id.startsWith('first')) return `First ${id.slice(5)} hatch`
+  if (id === 'bond5') return 'Best Friends'
+  return id
 }

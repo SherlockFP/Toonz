@@ -48,6 +48,10 @@ export class Input {
     window.addEventListener('blur', () => this.reset())
   }
 
+  setLeftHanded(on: boolean): void {
+    this.zone.classList.toggle('right', on)
+  }
+
   /** Called by HUD buttons and keyboard. Consumed once by `consume`. */
   trigger(id: ButtonId): void {
     if (this.enabled) this.pressed.add(id)

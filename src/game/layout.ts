@@ -52,6 +52,12 @@ export interface BiomeLayout {
 }
 
 export const PLAZA: Circle = { x: 0, z: 0, r: 13 }
+/** Village roads from the plaza to each biome fork (always walkable). */
+export const CONNECTORS: { pts: Pt[]; r: number }[] = [
+  { pts: [{ x: 0, z: 0 }, { x: 0, z: -22 }], r: 2.4 },
+  { pts: [{ x: 0, z: 0 }, { x: 10, z: -9 }, { x: 20, z: -14 }], r: 2.4 },
+  { pts: [{ x: 0, z: 0 }, { x: -10, z: -9 }, { x: -20, z: -14 }], r: 2.4 },
+]
 export const BOARD: Pt = { x: 7, z: -5 } // village board (requests + projects)
 export const BOUNDS = { minX: -85, maxX: 85, minZ: -145, maxZ: 45 }
 
@@ -236,6 +242,14 @@ export function walkable(x: number, z: number, a: Access, rad = 0.4): boolean {
   let ok = inCircle(PLAZA, x, z)
   let onRoute = false
   if (!ok) {
+    for (const c of CONNECTORS) {
+      for (let i = 0; i < c.pts.length - 1 && !ok; i++) {
+        if (segDist(x, z, c.pts[i].x, c.pts[i].z, c.pts[i + 1].x, c.pts[i + 1].z) <= c.r) ok = true
+      }
+      if (ok) break
+    }
+  }
+  if (!ok) {
     for (const y of Object.values(YARDS)) {
       if (inRect(y.rect, x, z) || segDist(x, z, y.entrance.a.x, y.entrance.a.z, y.entrance.b.x, y.entrance.b.z) <= y.entrance.r) {
         ok = true
@@ -311,7 +325,13 @@ export function routeWaypoints(owner: OwnerId, routeId: string): Pt[] {
   if (!route) return []
   const y = YARDS[owner]
   const b = BIOME_LAYOUT[route.biome]
-  const out: Pt[] = [{ x: y.mat.x, z: y.mat.z }, { ...y.entrance.a }]
+  const out: Pt[] = [{ x: y.mat.x, z: y.mat.z }, { ...y.entrance.a }, { x: 0, z: 0 }]
+  const conn = CONNECTORS.find((c) => {
+    const end = c.pts[c.pts.length - 1]
+    const fork = route.biome === 'bluffs' ? BIOME_LAYOUT.meadow.fork : b.fork
+    return Math.hypot(end.x - fork.x, end.z - fork.z) < 1
+  })
+  if (conn) out.push(...conn.pts.slice(1, -1))
   if (route.biome === 'bluffs') {
     out.push({ ...BIOME_LAYOUT.meadow.fork }, ...BIOME_LAYOUT.meadow.routes[0].points.slice(1), { x: 0, z: -70 })
   }

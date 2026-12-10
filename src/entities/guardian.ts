@@ -1,12 +1,417 @@
-// STUB — owned by the "AI" agent. Keep the exported signatures.
-import type * as THREE from 'three'
+// Guardians: one per biome nest. FSM = patrol / nap / notice / chase / search / return / distracted / shoo.
+import * as THREE from 'three'
+import { GUARDIANS } from '../data/creatures'
+import { MOVE } from '../data/economy'
+import { GUARDIAN_LINES, type GuardianLineKey } from '../data/text'
 import type { GuardianDef, OwnerId } from '../data/types'
-import type { Ctx, System } from '../game/context'
+import type { Ctx, Keeper, System } from '../game/context'
+import { BIOME_LAYOUT, lineOfSight, moveWithin, walkable, type Access } from '../game/layout'
 import type { EggSystem } from '../systems/eggs'
+import { effectiveRange, napScale, noticeRate, registerGuardian, stepNotice, turnToward, visibleGeom, yawOf, type P2 } from './aiCore'
+import { createCone, createIndicator, type Cone, type IconKind, type Indicator } from './aiIndicators'
+import { buildCreature, type CreatureRig, type Mood } from './creatureModel'
 
 export type GuardianState = 'nap' | 'patrol' | 'notice' | 'chase' | 'search' | 'return' | 'distracted' | 'shoo'
-export interface GuardianAgent { def: GuardianDef; pos: THREE.Vector3; state: GuardianState; notice: number; target: OwnerId | null }
+export interface GuardianAgent { def: GuardianDef; pos: THREE.Vector3; state: GuardianState; notice: number; target: OwnerId | null; facing: number }
 export interface Guardians extends System { agents: GuardianAgent[] }
-export function createGuardians(_ctx: Ctx, _eggs: EggSystem): Guardians {
-  return { agents: [], update() {} }
+
+const TAU = Math.PI * 2
+const PATROL_SPEED = 1.7
+const CATCH_RANGE = 1.0
+const BODY_RAD = 0.9
+const SENSING: readonly GuardianState[] = ['patrol', 'return', 'search', 'notice']
+// patrol / return ignore project gates so a guardian in a still-closed biome keeps moving
+const OPEN: Access = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap'], rival: true }
+
+interface G extends GuardianAgent {
+  rig: CreatureRig
+  ind: Indicator
+  cone: Cone
+  nest: P2
+  speed: number
+  patrol: P2[]
+  pi: number
+  pause: number
+  pauseTotal: number
+  base: number
+  napIn: number
+  napT: number
+  zzz: number
+  shoo: number
+  shooCd: number
+  noLos: number
+  minD: number
+  wind: number
+  dash: number
+  dashing: boolean
+  recover: number
+  search: number
+  eat: number
+  eatAt: P2 | null
+  travel: number
+  hold: number
+  holdMood: Mood
+  mood: Mood | ''
+  coneA: number
+  clock: number
+}
+
+export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
+  const { events, rng } = ctx
+  const agents: G[] = []
+
+  const genPatrol = (nest: P2): P2[] => {
+    const n = rng.int(4, 6)
+    const a0 = rng.range(0, TAU)
+    const pts: P2[] = []
+    for (let i = 0; i < n; i++) {
+      for (let tries = 0; tries < 8; tries++) {
+        const a = a0 + (i * TAU) / n + rng.range(-0.3, 0.3)
+        const r = rng.range(3.5, 6.8)
+        const p = { x: nest.x + Math.cos(a) * r, z: nest.z + Math.sin(a) * r }
+        if (walkable(p.x, p.z, OPEN, BODY_RAD)) { pts.push(p); break }
+      }
+    }
+    if (pts.length < 3) pts.push({ x: nest.x + 4, z: nest.z + 1 }, { x: nest.x - 4, z: nest.z + 1 }, { x: nest.x, z: nest.z + 5 })
+    return pts
+  }
+
+  const napDelay = (g: G) => rng.range(g.def.napEvery[0], g.def.napEvery[1]) * napScale(g.def, ctx.day.phase).every
+
+  for (const def of GUARDIANS) {
+    const nest = BIOME_LAYOUT[def.biome].nest
+    const rig = buildCreature(def.look, { outline: true })
+    rig.root.name = `guardian:${def.id}`
+    const patrol = genPatrol(nest)
+    rig.root.position.set(patrol[0].x, 0, patrol[0].z)
+    ctx.scene.add(rig.root)
+    const ind = createIndicator(def.look.size * 1.05 + 0.9, def.look.size)
+    const cone = createCone(def.viewAngleDeg)
+    ctx.scene.add(ind.group, cone.group)
+    const g: G = {
+      def, pos: rig.root.position, state: 'patrol', notice: 0, target: null, facing: yawOf(nest.x - patrol[0].x, nest.z - patrol[0].z),
+      rig, ind, cone, nest, speed: 0, patrol, pi: 1 % patrol.length, pause: rng.range(0.5, 2), pauseTotal: 1, base: 0,
+      napIn: 0, napT: 0, zzz: 0, shoo: 0, shooCd: 0, noLos: 0, minD: 99, wind: 0, dash: 0, dashing: false, recover: 0,
+      search: 0, eat: 0, eatAt: null, travel: 0, hold: 0, holdMood: 'idle', mood: '', coneA: 0, clock: rng.range(0, 10),
+    }
+    g.base = g.facing
+    g.napIn = napDelay(g)
+    agents.push(g)
+    registerGuardian(def.biome, g)
+  }
+
+  const say = (g: G, key: GuardianLineKey) => {
+    const lines = GUARDIAN_LINES[g.def.id]?.[key]
+    if (lines?.length) g.ind.say(rng.pick(lines))
+  }
+  const keeperOf = (g: G): Keeper | null => ctx.keepers.find((k) => k.id === g.target) ?? null
+  const dist = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z)
+  const hold = (g: G, mood: Mood, s: number) => { g.hold = s; g.holdMood = mood }
+  const chaseAccess = (): Access => ({ projects: ctx.state.projects, rival: true })
+
+  /** Step toward (tx,tz). Returns the distance still to go. */
+  const walkTo = (g: G, tx: number, tz: number, spd: number, turn: number, dt: number, acc: Access): number => {
+    const dx = tx - g.pos.x
+    const dz = tz - g.pos.z
+    const d = Math.hypot(dx, dz)
+    if (d < 0.05) { g.speed *= 0.8; return d }
+    g.facing = turnToward(g.facing, yawOf(dx, dz), turn * dt)
+    const step = Math.min(spd * dt, d)
+    const p = moveWithin(g.pos, (dx / d) * step, (dz / d) * step, acc, BODY_RAD)
+    const moved = Math.hypot(p.x - g.pos.x, p.z - g.pos.z)
+    g.pos.x = p.x
+    g.pos.z = p.z
+    g.speed += (moved / dt - g.speed) * Math.min(1, dt * 10)
+    return d - moved
+  }
+  const stand = (g: G, dt: number) => { g.speed *= Math.max(0, 1 - dt * 10) }
+  const face = (g: G, x: number, z: number, rate: number, dt: number) => { g.facing = turnToward(g.facing, yawOf(x - g.pos.x, z - g.pos.z), rate * dt) }
+
+  const nearestPatrol = (g: G) => {
+    let bi = 0
+    let bd = Infinity
+    g.patrol.forEach((p, i) => { const d = dist(p, g.pos); if (d < bd) { bd = d; bi = i } })
+    return bi
+  }
+  const toReturn = (g: G) => { g.state = 'return'; g.target = null; g.pi = nearestPatrol(g) }
+
+  // ---------------------------------------------------------------- transitions
+
+  const startNap = (g: G) => {
+    g.state = 'nap'
+    g.napT = rng.range(g.def.napSeconds[0], g.def.napSeconds[1]) * napScale(g.def, ctx.day.phase).len
+    g.notice = 0
+    g.target = null
+    events.emit('guardian:nap', { guardianId: g.def.id, asleep: true })
+  }
+  const wake = (g: G) => {
+    g.state = 'patrol'
+    g.napIn = napDelay(g)
+    g.pause = 0.8
+    g.pauseTotal = 0.8
+    g.base = g.facing
+    events.emit('guardian:nap', { guardianId: g.def.id, asleep: false })
+  }
+
+  const startChase = (g: G, k: Keeper) => {
+    g.state = 'chase'
+    g.target = k.id
+    g.notice = 1
+    g.noLos = 0
+    g.minD = dist(g.pos, k.pos)
+    k.seenThisRun = true
+    g.wind = g.def.trait === 'charger' ? 0.4 : 0
+    g.dashing = false
+    g.recover = 0
+    events.emit('guardian:chase', { guardianId: g.def.id, target: k.id })
+    say(g, 'chase')
+  }
+  const startShoo = (g: G, k: Keeper) => {
+    g.state = 'shoo'
+    g.target = k.id
+    g.notice = 0
+    g.shoo = 2.5
+    say(g, 'shoo')
+  }
+  const endChase = (g: G, k: Keeper | null) => {
+    if (k?.id === 'player' && g.minD < 1.5) events.emit('player:nearMiss', { guardianId: g.def.id })
+    events.emit('guardian:lost', { guardianId: g.def.id })
+    g.state = 'search'
+    g.search = 2.5
+    g.notice = 0
+    g.dashing = false
+    say(g, 'lost')
+  }
+  const catchKeeper = (g: G, k: Keeper) => {
+    events.emit('guardian:catch', { guardianId: g.def.id, target: k.id, at: { x: k.pos.x, z: k.pos.z } })
+    eggs.drop(k, 'caught')
+    ctx.fx.burst('stars', k.pos, 6)
+    ctx.fx.burst('hearts', g.pos.clone().setY(g.def.look.size * 0.8), 4)
+    hold(g, 'happy', 1.6)
+    say(g, 'catch')
+    toReturn(g)
+    g.notice = 0
+    g.dashing = false
+    g.shooCd = 1
+  }
+
+  // ---------------------------------------------------------------- sensing
+
+  const sense = (g: G, dt: number) => {
+    const { def } = g
+    const range = effectiveRange(def, ctx.day.phase)
+    let best: Keeper | null = null
+    let bestScore = Infinity
+    let bestD = 0
+    for (const k of ctx.keepers) {
+      const carrier = !!k.carrying && k.carryNest === def.biome
+      if (!carrier && g.shooCd > 0) continue
+      if (!visibleGeom(g.pos, g.facing, k.pos, range, def.viewAngleDeg, k.hidden)) continue
+      if (!lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) continue
+      const d = dist(g.pos, k.pos)
+      const score = (carrier ? 0 : 1000) + d
+      if (score < bestScore) { best = k; bestScore = score; bestD = d }
+    }
+    if (best) {
+      if (g.state !== 'notice' || g.target !== best.id) {
+        g.state = 'notice'
+        g.target = best.id
+        events.emit('guardian:notice', { guardianId: def.id, target: best.id, at: { x: best.pos.x, z: best.pos.z } })
+      }
+      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range))
+      const carrier = !!best.carrying && best.carryNest === def.biome
+      if (carrier && g.notice >= 0.5) best.seenThisRun = true
+      if (g.notice >= 1) carrier ? startChase(g, best) : startShoo(g, best)
+    } else if (g.state === 'notice') {
+      g.notice = stepNotice(g.notice, dt, false, 0)
+      if (g.notice <= 0) toReturn(g)
+    }
+  }
+
+  // ---------------------------------------------------------------- per-state updates
+
+  const updateChase = (g: G, dt: number) => {
+    const { def } = g
+    const k = keeperOf(g)
+    if (!k || !k.carrying || k.carryNest !== def.biome) return endChase(g, k)
+    const d = dist(g.pos, k.pos)
+    g.minD = Math.min(g.minD, d)
+    if (d < CATCH_RANGE) return catchKeeper(g, k)
+    if (dist(k.pos, g.nest) > def.leash || dist(g.pos, g.nest) > def.leash * 1.15) return endChase(g, k)
+    if (lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) g.noLos = 0
+    else if ((g.noLos += dt) > 1.5) return endChase(g, k)
+
+    const acc = chaseAccess()
+    if (def.trait !== 'charger') {
+      walkTo(g, k.pos.x, k.pos.z, def.speed, 7, dt, acc)
+      return
+    }
+    // Grumbleram: wind up, then a committed dash that turns slowly, then a dizzy moment. Sidestep it.
+    if (g.recover > 0) {
+      stand(g, dt)
+      if ((g.recover -= dt) <= 0) g.wind = 0.4
+    } else if (g.wind > 0) {
+      stand(g, dt)
+      face(g, k.pos.x, k.pos.z, 8, dt)
+      if ((g.wind -= dt) <= 0) { g.dashing = true; g.dash = Math.min(d + 5, 16) }
+    } else if (g.dashing) {
+      const want = yawOf(k.pos.x - g.pos.x, k.pos.z - g.pos.z)
+      g.facing = turnToward(g.facing, want, 0.9 * dt)
+      const step = def.speed * dt
+      const p = moveWithin(g.pos, -Math.sin(g.facing) * step, -Math.cos(g.facing) * step, acc, BODY_RAD)
+      const moved = Math.hypot(p.x - g.pos.x, p.z - g.pos.z)
+      g.pos.x = p.x
+      g.pos.z = p.z
+      g.speed += (moved / dt - g.speed) * Math.min(1, dt * 10)
+      g.dash -= moved
+      if (g.dash <= 0 || moved < step * 0.3) {
+        g.dashing = false
+        g.recover = 0.9
+        ctx.fx.burst('dust', g.pos, 6)
+      }
+    } else g.wind = 0.4
+  }
+
+  const updateShoo = (g: G, dt: number) => {
+    const k = keeperOf(g)
+    g.shoo -= dt
+    if (!k || g.shoo <= 0 || dist(g.pos, k.pos) > effectiveRange(g.def, ctx.day.phase)) { g.shooCd = 2.5; return toReturn(g) }
+    if (k.carrying && k.carryNest === g.def.biome) return startChase(g, k) // grabbed while being shooed
+    const d = dist(g.pos, k.pos)
+    if (d > 3 && dist(g.pos, g.nest) < 9) walkTo(g, k.pos.x, k.pos.z, g.def.speed * 0.5, 5, dt, OPEN)
+    else { stand(g, dt); face(g, k.pos.x, k.pos.z, 5, dt) }
+    // gentle push off the nest, no penalty
+    const nd = dist(k.pos, g.nest)
+    if (nd < 1.5) {
+      const dx = nd > 0.01 ? (k.pos.x - g.nest.x) / nd : 0
+      const dz = nd > 0.01 ? (k.pos.z - g.nest.z) / nd : 1
+      const p = moveWithin(k.pos, dx * 6 * dt, dz * 6 * dt, ctx.access(k.id), 0.4)
+      k.pos.x = p.x
+      k.pos.z = p.z
+    }
+  }
+
+  const updatePatrol = (g: G, dt: number) => {
+    if ((g.napIn -= dt) <= 0) return startNap(g)
+    if (g.pause > 0) {
+      g.pause -= dt
+      stand(g, dt)
+      const u = 1 - g.pause / g.pauseTotal
+      g.facing = g.base + Math.sin(u * Math.PI * 2) * 0.9 // slow look-around
+      if (g.pause <= 0) g.facing = g.base
+      return
+    }
+    const p = g.patrol[g.pi]
+    if (walkTo(g, p.x, p.z, PATROL_SPEED, 2.5, dt, OPEN) < 0.5) {
+      g.pi = (g.pi + 1) % g.patrol.length
+      g.pauseTotal = g.pause = rng.range(1.2, 2.8)
+      g.base = g.facing
+    }
+  }
+
+  const updateNap = (g: G, dt: number) => {
+    stand(g, dt)
+    const sc = napScale(g.def, ctx.day.phase)
+    if (g.def.trait === 'nocturnal' && sc.every > 1 && g.napT > 1.5) g.napT = 1.5 // dusk: sharp again
+    g.napT -= dt
+    if ((g.zzz -= dt) <= 0) {
+      g.zzz = 1.5
+      ctx.fx.burst('zzz', g.pos.clone().setY(g.def.look.size * 0.95), 1)
+    }
+    if (g.napT <= 0) wake(g)
+  }
+
+  const updateDistracted = (g: G, dt: number) => {
+    const at = g.eatAt!
+    if (g.travel > 0) {
+      g.travel -= dt
+      if (walkTo(g, at.x, at.z, Math.max(4, g.def.speed * 0.8), 6, dt, OPEN) < 1.4) g.travel = 0
+      return
+    }
+    stand(g, dt)
+    if ((g.eat -= dt) <= 0) toReturn(g)
+  }
+
+  events.on('berry:throw', ({ at }) => {
+    for (const g of agents) {
+      if (g.state === 'nap' || dist(g.pos, at) > 10) continue
+      const dn = dist(at, g.nest)
+      const lim = g.def.leash * 0.8
+      g.eatAt = dn > lim ? { x: g.nest.x + ((at.x - g.nest.x) / dn) * lim, z: g.nest.z + ((at.z - g.nest.z) / dn) * lim } : { x: at.x, z: at.z }
+      g.state = 'distracted'
+      g.target = null
+      g.notice = 0
+      g.travel = 3.5
+      g.eat = MOVE.berryDistractSeconds
+      g.dashing = false
+      events.emit('guardian:distracted', { guardianId: g.def.id, at: { x: at.x, z: at.z } })
+      say(g, 'berry')
+    }
+  })
+
+  // ---------------------------------------------------------------- frame
+
+  const MOODS: Record<GuardianState, Mood> = { nap: 'sleep', patrol: 'idle', notice: 'alert', chase: 'chase', search: 'search', return: 'idle', distracted: 'alert', shoo: 'alert' }
+  const ICONS: Record<GuardianState, IconKind> = { nap: 'z', patrol: 'none', notice: 'q', chase: 'x', search: 'qs', return: 'none', distracted: 'none', shoo: 'xs' }
+  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.2, notice: 0.24, chase: 0, search: 0.12, return: 0.12, distracted: 0, shoo: 0.12 }
+
+  const update = (dt: number) => {
+    const px = ctx.player.pos.x
+    const pz = ctx.player.pos.z
+    for (const g of agents) {
+      g.clock += dt
+      g.shooCd -= dt
+      if (g.hold > 0) g.hold -= dt
+      if (g.state !== 'notice' && g.state !== 'chase') g.notice = stepNotice(g.notice, dt, false, 0)
+
+      if (SENSING.includes(g.state)) sense(g, dt)
+      switch (g.state) {
+        case 'patrol': updatePatrol(g, dt); break
+        case 'nap': updateNap(g, dt); break
+        case 'notice': {
+          stand(g, dt)
+          const k = keeperOf(g)
+          if (k) face(g, k.pos.x, k.pos.z, 6, dt)
+          break
+        }
+        case 'chase': updateChase(g, dt); break
+        case 'shoo': updateShoo(g, dt); break
+        case 'distracted': updateDistracted(g, dt); break
+        case 'search':
+          stand(g, dt)
+          g.search -= dt
+          g.facing += Math.sin(g.search * 4) * 1.6 * dt
+          if (g.search <= 0) toReturn(g)
+          break
+        case 'return': {
+          const p = g.patrol[g.pi]
+          if (walkTo(g, p.x, p.z, Math.max(3, g.def.speed * 0.5), 4, dt, chaseAccess()) < 0.6) {
+            g.state = 'patrol'
+            g.pause = g.pauseTotal = 1
+            g.base = g.facing
+          }
+          break
+        }
+      }
+
+      // ---- visuals
+      const root = g.rig.root
+      root.rotation.y = g.facing
+      root.rotation.z = g.state === 'chase' && g.wind > 0 ? Math.sin(g.clock * 60) * 0.05 : 0
+      const mood: Mood = g.hold > 0 ? g.holdMood : g.state === 'chase' && g.recover > 0 ? 'confused' : g.state === 'distracted' && g.travel <= 0 ? 'eat' : MOODS[g.state]
+      if (mood !== g.mood) { g.mood = mood; g.rig.setMood(mood) }
+      g.rig.update(dt, g.speed)
+
+      g.ind.group.position.set(g.pos.x, 0, g.pos.z)
+      g.ind.set(g.hold > 0 && g.state !== 'chase' ? 'none' : ICONS[g.state], g.notice)
+      g.ind.update(dt)
+
+      const near = Math.abs(g.pos.x - px) < 80 && Math.abs(g.pos.z - pz) < 80
+      const want = near ? CONE_ALPHA[g.state] + (g.state === 'notice' ? 0.12 * g.notice : 0) : 0
+      g.coneA += (want - g.coneA) * Math.min(1, dt * 8)
+      g.cone.set(g.pos.x, g.pos.z, g.facing, effectiveRange(g.def, ctx.day.phase), g.notice, g.coneA)
+    }
+  }
+
+  return { agents, update }
 }

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import { GUARDIANS } from '../src/data/creatures'
+import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
+
+const O = { x: 0, z: 0 }
+const nocturnal = GUARDIANS.find((g) => g.trait === 'nocturnal')!
+
+describe('facing', () => {
+  it('forward and yawOf agree', () => {
+    for (const yaw of [0, 1, -2, 3]) {
+      const f = forward(yaw)
+      expect(angleDiff(yaw, yawOf(f.x, f.z))).toBeCloseTo(0, 6)
+    }
+    expect(forward(0).z).toBeCloseTo(-1)
+  })
+  it('angleDiff wraps and turnToward never overshoots', () => {
+    expect(angleDiff(3, -3)).toBeCloseTo(2 * Math.PI - 6, 6)
+    expect(turnToward(0, 1, 0.3)).toBeCloseTo(0.3)
+    expect(turnToward(0, 0.1, 0.3)).toBe(0.1)
+  })
+})
+
+describe('cone visibility', () => {
+  it('sees ahead in range, not behind or beyond', () => {
+    expect(inCone(O, 0, { x: 0, z: -5 }, 10, 90)).toBe(true)
+    expect(inCone(O, 0, { x: 0, z: 5 }, 10, 90)).toBe(false)
+    expect(inCone(O, 0, { x: 0, z: -11 }, 10, 90)).toBe(false)
+  })
+  it('respects the half angle', () => {
+    expect(inCone(O, 0, { x: 4, z: -5 }, 10, 90)).toBe(true) // ~39 deg
+    expect(inCone(O, 0, { x: 5, z: -3 }, 10, 90)).toBe(false) // ~59 deg
+  })
+  it('hidden keepers are only seen up close', () => {
+    expect(visibleGeom(O, 0, { x: 0, z: -6 }, 10, 90, true)).toBe(false)
+    expect(visibleGeom(O, 0, { x: 0, z: -2 }, 10, 90, true)).toBe(true)
+    expect(visibleGeom(O, 0, { x: 0, z: -6 }, 10, 90, false)).toBe(true)
+  })
+  it('nocturnal range follows the clock', () => {
+    expect(effectiveRange(nocturnal, 'night')).toBeGreaterThan(effectiveRange(nocturnal, 'day'))
+  })
+})
+
+describe('notice meter', () => {
+  it('fills in about noticeSeconds when walking at range edge-ish', () => {
+    const rate = noticeRate(0.8, 0, false, 11, 11)
+    expect(rate).toBeCloseTo(1.25)
+    let n = 0
+    for (let i = 0; i < 60; i++) n = stepNotice(n, 1 / 60, true, rate)
+    expect(n).toBe(1)
+  })
+  it('Quiet Paws slows it, running and closeness speed it', () => {
+    const base = noticeRate(0.8, 0, false, 8, 11)
+    expect(noticeRate(0.8, 5, false, 8, 11)).toBeLessThan(base)
+    expect(noticeRate(0.8, 0, true, 8, 11)).toBeGreaterThan(base)
+    expect(noticeRate(0.8, 0, false, 2, 11)).toBeGreaterThan(base)
+  })
+  it('drains when not visible and clamps to 0..1', () => {
+    expect(stepNotice(0.5, 0.5, false, 3)).toBeCloseTo(0.2)
+    expect(stepNotice(0.1, 5, false, 3)).toBe(0)
+    expect(stepNotice(0.9, 5, true, 3)).toBe(1)
+  })
+})
+
+describe('naps', () => {
+  it('nocturnal naps more by day than at night', () => {
+    expect(napScale(nocturnal, 'day').every).toBeLessThan(napScale(nocturnal, 'night').every)
+    expect(napScale(nocturnal, 'day').len).toBeGreaterThan(napScale(nocturnal, 'night').len)
+  })
+})

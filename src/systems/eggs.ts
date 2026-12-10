@@ -1,7 +1,13 @@
-// STUB — owned by the "run gameplay" agent. Keep the exported signatures.
-import type * as THREE from 'three'
-import type { BiomeId, EggData } from '../data/types'
+// Egg system: nests that refill, carrying, tagging, loose eggs rolling home, banking, runaway golden eggs.
+import * as THREE from 'three'
+import { uid, type Rng } from '../core/rng'
+import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
+import { MOVE } from '../data/economy'
+import type { BiomeId, DayPhase, EggData, MutationId, Rarity } from '../data/types'
+import { BIOMES } from '../data/types'
+import { buildEgg } from '../entities/eggModel'
 import type { Ctx, Keeper, System } from '../game/context'
+import { BIOME_GATE, BIOME_LAYOUT, moveWithin, onMat, walkable } from '../game/layout'
 
 export interface NestInfo { id: string; biome: BiomeId; pos: THREE.Vector3; eggs: EggData[] }
 export interface LooseEgg { egg: EggData; nestId: string; pos: THREE.Vector3; age: number }
@@ -14,7 +20,448 @@ export interface EggSystem extends System {
   drop(k: Keeper, reason: 'tagged' | 'caught'): void
   /** nearest grabbable egg within range of pos */
   nearest(pos: THREE.Vector3, range: number): { egg: EggData; dist: number } | null
+  /** live mesh of an egg (nest, loose or carried) so rigs can parent it with setCarried */
+  meshOf(eggId: string): THREE.Object3D | null
 }
-export function createEggSystem(_ctx: Ctx): EggSystem {
-  return { nests: [], loose: [], grab: () => false, drop() {}, nearest: () => null, update() {} }
+
+// ---------------------------------------------------------------- pure roll logic
+
+export function rollRarity(rng: Rng, biome: BiomeId): Rarity {
+  return rng.weighted(BIOME_DEFS[biome].rarityWeights)
+}
+
+export function rollCreatureId(rng: Rng, biome: BiomeId, rarity: Rarity): string {
+  const pool = CREATURES.filter((c) => c.biome === biome && c.rarity === rarity)
+  return rng.pick(pool.length ? pool : CREATURES.filter((c) => c.biome === biome)).id
+}
+
+/** Golden is phase independent; otherwise the mutation tied to the current phase gets its chance. */
+export function rollMutation(rng: Rng, phase: DayPhase): MutationId {
+  if (rng.chance(MUTATION_DEFS.golden.chance)) return 'golden'
+  for (const m of Object.values(MUTATION_DEFS)) if (m.phase === phase && rng.chance(m.chance)) return m.id
+  return 'plain'
+}
+
+export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg')): EggData {
+  const rarity = rollRarity(rng, biome)
+  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase) }
+}
+
+// ---------------------------------------------------------------- runtime
+
+const RUNAWAY_LIFE = 75
+const grabReach = MOVE.grabRange + 0.5
+
+type EggState = 'nest' | 'loose' | 'flying' | 'carried'
+interface Flight { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; height: number; hops: number; spin: number; land(): void }
+interface RunState { life: number; hopT: number; hopDur: number; from: THREE.Vector3; to: THREE.Vector3; sparkle: number }
+interface Rec {
+  egg: EggData
+  mesh: THREE.Group
+  state: EggState
+  nestId: string
+  /** reserved slot in the nest (-1 = none, e.g. a runaway egg) */
+  slot: number
+  phase: number
+  pop: number
+  squash: number
+  loose: LooseEgg | null
+  run: RunState | null
+  fl: Flight | null
+}
+interface NestRt { info: NestInfo; slots: (string | null)[]; spots: THREE.Vector3[]; timer: number }
+
+export function createEggSystem(ctx: Ctx): EggSystem {
+  const { scene, events, rng } = ctx
+  const recs = new Map<string, Rec>()
+  const loose: LooseEgg[] = []
+  const nests: NestRt[] = BIOMES.map((b) => {
+    const p = BIOME_LAYOUT[b].nest
+    const pos = new THREE.Vector3(p.x, 0, p.z)
+    const spots = [0, 1, 2].map((i) => {
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / 3
+      return new THREE.Vector3(pos.x + Math.cos(a) * 0.55, 0.1, pos.z + Math.sin(a) * 0.55)
+    })
+    return { info: { id: b, biome: b, pos, eggs: [] }, slots: [null, null, null], spots, timer: rng.range(18, 30) }
+  })
+  const nestById = (id: string) => nests.find((n) => n.info.id === id)
+  let guardianSpots: THREE.Vector3[] = []
+  let guardianScan = 0
+  let runawayTimer = -1
+  let runawayId: string | null = null
+
+  const mk = (egg: EggData, state: EggState, nestId: string, slot: number, at: THREE.Vector3): Rec => {
+    const mesh = buildEgg(egg, 1.1)
+    mesh.position.copy(at)
+    scene.add(mesh)
+    const rec: Rec = { egg, mesh, state, nestId, slot, phase: rng.range(0, 6.28), pop: 0, squash: 0, loose: null, run: null, fl: null }
+    recs.set(egg.id, rec)
+    return rec
+  }
+
+  const freeSlot = (n: NestRt) => n.slots.indexOf(null)
+
+  const spawnInNest = (n: NestRt) => {
+    const i = freeSlot(n)
+    if (i < 0) return
+    const egg = rollEgg(rng, n.info.biome, ctx.day.phase)
+    n.slots[i] = egg.id
+    n.info.eggs.push(egg)
+    mk(egg, 'nest', n.info.id, i, n.spots[i])
+    ctx.fx.burst('sparkle', n.spots[i], 3)
+  }
+  for (const n of nests) {
+    spawnInNest(n)
+    spawnInNest(n)
+  }
+
+  const releaseSlot = (rec: Rec) => {
+    const n = nestById(rec.nestId)
+    if (n && rec.slot >= 0 && n.slots[rec.slot] === rec.egg.id) n.slots[rec.slot] = null
+    rec.slot = -1
+  }
+
+  const removeLoose = (rec: Rec) => {
+    if (!rec.loose) return
+    const i = loose.indexOf(rec.loose)
+    if (i >= 0) loose.splice(i, 1)
+    rec.loose = null
+  }
+
+  const flight = (rec: Rec, to: THREE.Vector3, o: { dur: number; height: number; hops: number; spin: number }, land: () => void) => {
+    rec.state = 'flying'
+    rec.fl = { from: rec.mesh.position.clone(), to: to.clone(), t: 0, ...o, land }
+  }
+
+  const park = (rec: Rec) => {
+    // egg lands loose on the trail
+    rec.state = 'loose'
+    rec.mesh.rotation.set(0, rec.mesh.rotation.y, 0)
+    rec.loose = { egg: rec.egg, nestId: rec.nestId, pos: rec.mesh.position, age: 0 }
+    loose.push(rec.loose)
+  }
+
+  const homeNest = (rec: Rec) => {
+    const n = nestById(rec.nestId)!
+    rec.state = 'nest'
+    rec.fl = null
+    n.info.eggs.push(rec.egg)
+    rec.mesh.position.copy(n.spots[rec.slot])
+    events.emit('egg:returned', { egg: rec.egg, nestId: rec.nestId })
+  }
+
+  const vanish = (rec: Rec) => {
+    removeLoose(rec)
+    releaseSlot(rec)
+    ctx.fx.burst('sparkle', rec.mesh.position, 6)
+    rec.mesh.removeFromParent()
+    recs.delete(rec.egg.id)
+    if (runawayId === rec.egg.id) runawayId = null
+  }
+
+  /** loose egg rolls back to its nest */
+  const sendHome = (rec: Rec) => {
+    const n = nestById(rec.nestId)
+    if (!n) return vanish(rec)
+    if (rec.slot < 0) {
+      rec.slot = freeSlot(n)
+      if (rec.slot < 0) return vanish(rec)
+      n.slots[rec.slot] = rec.egg.id
+    }
+    removeLoose(rec)
+    rec.run = null
+    const to = n.spots[rec.slot]
+    const d = Math.hypot(to.x - rec.mesh.position.x, to.z - rec.mesh.position.z)
+    flight(rec, to, { dur: Math.min(5, Math.max(1.2, d / 5)), height: 0.35, hops: Math.min(9, Math.max(2, Math.round(d / 2.2))), spin: 7 }, () => homeNest(rec))
+  }
+
+  // ---------------------------------------------------------------- api
+  const dist2d = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z)
+
+  const nearest: EggSystem['nearest'] = (pos, range) => {
+    let best: { egg: EggData; dist: number } | null = null
+    for (const rec of recs.values()) {
+      if (rec.state !== 'nest' && rec.state !== 'loose') continue
+      const d = dist2d(pos, rec.mesh.position)
+      if (d <= range && (!best || d < best.dist)) best = { egg: rec.egg, dist: d }
+    }
+    return best
+  }
+
+  const grab: EggSystem['grab'] = (k, eggId) => {
+    const rec = recs.get(eggId)
+    if (!rec || k.carrying || (rec.state !== 'nest' && rec.state !== 'loose')) return false
+    if (dist2d(k.pos, rec.mesh.position) > grabReach) return false
+    if (rec.state === 'nest') {
+      const n = nestById(rec.nestId)!
+      n.info.eggs.splice(n.info.eggs.indexOf(rec.egg), 1)
+    } else {
+      removeLoose(rec)
+      if (rec.run) {
+        rec.run = null
+        runawayId = null
+        events.emit('runaway:caught', { egg: rec.egg })
+        const n = nestById(rec.nestId)
+        const i = n ? freeSlot(n) : -1
+        if (n && i >= 0) {
+          n.slots[i] = rec.egg.id
+          rec.slot = i
+        }
+      }
+    }
+    rec.state = 'carried'
+    rec.mesh.rotation.set(0, 0, 0)
+    rec.mesh.scale.setScalar(1)
+    k.carrying = rec.egg
+    k.carryNest = rec.nestId
+    k.seenThisRun = false
+    ctx.fx.burst('sparkle', rec.mesh.position, 4)
+    events.emit('egg:grab', { who: k.id, egg: rec.egg, nestId: rec.nestId, at: { x: k.pos.x, z: k.pos.z } })
+    return true
+  }
+
+  const drop: EggSystem['drop'] = (k, reason) => {
+    const egg = k.carrying
+    const rec = egg && recs.get(egg.id)
+    if (!egg || !rec) return
+    k.carrying = null
+    k.carryNest = null
+    // listeners (rigs) let go of the mesh first; only then do we put it back in the scene
+    events.emit('egg:drop', { who: k.id, egg, at: { x: k.pos.x, z: k.pos.z }, reason })
+    scene.add(rec.mesh)
+    rec.mesh.rotation.set(0, 0, 0)
+    rec.mesh.scale.setScalar(1)
+    rec.mesh.position.set(k.pos.x, 1.4, k.pos.z)
+    const n = nestById(rec.nestId)
+    if (reason === 'caught' && n) {
+      if (rec.slot < 0) {
+        rec.slot = freeSlot(n)
+        if (rec.slot >= 0) n.slots[rec.slot] = egg.id
+        else return vanish(rec)
+      }
+      const to = n.spots[rec.slot]
+      const d = dist2d(k.pos, to)
+      flight(rec, to, { dur: Math.min(2.4, Math.max(0.9, d / 16)), height: Math.min(7, 2.5 + d / 12), hops: 1, spin: 5 }, () => {
+        rec.squash = 1
+        ctx.fx.burst('dust', to, 3)
+        homeNest(rec)
+      })
+      return
+    }
+    // tagged: short arc to a walkable spot near the keeper
+    const to = new THREE.Vector3(k.pos.x, 0, k.pos.z)
+    const acc = ctx.access('player')
+    for (let i = 0; i < 6; i++) {
+      const a = rng.range(0, Math.PI * 2)
+      const r = rng.range(1.2, 2.4)
+      if (walkable(k.pos.x + Math.cos(a) * r, k.pos.z + Math.sin(a) * r, acc, 0.2)) {
+        to.set(k.pos.x + Math.cos(a) * r, 0, k.pos.z + Math.sin(a) * r)
+        break
+      }
+    }
+    flight(rec, to, { dur: 0.9, height: 1.5, hops: 2, spin: 9 }, () => {
+      rec.squash = 1
+      ctx.fx.burst('dust', to, 3)
+      park(rec)
+    })
+  }
+
+  const bank = (k: Keeper) => {
+    const egg = k.carrying!
+    const rec = recs.get(egg.id)
+    k.carrying = null
+    k.carryNest = null
+    events.emit('egg:bank', { who: k.id, egg, clean: !k.seenThisRun })
+    ctx.fx.burst('confetti', k.pos, 18)
+    if (rec) {
+      releaseSlot(rec)
+      rec.mesh.removeFromParent()
+      recs.delete(egg.id)
+    }
+  }
+
+  ctx.addInteraction((p) => {
+    if (p.carrying || p.stunned > 0) return null
+    const hit = nearest(p.pos, grabReach)
+    return hit ? { label: 'Grab', priority: 0, dist: hit.dist, run: () => { grab(p, hit.egg.id) } } : null
+  })
+
+  // ---------------------------------------------------------------- runaway golden egg
+  const spawnRunaway = () => {
+    const acc = ctx.access('player')
+    const open = BIOMES.filter((b) => {
+      const g = BIOME_GATE[b]
+      return !g || ctx.state.projects.includes(g)
+    })
+    if (!open.length) return
+    const b = rng.pick(open)
+    const f = BIOME_LAYOUT[b].field
+    for (let i = 0; i < 14; i++) {
+      const a = rng.range(0, Math.PI * 2)
+      const r = Math.sqrt(rng.next()) * f.r * 0.7
+      const x = f.x + Math.cos(a) * r
+      const z = f.z + Math.sin(a) * r
+      if (!walkable(x, z, acc, 0.5)) continue
+      const egg = rollEgg(rng, b, ctx.day.phase)
+      egg.mutation = 'golden'
+      const at = new THREE.Vector3(x, 0, z)
+      const rec = mk(egg, 'loose', b, -1, at)
+      rec.loose = { egg, nestId: b, pos: rec.mesh.position, age: 0 }
+      loose.push(rec.loose)
+      rec.run = { life: RUNAWAY_LIFE, hopT: -rng.range(0.2, 0.6), hopDur: 0.42, from: at.clone(), to: at.clone(), sparkle: 0 }
+      runawayId = egg.id
+      ctx.fx.burst('sparkle', at, 10)
+      events.emit('runaway:start', { biome: b })
+      events.emit('toast', { text: `A runaway golden egg is hopping around ${BIOME_DEFS[b].name}!`, tone: 'good' })
+      return
+    }
+  }
+
+  const tickRunaway = (rec: Rec, dt: number) => {
+    const run = rec.run!
+    const m = rec.mesh
+    run.life -= dt
+    if (run.life <= 0) return vanish(rec)
+    run.sparkle -= dt
+    if (run.sparkle <= 0) {
+      run.sparkle = 0.7
+      ctx.fx.burst('sparkle', m.position, 2)
+    }
+    if (run.hopT >= 0) {
+      run.hopT += dt / run.hopDur
+      const u = Math.min(1, run.hopT)
+      m.position.x = run.from.x + (run.to.x - run.from.x) * u
+      m.position.z = run.from.z + (run.to.z - run.from.z) * u
+      m.position.y = 1.0 * 4 * u * (1 - u)
+      m.rotation.x = Math.sin(u * Math.PI) * 0.5
+      if (u >= 1) {
+        run.hopT = -0.12
+        m.position.y = 0
+        m.rotation.x = 0
+        rec.squash = 0.8
+      }
+      return
+    }
+    run.hopT += dt
+    if (run.hopT < 0) return
+    // threatened? hop away from the nearest keeper
+    let near: Keeper | null = null
+    let nd = 5
+    for (const k of ctx.keepers) {
+      const d = dist2d(k.pos, m.position)
+      if (d < nd) { nd = d; near = k }
+    }
+    if (!near) {
+      run.hopT = 0
+      return
+    }
+    const base = Math.atan2(m.position.z - near.pos.z, m.position.x - near.pos.x)
+    const acc = ctx.access('player')
+    // try straight away, then sidestep either way; stay put (catchable) if cornered
+    for (const off of [rng.range(-0.5, 0.5), 1.2, -1.2, 2.2, -2.2]) {
+      const to = moveWithin(m.position, Math.cos(base + off) * 2.6, Math.sin(base + off) * 2.6, acc, 0.5)
+      if (Math.hypot(to.x - m.position.x, to.z - m.position.z) > 1.2) {
+        run.from.copy(m.position)
+        run.to.set(to.x, 0, to.z)
+        run.hopT = 0
+        m.rotation.y = -base - Math.PI / 2
+        return
+      }
+    }
+    run.hopT = -0.3
+  }
+
+  // ---------------------------------------------------------------- per frame
+  const animate = (rec: Rec, dt: number, time: number) => {
+    const m = rec.mesh
+    if (rec.state === 'carried') return
+    if (m.parent !== scene) scene.add(m)
+    let rx = 0
+    let rz = 0
+    if (rec.state === 'flying') {
+      const f = rec.fl!
+      f.t += dt / f.dur
+      const u = Math.min(1, f.t)
+      const arc = f.hops === 1 ? Math.sin(Math.PI * u) : Math.abs(Math.sin(Math.PI * f.hops * u)) * (1 - 0.6 * u)
+      m.position.set(f.from.x + (f.to.x - f.from.x) * u, f.from.y + (f.to.y - f.from.y) * u + f.height * arc, f.from.z + (f.to.z - f.from.z) * u)
+      m.rotation.x = Math.sin(u * Math.PI * 2) * 0.35 * (f.spin / 9)
+      m.rotation.z = (1 - u) * Math.sin(time * f.spin) * 0.4
+      if (u >= 1) {
+        rec.fl = null
+        m.position.copy(f.to)
+        m.rotation.set(0, m.rotation.y, 0)
+        f.land()
+      }
+      rx = rz = 0
+    } else if (rec.run) {
+      // runaway handled in tickRunaway; keep a cheeky wiggle when idle
+      if (rec.run.hopT < 0) rz = Math.sin(time * 14 + rec.phase) * 0.08
+    } else {
+      let shiver = 0
+      if (rec.state === 'nest') {
+        for (const g of guardianSpots) if (dist2d(g, m.position) < 4) shiver = 1
+        m.position.y = 0.1 + Math.sin(time * 1.6 + rec.phase) * 0.012
+      } else if (rec.loose && rec.loose.age > MOVE.looseEggReturnSeconds - 3) shiver = 0.7
+      rz = Math.sin(time * (shiver ? 40 : 1.7) + rec.phase) * (shiver ? 0.1 * shiver : 0.045)
+      rx = Math.cos(time * (shiver ? 33 : 1.3) + rec.phase) * (shiver ? 0.06 * shiver : 0.03)
+    }
+    if (rec.state !== 'flying') {
+      m.rotation.x = rx || (rec.run ? m.rotation.x : 0)
+      m.rotation.z = rz
+    }
+    if (rec.pop < 1) rec.pop = Math.min(1, rec.pop + dt * 2.2)
+    rec.squash = Math.max(0, rec.squash - dt * 4.5)
+    const p = rec.pop
+    const pop = p >= 1 ? 1 : 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2 // easeOutBack, hits 1 at p = 1
+    const q = rec.squash * Math.abs(Math.cos((1 - rec.squash) * 7))
+    m.scale.set(pop * (1 + 0.18 * q), pop * (1 - 0.3 * q), pop * (1 + 0.18 * q))
+  }
+
+  const update = (dt: number) => {
+    const time = ctx.time
+    guardianScan -= dt
+    if (guardianScan <= 0) {
+      guardianScan = 0.25
+      guardianSpots = scene.children.filter((o) => o.name.startsWith('guardian')).map((o) => o.position)
+    }
+
+    for (const n of nests) {
+      if (freeSlot(n) < 0) continue
+      n.timer -= dt
+      if (n.timer <= 0) {
+        n.timer = rng.range(18, 30)
+        spawnInNest(n)
+      }
+    }
+
+    if (ctx.state.projects.includes('bigBell')) {
+      if (runawayTimer < 0) runawayTimer = rng.range(180, 300)
+      if (!runawayId && (runawayTimer -= dt) <= 0) {
+        runawayTimer = rng.range(180, 300)
+        spawnRunaway()
+      }
+    }
+
+    for (const rec of recs.values()) {
+      if (rec.run) tickRunaway(rec, dt)
+      if (!recs.has(rec.egg.id)) continue
+      animate(rec, dt, time)
+      if (rec.loose && !rec.run && rec.state === 'loose') {
+        rec.loose.age += dt
+        if (rec.loose.age >= MOVE.looseEggReturnSeconds) sendHome(rec)
+      }
+    }
+
+    for (const k of ctx.keepers) if (k.carrying && onMat(k.id, k.pos.x, k.pos.z)) bank(k)
+  }
+
+  return {
+    nests: nests.map((n) => n.info),
+    loose,
+    grab,
+    drop,
+    nearest,
+    meshOf: (id) => recs.get(id)?.mesh ?? null,
+    update,
+  }
 }

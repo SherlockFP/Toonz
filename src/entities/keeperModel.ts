@@ -1,26 +1,265 @@
-// STUB — owned by the "characters & fx" agent. Keep the exported signatures.
+// Chibi toon keeper kid (player + rivals). Authored facing +Z, wrapped in a flipped group so root faces -Z (north).
 import * as THREE from 'three'
 import type { OwnerId } from '../data/types'
+import { blobShadow } from '../render/toon'
+import { B, hullMat, shade, vcMat, vcUnlit, type V3 } from './parts/build'
 
 export interface KeeperStyle { skin: string; hair: string; hat: string; hatKind: 'beanie' | 'straw' | 'cap' | 'bow'; shirt: string; pants: string; scarf?: string }
 export const KEEPER_STYLES: Record<OwnerId, KeeperStyle> = {
-  player: { skin: '#ffd2b0', hair: '#6b3b1f', hat: '#ffc928', hatKind: 'beanie', shirt: '#ffffff', pants: '#8e44ec' },
-  tansy: { skin: '#f6c49a', hair: '#ff8a3d', hat: '#ff4d6d', hatKind: 'bow', shirt: '#3fd0c9', pants: '#2d6cdf', scarf: '#ff4d6d' },
-  bram: { skin: '#c98b5e', hair: '#2d1b12', hat: '#3d8bff', hatKind: 'cap', shirt: '#ffd23f', pants: '#6b4f3a' },
-  nell: { skin: '#ffe0c7', hair: '#f5f0e1', hat: '#7ed957', hatKind: 'straw', shirt: '#e0359b', pants: '#4a3b8f' },
+  player: { skin: '#ffc9a3', hair: '#6b3b1f', hat: '#ffc928', hatKind: 'beanie', shirt: '#fff1d6', pants: '#8e44ec' },
+  tansy: { skin: '#f6c49a', hair: '#ff8a3d', hat: '#ff3d6b', hatKind: 'bow', shirt: '#2fd6cc', pants: '#2d6cdf', scarf: '#ff3d6b' },
+  bram: { skin: '#c98b5e', hair: '#2d1b12', hat: '#2f7bff', hatKind: 'cap', shirt: '#ffd23f', pants: '#7a5a3f' },
+  nell: { skin: '#ffe0c7', hair: '#f5f0e1', hat: '#8fe05a', hatKind: 'straw', shirt: '#ee3aa6', pants: '#5a46c8' },
 }
 export interface KeeperAnimState { speed: number; running: boolean; carrying: boolean; stunned: boolean; hidden: boolean }
 export interface KeeperRig {
   root: THREE.Group
   update(dt: number, s: KeeperAnimState): void
-  /** parent an egg mesh above the head (null clears) */
+  /** parent an egg mesh into the arms (null clears) */
   setCarried(egg: THREE.Object3D | null): void
   emote(kind: 'happy' | 'shock' | 'whistle' | 'wave' | 'dizzy'): void
 }
+
+const INK = '#2b1d3a'
+const BOOT = '#7a4a2a'
+const lerp = THREE.MathUtils.lerp
+const clamp = THREE.MathUtils.clamp
+
 export function buildKeeper(style: KeeperStyle): KeeperRig {
+  const T = 0.05
+  const skin = new THREE.Color(style.skin)
+  const hair = new THREE.Color(style.hair)
+  const hat = new THREE.Color(style.hat)
+  const shirt = new THREE.Color(style.shirt)
+  const pants = new THREE.Color(style.pants)
+  const mat = vcMat(0.18)
+  const hm = hullMat()
+
   const root = new THREE.Group()
-  const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.6), new THREE.MeshToonMaterial({ color: style.shirt }))
-  m.position.y = 0.7
-  root.add(m)
-  return { root, update() {}, setCarried() {}, emote() {} }
+  const flip = new THREE.Group()
+  flip.rotation.y = Math.PI
+  root.add(flip)
+  root.add(blobShadow(0.5))
+  const hips = new THREE.Group()
+  flip.add(hips)
+
+  /** build a mesh for pivot `p` and attach it to a new group at p inside `parent` (offset by `po`) */
+  const mk = (parent: THREE.Object3D, p: V3, fn: (b: B) => void, mt: THREE.Material = mat, po: V3 = [0, 0, 0], ol = true): THREE.Group => {
+    const b = new B(p[0], p[1], p[2], T)
+    fn(b)
+    const g = new THREE.Group()
+    g.position.set(p[0] - po[0], p[1] - po[1], p[2] - po[2])
+    const m = b.build(mt, ol ? hm : null)
+    if (m) g.add(m)
+    parent.add(g)
+    return g
+  }
+
+  // ---- legs (pivot at hips of the *root*, so they swing under the body)
+  const legs = [-1, 1].map((s) => mk(flip, [s * 0.13, 0.4, 0], (b) => {
+    b.tube(pants, [s * 0.13, 0.4, 0], [s * 0.13, 0.14, 0.01], 0.1, 0.09)
+    b.sph(BOOT, [s * 0.13, 0.08, 0.05], [0.115, 0.085, 0.16])
+    b.sph('#5a3319', [s * 0.13, 0.03, 0.05], [0.12, 0.03, 0.165], { ol: false })
+    b.sph('#ead9b8', [s * 0.13, 0.14, 0.01], [0.105, 0.04, 0.105], { ol: false })
+  }))
+
+  // ---- torso
+  mk(hips, [0, 0.5, 0], (b) => {
+    b.sph(pants, [0, 0.46, 0], [0.29, 0.2, 0.25])
+    b.sph(shirt, [0, 0.69, 0], [0.27, 0.22, 0.23])
+    // dungaree bib + straps
+    b.box(pants, [0, 0.62, 0.2], [0.15, 0.14, 0.04], undefined, { ao: 0.2 })
+    b.sph(pants, [0, 0.62, 0.22], [0.17, 0.15, 0.03], { ol: false, ao: 0.2 })
+    for (const s of [-1, 1]) b.tube(pants, [s * 0.11, 0.7, 0.2], [s * 0.15, 0.86, 0.04], 0.028, 0.028, { ol: false })
+    b.sph(shade(pants, 0.2), [-0.08, 0.6, 0.255], [0.04, 0.04, 0.012], { ol: false, ao: 0 })
+    for (const s of [-1, 1]) b.sph('#ffd23f', [s * 0.11, 0.71, 0.22], [0.022, 0.022, 0.015], { ol: false, ao: 0 })
+    if (style.scarf) {
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2
+        b.sph(i % 2 ? shade(style.scarf, 0.1) : style.scarf, [Math.sin(a) * 0.2, 0.86, Math.cos(a) * 0.17], [0.09, 0.075, 0.09], { ao: 0.2 })
+      }
+    }
+  }, mat, [0, 0, 0])
+  // scarf tail flutter
+  const scarfTail = style.scarf ? mk(hips, [0.1, 0.86, -0.17], (b) => {
+    for (let i = 0; i < 4; i++) b.box(i % 2 ? shade(style.scarf!, 0.12) : style.scarf!, [0.1, 0.82 - i * 0.1, -0.2 - i * 0.015], [0.07, 0.055, 0.025], [0, 0, 0.05], { ao: 0.15 })
+  }) : null
+
+  // ---- head
+  const headP: V3 = [0, 0.92, 0]
+  const head = mk(hips, headP, (b) => {
+    b.sph(skin, [0, 1.06, 0], [0.34, 0.31, 0.32])
+    for (const s of [-1, 1]) b.sph(skin, [s * 0.335, 1.04, -0.02], [0.05, 0.07, 0.04], { ol: false })
+    b.sph(shade(skin, -0.06, 0.01), [0, 1.0, 0.32], [0.045, 0.04, 0.04], { ol: false, ao: 0 })
+    for (const s of [-1, 1]) b.sph('#ff8aa0', [s * 0.2, 0.96, 0.28], [0.07, 0.045, 0.03], { ol: false, ao: 0 })
+    // hair back + side locks
+    b.sph(hair, [0, 1.1, -0.1], [0.355, 0.3, 0.27])
+    for (const s of [-1, 1]) b.sph(hair, [s * 0.3, 1.0, -0.05], [0.1, 0.14, 0.14])
+    // fringe
+    b.sph(hair, [0, 1.3, 0.14], [0.27, 0.07, 0.17], { ol: false })
+    if (style.hatKind === 'beanie') {
+      b.sph(hat, [0, 1.25, -0.02], [0.375, 0.28, 0.375], { ao: 0.3 })
+      b.add('cyl', shade(hat, -0.07), [0, 1.14, -0.02], [0.385, 0.06, 0.385], undefined, { ao: 0.1 })
+      for (let i = 0; i < 6; i++) b.box(shade(hat, -0.05), [Math.sin(i) * 0.33, 1.3 + 0.03 * (i % 2), Math.cos(i) * 0.33 - 0.02], [0.012, 0.16, 0.012], [0, i, 0], { ol: false, ao: 0 })
+      b.sph(shade(hat, 0.1), [0, 1.55, -0.02], [0.12, 0.12, 0.12])
+      // braids for the player's long hair
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.sph(hair, [s * (0.3 + i * 0.01), 0.98 - i * 0.1, -0.1 - i * 0.02], [0.065 - i * 0.008, 0.075, 0.065 - i * 0.008], { ao: 0.2 })
+      b.sph('#ff5a7a', [0.31, 0.58, -0.16], [0.045, 0.04, 0.045], { ol: false })
+    } else if (style.hatKind === 'straw') {
+      b.add('cyl', shade(hat, 0.05, -0.04), [0, 1.2, 0], [0.62, 0.025, 0.62], undefined, { ao: 0.1, taper: 0.96 })
+      b.sph(shade(hat, 0.05, -0.04), [0, 1.27, 0], [0.33, 0.2, 0.33], { ao: 0.25 })
+      b.add('cyl', '#e0359b', [0, 1.26, 0], [0.335, 0.045, 0.335], undefined, { ol: false, ao: 0 })
+      b.sph('#fff', [0.28, 1.3, 0.1], [0.06, 0.06, 0.06], { ol: false })
+      for (const s of [-1, 1]) b.sph(hair, [s * 0.34, 0.93, 0], [0.1, 0.17, 0.12])
+    } else if (style.hatKind === 'cap') {
+      b.sph(hat, [0, 1.24, -0.02], [0.365, 0.26, 0.365], { ao: 0.3 })
+      b.sph(shade(hat, 0.1), [0, 1.5, -0.02], [0.05, 0.04, 0.05], { ol: false })
+      b.sph(shade(hat, -0.12), [0, 1.17, 0.36], [0.24, 0.035, 0.22], undefined, [0.12, 0, 0])
+      b.sph('#fff1d6', [0, 1.3, 0.34], [0.07, 0.07, 0.02], { ol: false, ao: 0 })
+    } else {
+      // bow: hair dome + big ribbon
+      b.sph(hair, [0, 1.25, -0.02], [0.36, 0.22, 0.36], { ao: 0.3 })
+      b.sph(hair, [0, 1.17, 0.12], [0.3, 0.1, 0.2], { ol: false })
+      for (const s of [-1, 1]) {
+        b.sph(hat, [0.22 + s * 0.13, 1.4, 0.0], [0.15, 0.1, 0.05], { ao: 0.2 }, [0, 0, s * 0.5])
+      }
+      b.sph(shade(hat, -0.1), [0.22, 1.4, 0.0], [0.06, 0.06, 0.06])
+      for (const i of [0, 1]) b.sph(hair, [-0.3, 0.98 - i * 0.12, -0.08], [0.07, 0.09, 0.07], { ao: 0.2 })
+    }
+  }, mat, [0, 0, 0])
+  head.position.set(headP[0], headP[1], headP[2])
+  // re-parent offsets: mk placed group at pivot - po; mesh coords are relative to pivot already
+
+  const eyes = mk(head, [0, 1.04, 0.3], (b) => {
+    for (const s of [-1, 1]) {
+      b.sph('#ffffff', [s * 0.125, 1.04, 0.3], [0.085, 0.105, 0.045], { ol: false, ao: 0 })
+      b.sph('#3a2216', [s * 0.12, 1.04, 0.335], [0.062, 0.08, 0.03], { ol: false, ao: 0 })
+      b.sph('#ffffff', [s * 0.12 + 0.025, 1.08, 0.355], [0.022, 0.025, 0.012], { ol: false, ao: 0 })
+    }
+  }, mat, headP, false)
+  const mouth = mk(head, [0, 0.93, 0.31], (b) => {
+    b.sph(INK, [0, 0.93, 0.31], [0.055, 0.022, 0.02], { ol: false, ao: 0 })
+  }, mat, headP, false)
+
+  // ---- arms
+  const arms = [-1, 1].map((s) => mk(hips, [s * 0.32, 0.8, 0], (b) => {
+    b.tube(shirt, [s * 0.32, 0.8, 0], [s * 0.37, 0.56, 0.02], 0.08, 0.072)
+    b.sph(shade(shirt, -0.05), [s * 0.37, 0.58, 0.02], [0.082, 0.04, 0.082], { ol: false })
+    b.sph(skin, [s * 0.38, 0.5, 0.03], [0.075, 0.075, 0.075])
+  }))
+
+  const carry = new THREE.Group()
+  carry.position.set(0, 0.46, 0.36)
+  hips.add(carry)
+  const dizzy = mk(head, [0, 1.62, 0], (b) => {
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2
+      b.oct('#ffe14d', [Math.sin(a) * 0.32, 1.62, Math.cos(a) * 0.32], [0.07, 0.1, 0.025], [0, a, 0.3], { ol: false, ao: 0 })
+      b.oct('#ffe14d', [Math.sin(a) * 0.32, 1.62, Math.cos(a) * 0.32], [0.1, 0.035, 0.025], [0, a, 0.3], { ol: false, ao: 0 })
+    }
+  }, vcUnlit(), headP, false)
+  dizzy.visible = false
+
+  let carried: THREE.Object3D | null = null
+  let t = Math.random() * 10
+  let ph = 0
+  let am = 0
+  let crouch = 0
+  let carryK = 0
+  let nextBlink = 1.5
+  let blinkT = 0
+  let em: { kind: string; t: number; dur: number } | null = null
+
+  const update = (dt: number, s: KeeperAnimState) => {
+    t += dt
+    const k = 1 - Math.exp(-dt * 10)
+    const moving = s.speed > 0.3 && !s.stunned
+    am += ((moving ? 1 : 0) - am) * (1 - Math.exp(-dt * 9))
+    const sneak = moving && !s.running && s.speed < 2.7
+    const fast = s.running || s.speed > 5
+    if (moving || am > 0.05) ph += dt * (fast ? 15.5 : sneak ? 7.5 : 11)
+    crouch += ((s.hidden ? 1 : 0) - crouch) * k
+    carryK += ((s.carrying ? 1 : 0) - carryK) * k
+    const swing = (fast ? 1.0 : sneak ? 0.38 : 0.62) * am
+    const sw = Math.sin(ph)
+
+    // emote channels
+    let eY = 0, eSq = 0, armUp = 0, armOut = 0, eyeW = 1, mouthO = 0, hTilt = 0, hPitch = 0, bPitch = 0, wave = 0, armBack = 0
+    let dz = s.stunned
+    if (em) {
+      em.t += dt
+      const p = em.t / em.dur
+      if (p >= 1) em = null
+      else {
+        const env = Math.sin(Math.PI * p)
+        switch (em.kind) {
+          case 'happy': eY = Math.sin(Math.PI * Math.min(1, p * 1.1)) * 0.42; eSq = p < 0.12 ? -0.14 * (1 - p / 0.12) : 0.08 * env; armUp = env; mouthO = 0.6 * env; break
+          case 'shock': eSq = 0.12 * env; armOut = env; eyeW = 1 + 0.45 * env; mouthO = 1 * env; bPitch = -0.12 * env; eY = 0.1 * env; break
+          case 'whistle': mouthO = 0.8 * (Math.sin(p * 30) > -0.4 ? 1 : 0.4) * Math.min(1, env * 3); hTilt = 0.25 * env; armBack = 0.7 * env; hPitch = -0.12 * env; break
+          case 'wave': wave = env; mouthO = 0.4 * env; hTilt = 0.1 * env; break
+          case 'dizzy': dz = true; break
+        }
+      }
+    }
+
+    // base pose
+    const bob = Math.abs(sw) * (fast ? 0.07 : sneak ? 0.015 : 0.04) * am
+    const breathe = Math.sin(t * 2.4) * 0.014
+    const crY = -crouch * 0.24 - (sneak ? 0.07 * am : 0)
+    hips.position.set(0, bob + crY + eY, 0)
+    hips.rotation.set((fast ? 0.12 : sneak ? 0.16 : 0.05) * am + bPitch + crouch * 0.22 + carryK * -0.12 * am, 0, dz ? Math.sin(t * 7) * 0.1 : -sw * 0.04 * am)
+    const sy = 1 + breathe + eSq - crouch * 0.12 + (fast ? Math.cos(ph * 2) * 0.03 * am : 0)
+    hips.scale.set(1 / Math.sqrt(Math.max(0.5, sy)), sy, 1 / Math.sqrt(Math.max(0.5, sy)))
+
+    // legs swing under the body (not under hips squash)
+    const lk = 1 - crouch * 0.4
+    legs[0].rotation.x = sw * swing * (sneak ? 0.7 : 1)
+    legs[1].rotation.x = -sw * swing * (sneak ? 0.7 : 1)
+    for (const l of legs) {
+      l.scale.set(1, lk, 1)
+      l.position.y = 0.4
+    }
+    legs[0].position.y = 0.4 + (crouch * -0.06) + Math.max(0, -sw) * 0.05 * am * (fast ? 1.5 : 1) + (sneak ? 0.03 * am : 0)
+    legs[1].position.y = 0.4 + (crouch * -0.06) + Math.max(0, sw) * 0.05 * am * (fast ? 1.5 : 1) + (sneak ? 0.03 * am : 0)
+
+    // arms
+    const aSw = (fast ? 0.95 : sneak ? 0.25 : 0.5) * am
+    const hold = carryK
+    const aX0 = -sw * aSw * (1 - hold)
+    const aX1 = sw * aSw * (1 - hold)
+    arms[0].rotation.set(lerp(aX0, -1.25, hold) + armUp * -2.6 + armBack * 0.6, 0, lerp(0.06, 0.42, hold) + armOut * -1.1 * 1 + armUp * -0.2 + (dz ? 0.3 : 0))
+    arms[1].rotation.set(lerp(aX1, -1.25, hold) + armUp * -2.6 + armBack * 0.6 + (wave > 0 ? -0.2 * wave : 0), 0, lerp(-0.06, -0.42, hold) + armOut * 1.1 + armUp * 0.2 - wave * (2.3 + Math.sin(t * 13) * 0.3) + (dz ? -0.3 : 0))
+    if (wave > 0) arms[1].rotation.x = -0.1 * wave
+
+    // head
+    const hz = (dz ? Math.sin(t * 6) * 0.28 : 0) + hTilt + Math.sin(t * 1.1) * 0.02
+    head.rotation.set(hPitch + (sneak ? 0.1 * am : 0) + (dz ? Math.sin(t * 5 + 1) * 0.12 : 0) - bPitch * 0.5, dz ? Math.sin(t * 3) * 0.3 : Math.sin(t * 0.7) * 0.06 * (1 - am), hz)
+    head.position.y = headP[1] + (fast ? Math.cos(ph * 2) * 0.012 * am : 0)
+    // blink
+    nextBlink -= dt
+    if (nextBlink <= 0) { blinkT = 0.15; nextBlink = 1.6 + Math.random() * 3.2 }
+    let bl = 0
+    if (blinkT > 0) { blinkT -= dt; bl = Math.sin(Math.PI * clamp(1 - blinkT / 0.15, 0, 1)) }
+    eyes.scale.set(eyeW, eyeW * (dz ? 0.55 : 1 - bl * 0.92), 1)
+    mouth.scale.set(1 - mouthO * 0.35, 1 + mouthO * 2.8, 1)
+    dizzy.visible = dz
+    if (dz) dizzy.rotation.y = t * 5
+    if (scarfTail) { scarfTail.rotation.x = 0.1 + 0.55 * am + Math.sin(t * 9) * 0.1 * am; scarfTail.rotation.z = Math.sin(ph * 0.5) * 0.15 * am }
+    if (carried) carry.rotation.z = Math.sin(t * 9) * 0.0
+  }
+
+  update(0.016, { speed: 0, running: false, carrying: false, stunned: false, hidden: false })
+  return {
+    root,
+    update,
+    setCarried(egg) {
+      if (carried) carried.removeFromParent()
+      carried = egg
+      if (egg) { egg.position.set(0, 0, 0); egg.rotation.set(0, 0, 0); carry.add(egg) }
+    },
+    emote(kind) {
+      const dur = { happy: 0.75, shock: 0.9, whistle: 1.2, wave: 1.5, dizzy: 1.6 }[kind]
+      em = { kind, t: 0, dur }
+    },
+  }
 }

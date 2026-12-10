@@ -1,12 +1,747 @@
-// STUB — owned by the "UI" agent. Keep the exported signature.
-import type { Ctx, System } from '../game/context'
+// DOM UI: title, HUD, panels, event feedback. Everything is plain DOM over the canvas (see ui.css).
+import * as THREE from 'three'
+import type { GameEvents } from '../core/events'
+import { BIOME_DEFS, CREATURE_BY_ID, MUTATION_DEFS } from '../data/creatures'
+import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
+import * as Text from '../data/text'
+import type { MutationId, ProjectId, UpgradeId } from '../data/types'
+import { MUTATIONS } from '../data/types'
+import type { Ctx, Interaction, Keeper, System } from '../game/context'
+import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
+import { SAVE_KEY, freshState } from '../game/state'
 import type { Home, OfflineReport } from '../systems/home'
+import './ui.css'
 
 export interface UI extends System {
   /** show the title screen; resolves when the player taps Play (first user gesture: unlock audio there) */
   title(): Promise<void>
   welcomeBack(r: OfflineReport): void
 }
-export function createUI(ctx: Ctx, _home: Home): UI {
-  return { update() {}, title: async () => { void ctx }, welcomeBack() {} }
+
+// Local copy; text.ts may export UI_TEXT with the same keys to override these.
+const UI_LOCAL = {
+  play: 'Play', credit: 'a Toonz game',
+  board: 'Board', book: 'Book', settings: 'Settings', yard: 'Yard',
+  requests: 'Requests', projects: 'Projects', shop: 'Shop', stamps: 'Stamps',
+  bringHome: 'Bring it home!', welcomeHome: 'Welcome home', newInBook: 'New in your Book!',
+  safe: 'Safe!', clean: 'Clean run!', caught: 'Caught! Back to the fork.', village: 'Nook Village',
+  noRequests: 'No requests right now. Check back after a hatch.', fund: 'Fund', done: 'Done', maxed: 'Maxed', buy: 'Buy',
+  retire: 'Retire', sure: 'Sure?', yes: 'Yes', no: 'No', emptyYard: 'No creatures yet. Hatch an egg!',
+  porch: 'Waiting on the porch', reqDone: 'Request done!', thanks: 'Thanks!', away: 'While you were away',
+  sound: 'Sound', music: 'Music', haptics: 'Vibration', lowQuality: 'Low quality (faster)', leftHanded: 'Left-handed buttons',
+  reset: 'Reset progress', resetSure: 'Erase everything?', resetFinal: 'Yes, erase it all', cancel: 'Cancel',
+  berryShop: 'Berries distract guardians for a few seconds.', buyBerry: 'Buy a berry', unknown: '???',
+  action: 'Action', berryLeft: 'No berries',
+}
+// Only flat string entries of UI_TEXT whose key we know override the local copy; the rest of its shape is used explicitly below.
+const UT = (Text as unknown as { UI_TEXT?: Record<string, unknown> }).UI_TEXT ?? {}
+const T: typeof UI_LOCAL = { ...UI_LOCAL }
+for (const k of Object.keys(UI_LOCAL) as (keyof typeof UI_LOCAL)[]) if (typeof UT[k] === 'string') T[k] = UT[k] as string
+const caughtLines = Array.isArray(UT.caught) ? (UT.caught as string[]) : [T.caught]
+const resetAsk = (UT.confirmDialog as { reset?: string } | undefined)?.reset ?? T.resetSure
+
+// ---------- tiny helpers
+type Kid = string | Node | null | false | undefined
+function h(tag: string, cls = '', ...kids: Kid[]): HTMLElement {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  for (const k of kids) if (k) e.append(k)
+  return e
+}
+const icon = (k: 'coin' | 'berry') => h('i', `ic ${k}`)
+const fmt = (n: number): string => {
+  if (n < 10000) return String(Math.floor(n))
+  const u = ['K', 'M', 'B', 'T']
+  let i = -1
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++ }
+  return (n < 100 ? n.toFixed(1).replace(/\.0$/, '') : Math.floor(n)) + u[i]
+}
+const rate = (n: number) => (n < 10 ? n.toFixed(1).replace(/\.0$/, '') : fmt(n))
+const img = (path: string, alt = '') => {
+  const i = document.createElement('img')
+  i.src = `${import.meta.env.BASE_URL}img/${path}`
+  i.alt = alt
+  i.draggable = false
+  return i
+}
+const COLORS = ['#ffc928', '#ff8a3d', '#ff4d8d', '#5ec8ff', '#4cc552', '#8e44ec']
+const hue = (s: string) => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length]
+const pick = <A>(a: readonly A[]): A => a[Math.floor(Math.random() * a.length)]
+
+const PHASE_ICON = { dawn: '🌅', day: '☀️', shower: '🌧️', dusk: '🌇', night: '🌙' } as const
+const PHASE_NAME = { dawn: 'Dawn', day: 'Sunny', shower: 'Rain', dusk: 'Dusk', night: 'Night' } as const
+const PHASE_MUT: Partial<Record<keyof typeof PHASE_ICON, string>> = { dawn: 'dewy', shower: 'mossy', night: 'starry' }
+const ACT_ICON: Record<string, string> = { Grab: '🥚', Tag: '👋', Pat: '💗', Hatch: '🐣', Board: '📋' }
+
+type PanelKind = 'board' | 'book' | 'settings'
+
+export function createUI(ctx: Ctx, home: Home): UI {
+  const st = ctx.state
+  const ev = ctx.events
+  const root = h('div', 'ui pre')
+  ctx.hud.appendChild(root)
+  const layer = (cls: string) => root.appendChild(h('div', cls))
+  const applyLefty = () => root.classList.toggle('lefty', st.settings.leftHanded)
+  applyLefty()
+
+  let W = window.innerWidth
+  let H = window.innerHeight
+  window.addEventListener('resize', () => { W = window.innerWidth; H = window.innerHeight })
+  const v3 = new THREE.Vector3()
+  /** world -> css px; behind = point is behind the camera */
+  const toScreen = (x: number, y: number, z: number) => {
+    v3.set(x, y, z).project(ctx.camera)
+    const behind = v3.z > 1
+    return { x: (v3.x * 0.5 + 0.5) * W * (behind ? -1 : 1), y: (-v3.y * 0.5 + 0.5) * H * (behind ? -1 : 1), behind, nx: v3.x * (behind ? -1 : 1), ny: v3.y * (behind ? -1 : 1) }
+  }
+
+  // ================= HUD =================
+  const tl = h('div', 'tl hud-part')
+  const coinPill = h('div', 'pill hit')
+  const coinNum = h('span', '', '0')
+  const incSpan = h('small', '')
+  coinPill.append(icon('coin'), coinNum, incSpan)
+  const berryPill = h('div', 'pill')
+  const berryNum = h('span', '', '0')
+  berryPill.append(icon('berry'), berryNum)
+  const dayChip = h('div', 'chip')
+  const dayIcon = h('span', 'em')
+  const dayText = h('span')
+  dayChip.append(dayIcon, dayText)
+  const goalChip = h('button', 'chip goal hit')
+  const goalText = h('span')
+  const goalBar = h('i')
+  goalChip.append(h('div', 'gt', h('span', 'em', '⭐'), goalText), h('div', 'bar', goalBar))
+  const topRow = h('div', 'row')
+  topRow.append(coinPill, berryPill)
+  tl.append(topRow, dayChip, goalChip)
+
+  const tr = h('div', 'tr hud-part')
+  const mkRound = (emoji: string, label: string, kind: PanelKind, color: string) => {
+    const b = h('button', `btn round ${color}`, emoji)
+    b.setAttribute('aria-label', label)
+    b.addEventListener('click', () => openPanel(kind))
+    return b
+  }
+  tr.append(mkRound('📋', T.board, 'board', 'sky'), mkRound('📖', T.book, 'book', 'sun'), mkRound('⚙️', T.settings, 'settings', 'cream'))
+
+  const tc = h('div', 'tc hud-part')
+  const carryBan = h('div', 'bubble carry')
+  const carryEgg = h('i', 'egg')
+  const carryMut = h('span', 'badge')
+  carryBan.append(carryEgg, h('span', '', T.bringHome), carryMut)
+  const hintBan = h('div', 'bubble hint')
+  const hintStep = h('span', 'step')
+  const hintText = h('span')
+  hintBan.append(hintStep, hintText)
+  tc.append(carryBan, hintBan)
+  carryBan.hidden = hintBan.hidden = true
+
+  const br = h('div', 'br hud-part')
+  const actBtn = h('button', 'btn act off')
+  const actIcon = h('span', 'big', '✨')
+  const actLabel = h('span', '', T.action)
+  actBtn.append(actIcon, actLabel)
+  const berryBtn = h('button', 'btn berry-btn off')
+  const berryCount = h('span', 'n', '0')
+  berryBtn.append(icon('berry'), berryCount)
+  berryBtn.style.fontSize = '28px'
+  br.append(berryBtn, actBtn)
+  actBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    if (!ctx.currentInteraction) return
+    ctx.input.trigger('action')
+    if (st.settings.haptics) navigator.vibrate?.(10)
+    actBtn.classList.remove('press'); void actBtn.offsetWidth; actBtn.classList.add('press')
+  })
+  berryBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    if (st.berries <= 0) return
+    ctx.input.trigger('berry')
+    berryBtn.classList.remove('press'); void berryBtn.offsetWidth; berryBtn.classList.add('press')
+  })
+  goalChip.addEventListener('click', () => {
+    const t = goalText.textContent ?? ''
+    if (/fund|project|mend|hang|light|trim|build/i.test(t)) openPanel('board', 'projects')
+    else if (/upgrade|pen|lamp|incubator|pocket|paws|buy/i.test(t)) openPanel('board', 'shop')
+    else if (/book|creature|hatch|pat|bond/i.test(t)) openPanel('book', 'book')
+    else openPanel('board', 'requests')
+  })
+
+  const arrow = h('div', 'edge-arrow')
+  arrow.append(h('i', '', '▶'))
+  const worldLayer = layer('world')
+  worldLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
+  const toasts = layer('toasts')
+  root.append(tl, tr, tc, br, arrow)
+  // keep banners above hud parts but below panels
+  root.append(worldLayer, toasts)
+
+  // ---------- HUD update
+  let shownCoins = st.coins
+  let incTimer = 0
+  let lastKey = ''
+  const setText = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s }
+
+  const goalTarget = (): { x: number; z: number } | null => {
+    if (ctx.player.carrying) return YARDS.player.mat
+    switch (st.tutorial) {
+      case 0: case 1: return BIOME_LAYOUT.meadow.nest
+      case 2: return YARDS.player.mat
+      case 3: return YARDS.player.incubators[0]
+      case 4: return YARDS.player.pens[0]
+      default: return null
+    }
+  }
+
+  const updateHud = (dt: number) => {
+    // coins count-up
+    const diff = st.coins - shownCoins
+    shownCoins = Math.abs(diff) < 0.5 ? st.coins : shownCoins + diff * Math.min(1, dt * 7)
+    setText(coinNum, fmt(shownCoins))
+    setText(berryNum, `${st.berries}/${home.berriesMax()}`)
+    setText(berryCount, String(st.berries))
+    berryBtn.classList.toggle('off', st.berries <= 0)
+
+    incTimer -= dt
+    if (incTimer <= 0) {
+      incTimer = 0.4
+      const inc = home.incomePerSecond()
+      setText(incSpan, inc > 0 ? `+${rate(inc)}/s` : '')
+      const g = home.nextGoal()
+      setText(goalText, g.text)
+      goalChip.hidden = !g.text || ctx.state.tutorial >= 0
+      goalBar.style.width = `${Math.round(Math.max(0, Math.min(1, g.progress)) * 100)}%`
+      // day chip + forecast
+      const d = ctx.day
+      const soon = d.secondsLeft < 90
+      const ph = soon ? d.next : d.phase
+      const mut = PHASE_MUT[ph]
+      const label = soon ? `${PHASE_NAME[ph]} soon` : PHASE_NAME[ph]
+      setText(dayIcon, PHASE_ICON[ph])
+      setText(dayText, mut ? `${label}: ${mut} eggs` : label)
+    }
+
+    // action button
+    const it: Interaction | null = ctx.currentInteraction
+    const label = it?.label ?? T.action
+    actBtn.classList.toggle('off', !it)
+    setText(actLabel, label)
+    setText(actIcon, it ? (ACT_ICON[label] ?? '✨') : '·')
+
+    // carry banner
+    const c = ctx.player.carrying
+    const key = c ? c.id : ''
+    carryBan.hidden = !c
+    if (key !== lastKey) {
+      lastKey = key
+      if (c) {
+        const def = CREATURE_BY_ID[c.creatureId]
+        const [a, b] = def?.eggColors ?? ['#fff', '#ccc']
+        carryEgg.style.setProperty('--a', a); carryEgg.style.setProperty('--b', b)
+        const m = MUTATION_DEFS[c.mutation]
+        carryMut.hidden = c.mutation === 'plain'
+        carryMut.textContent = m.name
+        carryMut.style.setProperty('--tint', m.tint)
+      }
+    }
+    // tutorial hint
+    const tut = st.tutorial
+    const hint = !c && tut >= 0 && Text.TUTORIAL[tut]
+    hintBan.hidden = !hint
+    if (hint) { setText(hintStep, `${tut + 1} / ${Text.TUTORIAL.length}`); setText(hintText, hint) }
+  }
+
+  // ---------- edge arrow
+  const updateArrow = () => {
+    const t = goalTarget()
+    const p = ctx.player.pos
+    if (!t || ctx.modal || Math.hypot(t.x - p.x, t.z - p.z) < 3.5) { arrow.classList.remove('on'); return }
+    const s = toScreen(t.x, 1.6, t.z)
+    const mx = 40, mt = 78, mb = 60
+    const inside = !s.behind && s.x > mx && s.x < W - mx && s.y > mt && s.y < H - mb
+    let x = s.x, y = s.y - 28, rot = 90
+    if (!inside) {
+      const cx = W / 2, cy = H / 2
+      let dx = s.x - cx, dy = s.y - cy
+      if (s.behind) { dx = -dx; dy = -dy }
+      if (dx === 0 && dy === 0) dy = 1
+      const k = Math.min((W / 2 - mx) / Math.abs(dx || 1e-6), (H / 2 - Math.max(mt, mb)) / Math.abs(dy || 1e-6))
+      x = cx + dx * k; y = cy + dy * k
+      rot = (Math.atan2(dy, dx) * 180) / Math.PI
+    }
+    arrow.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${rot.toFixed(0)}deg)`
+    arrow.classList.add('on')
+  }
+
+  // ================= modal plumbing =================
+  let panel: { el: HTMLElement; close(): void } | null = null
+  let overlays = 0 // reveal / letter cards
+  const syncModal = () => {
+    const m = !!panel || overlays > 0
+    if (m !== ctx.modal) { ctx.modal = m; if (m) ctx.input.reset() }
+  }
+
+  /** generic backdrop + card; returns close fn */
+  const showCard = (card: HTMLElement, onClose?: () => void, dismissOnBackdrop = true) => {
+    const bd = h('div', 'backdrop')
+    bd.appendChild(card)
+    root.appendChild(bd)
+    let closed = false
+    const close = () => {
+      if (closed) return
+      closed = true
+      bd.classList.add('out')
+      setTimeout(() => bd.remove(), 160)
+      onClose?.()
+    }
+    if (dismissOnBackdrop) bd.addEventListener('pointerdown', (e) => { if (e.target === bd) close() })
+    return { bd, close }
+  }
+
+  // ================= panels =================
+  let kind: PanelKind = 'board'
+  const tab: Record<PanelKind, string> = { board: 'requests', book: 'book', settings: '' }
+  let bookDetail: string | null = null
+  let confirmUid: string | null = null
+  let resetStep = 0
+  let body: HTMLElement
+  let wallet: HTMLElement
+  let walletCoins: HTMLElement, walletBerries: HTMLElement
+  let tabsEl: HTMLElement
+  let titleEl: HTMLElement
+  let lastSig = ''
+
+  const TABS: Record<PanelKind, [string, string][]> = {
+    board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop]],
+    book: [['book', T.book], ['stamps', T.stamps], ['yard', T.yard]],
+    settings: [],
+  }
+
+  function openPanel(k: PanelKind, tb?: string) {
+    if (panel) panel.close()
+    kind = k
+    if (tb) tab[k] = tb
+    bookDetail = null; confirmUid = null; resetStep = 0
+    const card = h('div', `panel${k === 'settings' ? ' narrow' : ''}`)
+    titleEl = h('h2')
+    tabsEl = h('div', 'tabs')
+    walletCoins = h('span'); walletBerries = h('span')
+    wallet = h('div', 'wallet', icon('coin'), walletCoins, icon('berry'), walletBerries)
+    const x = h('button', 'btn x', '✕')
+    x.setAttribute('aria-label', 'Close')
+    const head = h('div', 'ph', titleEl, tabsEl, wallet, x)
+    body = h('div', 'pb')
+    card.append(head, body)
+    const { close } = showCard(card, () => { panel = null; syncModal() })
+    x.addEventListener('click', close)
+    panel = { el: card, close }
+    syncModal()
+    renderPanel(true)
+  }
+
+  const goBook = (id: string | null) => { bookDetail = id; renderPanel(true) }
+
+  function renderPanel(resetScroll = false) {
+    if (!panel) return
+    const sc = body.scrollTop
+    titleEl.textContent = { board: T.board, book: T.book, settings: T.settings }[kind]
+    tabsEl.replaceChildren(
+      ...TABS[kind].map(([id, label]) => {
+        const b = h('button', `tab${tab[kind] === id ? ' on' : ''}`, label)
+        b.addEventListener('click', () => { tab[kind] = id; bookDetail = null; confirmUid = null; renderPanel(true) })
+        return b
+      }),
+    )
+    wallet.hidden = kind === 'settings'
+    const t = tab[kind]
+    const content =
+      kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : viewShop())
+      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : viewYard())
+      : viewSettings()
+    body.replaceChildren(content)
+    body.scrollTop = resetScroll ? 0 : sc
+    lastSig = panelSig()
+  }
+
+  const panelSig = () => {
+    const afford = Object.keys(UPGRADES).map((id) => (st.coins >= home.upgradeCost(id as UpgradeId) ? 1 : 0)).join('')
+      + Object.keys(PROJECTS).map((id) => (home.canFund(id as ProjectId).ok ? 1 : 0)).join('')
+      + (st.coins >= BASE.berryCost ? 1 : 0)
+    return [
+      afford, st.berries, st.projects.length, st.requests.map((r) => r.id + r.have).join(), JSON.stringify(st.upgrades),
+      st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches,
+    ].join('|')
+  }
+
+  // ---- Board
+  const avatar = (name: string) => {
+    const a = h('span', 'avatar', name.replace(/^(Grandpa|Mayor) /, '').charAt(0).toUpperCase())
+    a.style.setProperty('--c', hue(name))
+    return a
+  }
+  function viewRequests() {
+    if (!st.requests.length) return h('div', 'empty', T.noRequests)
+    const g = h('div', 'grid')
+    for (const r of st.requests.slice(0, 3)) {
+      const bar = h('i'); bar.style.width = `${Math.min(100, (r.have / Math.max(1, r.need)) * 100)}%`
+      const rew = h('div', 'rew')
+      if (r.reward.coins) rew.append(h('span', 'badge', icon('coin'), ` ${fmt(r.reward.coins)}`))
+      if (r.reward.berries) rew.append(h('span', 'badge', icon('berry'), ` ${r.reward.berries}`))
+      if (r.reward.stamp) rew.append(h('span', 'badge', `★ ${Text.STAMPS[r.reward.stamp] ?? r.reward.stamp}`))
+      g.append(h('div', 'card',
+        h('div', 'who', avatar(r.by), h('b', '', r.by)),
+        h('p', 'grow', r.text),
+        h('div', 'bar', bar),
+        h('div', 'small', `${Math.min(r.have, r.need)} / ${r.need}`),
+        rew))
+    }
+    return g
+  }
+  function viewProjects() {
+    const g = h('div', 'grid')
+    for (const p of Object.values(PROJECTS)) {
+      const done = st.projects.includes(p.id)
+      const locked = !done && !!p.requires && !st.projects.includes(p.requires)
+      const can = home.canFund(p.id)
+      const card = h('div', `card${done ? ' done' : ''}${locked ? ' locked' : ''}`)
+      card.append(h('h3', '', p.name), h('div', 'who', avatar(p.by), h('span', '', p.by)), h('p', 'grow', p.blurb))
+      if (done) card.append(h('span', 'ribbon', T.done))
+      else {
+        card.append(h('div', 'small', `Hatched ${Math.min(st.stats.hatches, p.needsHatches)} / ${p.needsHatches}`))
+        if (locked) card.append(h('div', 'small', `After: ${PROJECTS[p.requires!].name}`))
+        const b = h('button', `btn pink sm${can.ok ? '' : ' off'}`, T.fund + ' ', icon('coin'), ` ${fmt(p.cost)}`)
+        b.addEventListener('click', () => {
+          if (!home.canFund(p.id).ok) return
+          if (home.fundProject(p.id)) { ctx.fx.burst('confetti', ctx.player.pos, 20); renderPanel() }
+        })
+        card.append(b)
+        if (!can.ok && can.reason && !locked) card.append(h('div', 'small', can.reason))
+      }
+      g.append(card)
+    }
+    return g
+  }
+  function viewShop() {
+    const g = h('div', 'grid')
+    for (const u of Object.values(UPGRADES)) {
+      const lvl = st.upgrades[u.id]
+      const maxed = lvl >= u.maxLevel
+      const cost = home.upgradeCost(u.id)
+      const pips = h('div', 'pips')
+      for (let i = 0; i < u.maxLevel; i++) pips.append(h('i', i < lvl ? 'on' : ''))
+      const card = h('div', 'card', h('h3', '', u.name), h('p', 'grow', u.blurb), pips)
+      const can = !maxed && st.coins >= cost
+      const b = h('button', `btn leaf sm${can ? '' : ' off'}`)
+      if (maxed) b.append(T.maxed)
+      else b.append(T.buy + ' ', icon('coin'), ` ${fmt(cost)}`)
+      b.addEventListener('click', () => { if (!maxed && st.coins >= home.upgradeCost(u.id) && home.buyUpgrade(u.id)) renderPanel() })
+      card.append(b)
+      g.append(card)
+    }
+    const full = st.berries >= home.berriesMax()
+    const bb = h('button', `btn pink sm${st.coins >= BASE.berryCost && !full ? '' : ' off'}`, full ? 'Full' : T.buyBerry + ' ', !full && icon('coin'), !full && ` ${BASE.berryCost}`)
+    bb.addEventListener('click', () => { if (home.buyBerry()) renderPanel() })
+    g.append(h('div', 'card', h('h3', '', 'Berries'), h('p', 'grow', T.berryShop), h('div', 'small', `${st.berries} / ${home.berriesMax()}`), bb))
+    return g
+  }
+
+  // ---- Book
+  const hatched = (id: string) => MUTATIONS.some((m) => (st.book[`${id}:${m}`] ?? 0) > 0)
+  function viewBook() {
+    const g = h('div', 'grid tiles')
+    for (const def of Object.values(CREATURE_BY_ID)) {
+      const got = hatched(def.id)
+      const t = h('button', `tile${got ? '' : ' dark'}`, img(`creatures/${def.id}.webp`, got ? def.name : '?'), !got && h('span', 'q', '?'), got && h('span', 'nm', def.name))
+      t.addEventListener('click', () => goBook(def.id))
+      g.append(t)
+    }
+    return g
+  }
+  const mutBadge = (m: MutationId) => {
+    const b = h('span', 'badge', MUTATION_DEFS[m].name)
+    b.style.setProperty('--tint', MUTATION_DEFS[m].tint)
+    return b
+  }
+  function viewDetail(id: string) {
+    const def = CREATURE_BY_ID[id]
+    const got = hatched(id)
+    const por = h('div', `portrait${got ? '' : ' tile dark'}`, img(`creatures/${id}.webp`))
+    const stamps = h('div', 'stamps')
+    for (const m of MUTATIONS) {
+      const n = st.book[`${id}:${m}`] ?? 0
+      const s = h('div', `mstamp${n ? '' : ' no'}`, n ? MUTATION_DEFS[m].name : '?')
+      s.style.setProperty('--tint', MUTATION_DEFS[m].tint)
+      stamps.append(s)
+    }
+    const back = h('button', 'btn sm cream', '← ' + T.book)
+    back.addEventListener('click', () => goBook(null))
+    const info = h('div', '')
+    if (got) {
+      info.append(
+        h('h3', '', def.name),
+        h('div', 'meta', h('span', `badge rar-${def.rarity}`, def.rarity), ' ', h('span', 'badge', BIOME_DEFS[def.biome].name)),
+        h('p', '', def.quirk),
+        h('div', '', icon('coin'), ` ${fmt(def.income)}/s`),
+        h('div', 'small', 'Mutation stamps'),
+        stamps)
+    } else info.append(h('h3', '', T.unknown), h('p', '', `Found in ${BIOME_DEFS[def.biome].name}. Hatch one to fill this page.`))
+    return h('div', '', back, h('div', 'detail', por, info))
+  }
+  function viewStamps() {
+    const row = h('div', 'stamprow')
+    for (const [id, label] of Object.entries(Text.STAMPS)) {
+      const on = st.stamps.includes(id)
+      row.append(h('div', '', h('div', `mstamp stampbig${on ? ' on' : ' no'}`, on ? label : '?'), h('div', 'small', on ? '' : label)))
+    }
+    return row
+  }
+
+  // ---- Yard
+  const incomeOf = (c: { defId: string; mutation: MutationId; bond: number }) =>
+    CREATURE_BY_ID[c.defId].income * MUTATION_DEFS[c.mutation].mult * (1 + BASE.bondIncomePerLevel * bondLevel(c.bond))
+  function yardRow(c: (typeof st.pens)[number], porch: boolean) {
+    const def = CREATURE_BY_ID[c.defId]
+    const lvl = bondLevel(c.bond)
+    const hearts = h('div', '')
+    for (let i = 0; i < 5; i++) hearts.append(h('span', `heart${i < lvl ? '' : ' dim'}`, '♥'))
+    const inc = incomeOf(c)
+    const info = h('div', 'info', h('b', '', c.nick ?? def.name), ' ', c.mutation !== 'plain' && mutBadge(c.mutation), hearts,
+      h('div', 'small', porch ? 'Resting. Needs a free pen.' : `${rate(inc)}/s`))
+    const row = h('div', 'yrow', h('div', 'portrait', img(`creatures/${def.id}.webp`)), info)
+    if (confirmUid === c.uid) {
+      const yes = h('button', 'btn sm pink', `${T.yes} +${fmt(inc * BASE.retireIncomeSeconds)}`)
+      const no = h('button', 'btn sm cream', T.no)
+      yes.addEventListener('click', () => { confirmUid = null; home.retire(c.uid); renderPanel() })
+      no.addEventListener('click', () => { confirmUid = null; renderPanel() })
+      row.append(h('b', '', T.sure), yes, no)
+    } else {
+      const b = h('button', 'btn sm cream', T.retire)
+      b.addEventListener('click', () => { confirmUid = c.uid; renderPanel() })
+      row.append(b)
+    }
+    return row
+  }
+  function viewYard() {
+    const wrap = h('div')
+    if (!st.pens.length && !st.porch.length) return h('div', 'empty', T.emptyYard)
+    for (const c of st.pens) wrap.append(yardRow(c, false))
+    if (st.porch.length) {
+      wrap.append(h('h4', 'sec', T.porch))
+      for (const c of st.porch) wrap.append(yardRow(c, true))
+    }
+    return wrap
+  }
+
+  // ---- Settings
+  function viewSettings() {
+    const wrap = h('div')
+    const toggle = (key: keyof typeof st.settings, label: string, after?: () => void) => {
+      const sw = h('span', `sw${st.settings[key] ? ' on' : ''}`)
+      const row = h('div', 'setrow', h('span', '', label), sw)
+      row.addEventListener('click', () => {
+        st.settings[key] = !st.settings[key]
+        sw.classList.toggle('on', st.settings[key])
+        after?.()
+        ctx.save()
+      })
+      wrap.append(row)
+    }
+    toggle('sound', T.sound)
+    toggle('music', T.music)
+    toggle('haptics', T.haptics, () => { if (st.settings.haptics) navigator.vibrate?.(30) })
+    toggle('lowQuality', T.lowQuality, () => { ctx.quality = st.settings.lowQuality ? 'low' : 'high' })
+    toggle('leftHanded', T.leftHanded, applyLefty)
+    if (resetStep === 0) {
+      const b = h('button', 'btn sm cream', T.reset)
+      b.style.marginTop = '8px'
+      b.addEventListener('click', () => { resetStep = 1; renderPanel() })
+      wrap.append(b)
+    } else {
+      const go = h('button', `btn sm pink`, resetStep === 1 ? resetAsk : T.resetFinal)
+      const no = h('button', 'btn sm cream', T.cancel)
+      go.addEventListener('click', () => {
+        if (resetStep === 1) { resetStep = 2; renderPanel(); return }
+        // overwrite live state first so the pagehide autosave cannot bring the old save back
+        Object.assign(st, freshState())
+        try { localStorage.removeItem(SAVE_KEY) } catch { /* storage blocked: nothing to remove */ }
+        location.reload()
+      })
+      no.addEventListener('click', () => { resetStep = 0; renderPanel() })
+      const row = h('div', 'row', go, no)
+      row.style.marginTop = '8px'
+      wrap.append(row)
+    }
+    return wrap
+  }
+
+  // register Board interaction
+  ctx.addInteraction((pl: Keeper) => {
+    const d = Math.hypot(pl.pos.x - BOARD.x, pl.pos.z - BOARD.z)
+    return d < 2.5 ? { label: 'Board', priority: 2, dist: d, run: () => openPanel('board') } : null
+  })
+  window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && panel) panel.close() })
+
+  // ================= event feedback =================
+  const confetti = (parent: HTMLElement, n = 26) => {
+    const c = h('div', 'confetti')
+    for (let i = 0; i < n; i++) {
+      const p = h('i')
+      const a = Math.random() * Math.PI * 2
+      const d = 90 + Math.random() * 200
+      p.style.cssText = `--c:${pick(COLORS)};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * 0.8 - 40}px;--rot:${Math.random() * 720 - 360}deg`
+      c.append(p)
+    }
+    parent.append(c)
+    setTimeout(() => c.remove(), 1400)
+  }
+  const transient = (el: HTMLElement, host: HTMLElement, ms: number) => {
+    host.append(el)
+    setTimeout(() => el.remove(), ms)
+    return el
+  }
+
+  // hatch reveal queue
+  const reveals: GameEvents['hatch'][] = []
+  let revealing = false
+  const nextReveal = () => {
+    const r = reveals.shift()
+    if (!r) { revealing = false; return }
+    revealing = true
+    const c = r.creature
+    const def = CREATURE_BY_ID[c.defId]
+    if (!def) { nextReveal(); return }
+    const ok = h('button', 'btn leaf', T.welcomeHome)
+    const card = h('div', 'panel narrow reveal',
+      h('div', 'rays'),
+      r.first && h('span', 'new', T.newInBook),
+      h('div', 'portrait', img(`creatures/${def.id}.webp`, def.name)),
+      h('h2', '', def.name),
+      h('div', 'meta', h('span', `badge rar-${def.rarity}`, def.rarity), c.mutation !== 'plain' && mutBadge(c.mutation)),
+      h('p', 'line', def.quirk),
+      h('p', 'line small', pick(Text.HATCH_LINES)),
+      ok)
+    overlays++; syncModal()
+    const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextReveal, 200) }, false)
+    ok.addEventListener('click', close)
+    setTimeout(() => confetti(card, 34), 250)
+  }
+  ev.on('hatch', (r) => { reveals.push(r); if (!revealing) nextReveal() })
+
+  ev.on('toast', ({ text, tone }) => {
+    while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
+    transient(h('div', `toast ${tone ?? 'info'}`, text), toasts, 2900)
+  })
+
+  ev.on('coins', ({ delta, at }) => {
+    coinPill.classList.remove('bump'); void coinPill.offsetWidth; coinPill.classList.add('bump')
+    if (!at || delta <= 0 || worldLayer.children.length > 40) return
+    const s = toScreen(at.x, 1.5, at.z)
+    if (s.behind) return
+    const f = h('div', 'float', h('span', '', `+${fmt(delta)}`))
+    f.style.transform = `translate(${s.x}px, ${s.y}px)`
+    transient(f, worldLayer, 1150)
+  })
+
+  // rival speech bubbles follow the keeper
+  const bubbles = new Map<string, { el: HTMLElement; t: number }>()
+  ev.on('rival:say', ({ who, line }) => {
+    let b = bubbles.get(who)
+    if (!b) { b = { el: h('div', 'say'), t: 0 }; bubbles.set(who, b); worldLayer.append(b.el) }
+    b.el.replaceChildren(h('span', '', line))
+    b.t = 2.5
+  })
+  const updateBubbles = (dt: number) => {
+    for (const [who, b] of bubbles) {
+      b.t -= dt
+      const k = ctx.keepers.find((x) => x.id === who)
+      if (b.t <= 0 || !k) { b.el.remove(); bubbles.delete(who); continue }
+      const s = toScreen(k.pos.x, k.pos.y + 2.5, k.pos.z)
+      b.el.style.display = s.behind ? 'none' : ''
+      b.el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`
+    }
+  }
+
+  ev.on('stamp', ({ label }) => transient(h('div', 'stampup', label), root, 2700))
+  ev.on('request:done', ({ request }) => {
+    const bits: string[] = []
+    if (request.reward.coins) bits.push(`+${fmt(request.reward.coins)} coins`)
+    if (request.reward.berries) bits.push(`+${request.reward.berries} berries`)
+    const c = transient(h('div', 'celebrate', h('b', '', T.reqDone), h('span', '', `${request.by}: ${bits.join('  ')}`)), root, 3300)
+    confetti(c, 30)
+  })
+  ev.on('guardian:catch', ({ target }) => {
+    if (target !== 'player') return
+    transient(h('div', 'vignette'), root, 1000)
+    transient(h('div', 'caught', pick(caughtLines)), root, 1700)
+    if (st.settings.haptics) navigator.vibrate?.([40, 30, 60])
+  })
+  ev.on('egg:bank', ({ who, clean }) => {
+    if (who !== 'player') return
+    const s = transient(h('div', 'safe', h('b', '', T.safe), clean && h('span', '', T.clean)), root, 2100)
+    confetti(s, 22)
+    if (st.settings.haptics) navigator.vibrate?.(25)
+  })
+  ev.on('player:enterBiome', ({ biome }) => {
+    const def = biome === 'village' ? null : BIOME_DEFS[biome]
+    transient(h('div', 'biome-card', h('b', '', def?.name ?? T.village), def && h('span', '', def.welcome)), root, 3500)
+  })
+  ev.on('day:phase', ({ phase }) => {
+    const m = PHASE_MUT[phase]
+    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${PHASE_NAME[phase]}${m ? `: ${m} eggs` : ''}`), root, 2700)
+  })
+
+  // ================= title / letter =================
+  const title = (): Promise<void> =>
+    new Promise((resolve) => {
+      const logo = h('div', 'logo')
+      'Nookhatch'.split('').forEach((ch, i) => {
+        const s = h('span', '', ch)
+        s.style.cssText = `--c:${COLORS[i % 5]};--i:${i};--r:${[-5, 3, -2, 5, -4, 2, -5, 4, -2][i]}deg`
+        logo.append(s)
+      })
+      const play = h('button', 'btn tang play', T.play)
+      play.dataset.testid = 'play'
+      play.setAttribute('data-testid', 'play')
+      const el = h('div', 'title', img('key_art.webp'), logo, play, h('div', 'credit', T.credit))
+      root.append(el)
+      play.addEventListener('click', () => {
+        el.classList.add('out')
+        root.classList.remove('pre')
+        setTimeout(() => el.remove(), 600)
+        resolve()
+      }, { once: true })
+    })
+
+  const welcomeBack = (r: OfflineReport) => {
+    const letter = Text.LETTER(r)
+    const mins = Math.round(r.seconds / 60)
+    const away = mins >= 90 ? `${Math.round(mins / 60)} h` : `${mins} min`
+    const chips = h('div', 'chips', h('span', 'pill', '⏰ ' + away))
+    if (r.coins > 0) chips.append(h('span', 'pill', icon('coin'), ` +${fmt(r.coins)}`))
+    if (r.readyEggs > 0) chips.append(h('span', 'pill', '🥚 ' + r.readyEggs + ' ready'))
+    const ok = h('button', 'btn leaf', T.thanks)
+    const card = h('div', 'panel narrow', h('div', 'ph', h('h2', '', '✉️ ' + T.away)), h('div', 'letter', h('div', 'from', letter.from), h('div', '', letter.body), chips, ok))
+    overlays++; syncModal()
+    const { close } = showCard(card, () => { overlays--; syncModal() })
+    ok.addEventListener('click', close)
+  }
+
+  // ================= per frame =================
+  let panelTimer = 0
+  return {
+    title,
+    welcomeBack,
+    update(dt: number) {
+      updateHud(dt)
+      updateArrow()
+      updateBubbles(dt)
+      if (panel) {
+        setText(walletCoins, fmt(st.coins))
+        setText(walletBerries, `${st.berries}/${home.berriesMax()}`)
+        panelTimer -= dt
+        if (panelTimer <= 0) { panelTimer = 0.3; if (panelSig() !== lastSig) renderPanel() }
+      }
+    },
+  }
 }

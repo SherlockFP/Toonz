@@ -1,7 +1,558 @@
-// STUB — owned by the "yard" agent. Keep the exported signature.
+// The player's yard (mat, incubators, pens, porch) and the rival yards' pens, kept in sync with GameState.
+import * as THREE from 'three'
+import { CREATURE_BY_ID, CREATURES } from '../data/creatures'
+import type { CreatureDef, CreatureInstance, EggData, OwnerId } from '../data/types'
+import { RIVALS } from '../data/types'
+import { buildCreature, type CreatureRig } from '../entities/creatureModel'
+import { buildEgg } from '../entities/eggModel'
 import type { Ctx, System } from '../game/context'
+import { YARDS } from '../game/layout'
+import { addOutline, blobShadow, flat, toon } from '../render/toon'
 import type { Home } from '../systems/home'
+import { BULB, buildNestBox, dashedTexture, haloTexture, matTexture, PenSet, signTexture } from './yardProps'
 
-export function createYardView(_ctx: Ctx, _home: Home): System {
-  return { update() {} }
+const PEN_R = 0.9
+const rand = (a: number, b: number) => a + Math.random() * (b - a)
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+const hash = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
+
+// ---------------------------------------------------------------- pets (creature rigs wandering in a spot)
+
+interface Pet {
+  uid: string
+  def: CreatureDef
+  rig: CreatureRig
+  holder: THREE.Group
+  hx: number
+  hz: number
+  r: number
+  tx: number
+  tz: number
+  wait: number
+  yaw: number
+  flourishT: number
+  coinT: number
+  sparkT: number
+  moodT: number
+  bounceT: number
+  pop: number
+  baseScale: number
+  earn: boolean
+  sparkly: boolean
+  stamp: number
+}
+
+const MEADOW_MARSH = CREATURES.filter((c) => c.biome === 'meadow' || c.biome === 'marsh')
+
+function makePet(parent: THREE.Object3D, inst: Pick<CreatureInstance, 'uid' | 'mutation'>, def: CreatureDef, hx: number, hz: number, r: number, o: { earn: boolean; instant: boolean; sx?: number; sz?: number; scale?: number }): Pet {
+  const rig = buildCreature(def.look, { mutation: inst.mutation, outline: true, seed: hash(inst.uid) })
+  const holder = new THREE.Group()
+  holder.add(rig.root)
+  const sx = o.sx ?? hx + rand(-r, r) * 0.7
+  const sz = o.sz ?? hz + rand(-r, r) * 0.7
+  holder.position.set(sx, 0, sz)
+  parent.add(holder)
+  const p: Pet = {
+    uid: inst.uid, def, rig, holder, hx, hz, r, tx: sx, tz: sz, wait: rand(0.2, 2.5), yaw: rand(-Math.PI, Math.PI),
+    flourishT: rand(2, 9), coinT: rand(0.5, 3), sparkT: rand(2, 5), moodT: 0, bounceT: 0,
+    pop: o.instant ? 1 : 0, baseScale: o.scale ?? 1, earn: o.earn, sparkly: inst.mutation === 'golden' || inst.mutation === 'starry', stamp: 0,
+  }
+  holder.scale.setScalar(p.baseScale * (o.instant ? 1 : 0.05))
+  holder.rotation.y = p.yaw
+  return p
+}
+
+const tmp = new THREE.Vector3()
+const angDiff = (a: number, b: number) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d }
+
+function updatePet(ctx: Ctx, p: Pet, dt: number): void {
+  const h = p.holder
+  let step = 0
+  if (p.wait > 0) p.wait -= dt
+  else {
+    const dx = p.tx - h.position.x
+    const dz = p.tz - h.position.z
+    const d = Math.hypot(dx, dz)
+    if (d < 0.06) {
+      p.wait = rand(1.2, 3.6)
+      // pick the next spot to wander to (porch pets barely move)
+      const a = rand(0, Math.PI * 2)
+      const rr = Math.sqrt(Math.random()) * p.r
+      p.tx = p.hx + Math.cos(a) * rr
+      p.tz = p.hz + Math.sin(a) * rr
+    } else {
+      const away = Math.hypot(h.position.x - p.hx, h.position.z - p.hz) > p.r + 0.35
+      const speed = away ? 2.4 : 0.75
+      step = Math.min(d, speed * dt)
+      h.position.x += (dx / d) * step
+      h.position.z += (dz / d) * step
+      p.yaw += angDiff(p.yaw, Math.atan2(-dx, -dz)) * Math.min(1, dt * 9)
+    }
+  }
+  h.rotation.y = p.yaw
+
+  // spawn pop (squash and stretch) then settle
+  if (p.pop < 1) {
+    p.pop = Math.min(1, p.pop + dt * 2.2)
+    const t = p.pop
+    const s = 1 + Math.sin(t * Math.PI * 2.5) * 0.25 * (1 - t)
+    h.scale.set(p.baseScale * t * (2 - s) ** 0.5, p.baseScale * t * s, p.baseScale * t * (2 - s) ** 0.5)
+  }
+  if (p.bounceT > 0) {
+    p.bounceT = Math.max(0, p.bounceT - dt)
+    h.position.y = Math.sin((1 - p.bounceT / 0.55) * Math.PI) * 0.4
+  } else h.position.y = 0
+
+  if (p.moodT > 0 && (p.moodT -= dt) <= 0) p.rig.setMood('idle')
+  if (step === 0 && (p.flourishT -= dt) <= 0) {
+    p.rig.flourish(p.def.idle)
+    p.flourishT = rand(6, 14)
+  }
+  if (p.earn && (p.coinT -= dt) <= 0) {
+    p.coinT = rand(2.6, 3.4)
+    const n = Math.max(1, Math.min(5, Math.round(1 + Math.log10(p.def.income) * 1.3)))
+    ctx.fx.burst('coins', tmp.set(h.position.x, 0.9, h.position.z), n)
+  }
+  if (p.sparkly && (p.sparkT -= dt) <= 0) {
+    p.sparkT = rand(3, 6)
+    ctx.fx.burst('sparkle', tmp.set(h.position.x, 0.8, h.position.z), 4)
+  }
+  p.rig.update(dt, dt > 0 ? step / dt : 0)
+}
+
+// ---------------------------------------------------------------- incubators
+
+interface Shell { mesh: THREE.Mesh; vel: THREE.Vector3; spin: number; rest: number }
+interface Ceremony { t: number; cracked: boolean; pop: Pet | null; shells: Shell[]; egg: EggData; crack: () => void; cleanup: () => void }
+
+interface Slot {
+  i: number
+  x: number
+  z: number
+  group: THREE.Group
+  sale: THREE.Mesh
+  halo: THREE.Sprite
+  label: THREE.Sprite
+  canvas: HTMLCanvasElement
+  tex: THREE.CanvasTexture
+  eggId: string | null
+  egg: THREE.Group | null
+  key: string
+  wasReady: boolean
+  cer: Ceremony | null
+}
+
+const LABEL = 192
+function drawLabel(c: HTMLCanvasElement, p: number, text: string, ready: boolean): void {
+  const g = c.getContext('2d')!
+  g.clearRect(0, 0, LABEL, LABEL)
+  const m = LABEL / 2
+  g.fillStyle = 'rgba(43,29,58,0.86)'
+  g.beginPath()
+  g.arc(m, m, 74, 0, Math.PI * 2)
+  g.fill()
+  g.lineWidth = 15
+  g.strokeStyle = 'rgba(255,255,255,0.22)'
+  g.beginPath()
+  g.arc(m, m, 62, 0, Math.PI * 2)
+  g.stroke()
+  g.lineCap = 'round'
+  g.strokeStyle = ready ? '#5cf08a' : p > 0.7 ? '#ff7a2f' : '#ffc233'
+  g.beginPath()
+  g.arc(m, m, 62, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.015, p))
+  g.stroke()
+  g.font = `bold ${ready ? 31 : text.length > 3 ? 38 : 46}px sans-serif`
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineWidth = 6
+  g.strokeStyle = '#2b1d3a'
+  g.fillStyle = ready ? '#d8ffe4' : '#fff'
+  g.strokeText(text, m, m + 2)
+  g.fillText(text, m, m + 2)
+}
+const fmt = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`)
+
+// ---------------------------------------------------------------- the view
+
+export function createYardView(ctx: Ctx, home: Home): System {
+  const root = new THREE.Group()
+  root.name = 'yards'
+  ctx.scene.add(root)
+  const Y = YARDS.player
+  const state = ctx.state
+
+  // ---- hatchery mat
+  const matTex = matTexture()
+  const mat = new THREE.Mesh(new THREE.CircleGeometry(Y.mat.r, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: matTex }))
+  mat.position.set(Y.mat.x, 0.035, Y.mat.z)
+  const glow = new THREE.Mesh(new THREE.RingGeometry(Y.mat.r + 0.15, Y.mat.r + 0.65, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.6, depthWrite: false }))
+  glow.position.set(Y.mat.x, 0.05, Y.mat.z)
+  const arrow = new THREE.Group()
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.8, 5).rotateX(Math.PI), toon('#ffb020'))
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.55, 6), toon('#ffb020'))
+  shaft.position.y = 0.65
+  arrow.add(cone, shaft)
+  cone.position.y = 0.4
+  addOutline(arrow, 0.04)
+  arrow.position.set(Y.mat.x, 2, Y.mat.z)
+  root.add(mat, glow, arrow)
+
+  // ---- pens (player + rival yards share one instanced set)
+  const offsets: Record<OwnerId, number> = { player: 0, tansy: 0, bram: 0, nell: 0 }
+  const allSpots = [...Y.pens]
+  for (const id of RIVALS) { offsets[id] = allSpots.length; allSpots.push(...YARDS[id].pens) }
+  const pensSet = new PenSet(allSpots)
+  root.add(pensSet.group)
+  let capKey = -1
+
+  // ---- incubators
+  const slots: Slot[] = []
+  const haloTex = haloTexture()
+  const saleTex = dashedTexture('box', 'for sale')
+  const saleMat = new THREE.MeshBasicMaterial({ map: saleTex, transparent: true, depthWrite: false })
+  const saleGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
+  Y.incubators.forEach((pt, i) => {
+    const group = new THREE.Group()
+    group.position.set(pt.x, 0, pt.z)
+    const box = buildNestBox()
+    group.add(box)
+    addOutline(group, 0.035)
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), flat('#fff2a8'))
+    bulb.position.copy(BULB)
+    bulb.userData.noOutline = true
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+    halo.position.copy(BULB)
+    halo.scale.setScalar(1.1)
+    group.add(bulb, halo)
+    const sh = blobShadow(1.05)
+    group.add(sh)
+    const sale = new THREE.Mesh(saleGeo, saleMat)
+    sale.position.set(pt.x, 0.04, pt.z)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = LABEL
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }))
+    label.renderOrder = 20
+    label.scale.setScalar(1.5)
+    label.position.set(pt.x, 2.3, pt.z)
+    label.visible = false
+    root.add(group, sale, label)
+    slots.push({ i, x: pt.x, z: pt.z, group, sale, halo, label, canvas, tex, eggId: null, egg: null, key: '', wasReady: false, cer: null })
+  })
+
+  // ---- porch sign
+  const signTex = signTexture('Waiting\nfor a pen')
+  const sign = new THREE.Group()
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), new THREE.MeshBasicMaterial({ map: signTex, transparent: true }))
+  board.position.set(0, 1.45, 0.06)
+  board.rotation.x = -0.55
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.4, 6), toon('#7a4a2a'))
+  pole.position.y = 0.7
+  sign.add(board, pole)
+  sign.position.set(-4.6, 0, 35.3)
+  sign.visible = false
+  root.add(sign)
+
+  // ---- pets
+  const pets = new Map<string, Pet>()
+  const pending: { x: number; z: number; at: number }[] = []
+  let frame = 0
+  let firstSync = true
+
+  const penSpot = (i: number) => Y.pens[i % Y.pens.length]
+  const porchSpot = (i: number) => ({ x: -3 + 1.35 * (i % 8), z: 35.4 + Math.floor(i / 8) * 0.5 })
+
+  const syncPets = (list: CreatureInstance[], porch: boolean) => {
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i]
+      const def = CREATURE_BY_ID[c.defId]
+      if (!def) continue
+      const sp = porch ? porchSpot(i) : penSpot(i)
+      let p = pets.get(c.uid)
+      if (!p) {
+        const from = pending.length ? pending.shift()! : null
+        p = makePet(root, c, def, sp.x, sp.z, porch ? 0.25 : PEN_R, {
+          earn: !porch, instant: firstSync || !!from, sx: from?.x, sz: from?.z, scale: porch ? 0.85 : 1,
+        })
+        if (!firstSync) ctx.fx.burst('sparkle', tmp.set(p.holder.position.x, 0.6, p.holder.position.z), 8)
+        if (porch) p.yaw = 0.35
+        pets.set(c.uid, p)
+      }
+      if (p.hx !== sp.x || p.hz !== sp.z) {
+        p.hx = sp.x
+        p.hz = sp.z
+        p.tx = sp.x
+        p.tz = sp.z
+        p.wait = 0
+      }
+      p.stamp = frame
+    }
+  }
+
+  // ---- rivals
+  const rivalPets: Record<string, Pet[]> = { tansy: [], bram: [], nell: [] }
+  const syncRival = (id: 'tansy' | 'bram' | 'nell') => {
+    const want = Math.min(ctx.quality === 'low' ? 3 : 6, state.rivals[id].banked)
+    const arr = rivalPets[id]
+    const spots = YARDS[id].pens
+    while (arr.length > want) {
+      const p = arr.pop()!
+      root.remove(p.holder)
+    }
+    while (arr.length < want) {
+      const i = arr.length
+      const def = MEADOW_MARSH[(hash(id) + i * 5 + (hash(id + i) % 3)) % MEADOW_MARSH.length]
+      const sp = spots[i]
+      arr.push(makePet(root, { uid: `${id}${i}`, mutation: 'plain' }, def, sp.x, sp.z, PEN_R, { earn: false, instant: firstSync }))
+    }
+    for (let i = 0; i < spots.length; i++) pensSet.set(offsets[id] + i, i < want ? 1 : 0)
+  }
+
+  // ---- hatch ceremony
+  const startCeremony = (slot: Slot, egg: EggData) => {
+    const def = CREATURE_BY_ID[egg.creatureId]
+    const shells: Shell[] = []
+    const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, crack: () => {}, cleanup: () => {} }
+    slot.cer = cer
+    const crack = () => {
+      cer.cracked = true
+      if (slot.egg) slot.egg.visible = false
+      const [c0, c1] = def?.eggColors ?? ['#fff6e0', '#ff9a3c']
+      const half = (top: boolean, color: string) => {
+        const g = new THREE.SphereGeometry(0.26, 10, 8, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2)
+        const m = new THREE.Mesh(g, toon(color, { side: THREE.DoubleSide }))
+        m.scale.set(1, 1.3, 1)
+        m.position.set(slot.x, top ? 0.62 : 0.45, slot.z)
+        root.add(m)
+        return m
+      }
+      const topM = half(true, c0)
+      const botM = half(false, c1)
+      shells.push({ mesh: topM, vel: new THREE.Vector3(0.9, 3.4, 0.5), spin: 5, rest: 0.18 }, { mesh: botM, vel: new THREE.Vector3(-0.5, 1.2, 0.4), spin: -3, rest: 0.1 })
+      const at = tmp.set(slot.x, 0.7, slot.z)
+      ctx.fx.burst('confetti', at, 28)
+      ctx.fx.burst('sparkle', at, 14)
+      ctx.fx.burst('stars', at, 6)
+      if (def) cer.pop = makePet(root, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z })
+      if (cer.pop) {
+        cer.pop.rig.setMood('happy')
+        cer.pop.wait = 99
+        cer.pop.yaw = 0
+      }
+    }
+    const finish = () => {
+      for (const s of shells) root.remove(s.mesh)
+      if (cer.pop) root.remove(cer.pop.holder)
+      slot.cer = null
+      const at = cer.pop?.holder.position
+      if (at) pending.push({ x: at.x, z: at.z, at: ctx.time })
+      const before = state.pens.length + state.porch.length
+      const got = home.hatch(slot.i, Date.now())
+      if (!got || state.pens.length + state.porch.length === before) pending.length = 0
+    }
+    cer.cleanup = finish
+    cer.crack = crack
+  }
+
+  const updateCeremony = (slot: Slot, dt: number) => {
+    const cer = slot.cer!
+    cer.t += dt
+    if (!cer.cracked) {
+      if (cer.t >= 0.8) cer.crack()
+      else if (slot.egg) {
+        const k = cer.t / 0.8
+        slot.egg.rotation.z = Math.sin(cer.t * 70) * (0.12 + k * 0.3)
+        slot.egg.rotation.x = Math.cos(cer.t * 53) * 0.1 * k
+        const s = 1 + k * 0.12
+        slot.egg.scale.set(s, s * (1 + Math.sin(cer.t * 40) * 0.04), s)
+      }
+      return
+    }
+    const u = cer.t - 0.8
+    for (const s of cer.shells) {
+      s.vel.y -= 11 * dt
+      s.mesh.position.addScaledVector(s.vel, dt)
+      if (s.mesh.position.y < s.rest) { s.mesh.position.y = s.rest; s.vel.set(0, 0, 0); s.spin *= 0.8 }
+      s.mesh.rotation.z += s.spin * dt
+      const sc = clamp01((1.7 - cer.t) / 0.4)
+      s.mesh.scale.set(sc, sc * 1.3, sc)
+    }
+    const p = cer.pop
+    if (p) {
+      // jump out (stretch) -> land (squash) -> two happy hops
+      let y = 0
+      let sy = 1
+      if (u < 0.45) { const k = u / 0.45; y = Math.sin(k * Math.PI) * 1.0; sy = 1 + 0.3 * Math.sin(k * Math.PI) }
+      else if (u < 0.6) { sy = 1 - 0.3 * Math.sin(((u - 0.45) / 0.15) * Math.PI) }
+      else { const k = ((u - 0.6) % 0.4) / 0.4; y = Math.sin(k * Math.PI) * 0.3 * (1 - (u - 0.6) / 0.9); sy = 1 + 0.08 * Math.sin(k * Math.PI) }
+      p.holder.position.y = y
+      p.holder.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy))
+      p.holder.rotation.y = Math.sin(u * 8) * 0.35
+      p.rig.update(dt, 0)
+    }
+    if (cer.t >= 1.7) cer.cleanup()
+  }
+
+  // ---- interactions
+  ctx.addInteraction((pl) => {
+    const now = Date.now()
+    let best: Slot | null = null
+    let bd = 2
+    for (const s of slots) {
+      if (s.cer || !s.egg || s.i >= home.incubatorCount()) continue
+      const inc = state.incubators[s.i]
+      if (!inc?.egg || now - inc.startedAt < inc.hatchMs) continue
+      const d = Math.hypot(pl.pos.x - s.x, pl.pos.z - s.z)
+      if (d < bd) { bd = d; best = s }
+    }
+    if (!best) return null
+    const slot = best
+    return { label: 'Hatch', priority: 0, dist: bd, run: () => { if (!slot.cer && state.incubators[slot.i]?.egg) startCeremony(slot, state.incubators[slot.i].egg!) } }
+  })
+
+  ctx.addInteraction((pl) => {
+    let best: Pet | null = null
+    let bd = 1.8
+    for (const p of pets.values()) {
+      const d = Math.hypot(pl.pos.x - p.holder.position.x, pl.pos.z - p.holder.position.z)
+      if (d < bd) { bd = d; best = p }
+    }
+    if (!best) return null
+    const pet = best
+    return {
+      label: 'Pat', priority: 1, dist: bd,
+      run: () => {
+        home.pat(pet.uid)
+        pet.rig.setMood('happy')
+        pet.moodT = 2.6
+        pet.bounceT = 0.55
+        pet.wait = 2
+        pet.yaw = Math.atan2(pet.holder.position.x - pl.pos.x, pet.holder.position.z - pl.pos.z)
+        pet.rig.flourish(pet.def.idle)
+        ctx.fx.burst('hearts', tmp.set(pet.holder.position.x, 1.1, pet.holder.position.z), 5)
+      },
+    }
+  })
+
+  // ---- per frame
+  const slotUpdate = (s: Slot, dt: number, now: number, owned: boolean) => {
+    s.group.visible = owned
+    s.sale.visible = !owned
+    if (!owned) { s.label.visible = false; if (s.egg) s.egg.visible = false; return }
+    const inc = state.incubators[s.i]
+    const egg = inc?.egg ?? null
+    if ((egg?.id ?? null) !== s.eggId) {
+      if (s.egg) { s.group.remove(s.egg); s.egg = null }
+      s.eggId = egg?.id ?? null
+      if (egg) {
+        s.egg = buildEgg(egg, 1.1)
+        s.egg.position.set(0, 0.48, 0)
+        s.group.add(s.egg)
+      }
+      s.key = ''
+      s.wasReady = false
+    }
+    s.halo.material.opacity = egg ? 0.7 + Math.sin(ctx.time * 3 + s.i) * 0.2 : 0.18
+    s.label.visible = !!egg && !s.cer
+    if (!egg || !inc || !s.egg) return
+    const t = ctx.time
+    const left = inc.hatchMs - (now - inc.startedAt)
+    const ready = left <= 0
+    const p = clamp01(inc.hatchMs > 0 ? 1 - left / inc.hatchMs : 1)
+    if (s.cer) { updateCeremony(s, dt); s.label.visible = false; return }
+    s.egg.visible = true
+    s.egg.scale.set(1, 1, 1)
+
+    // label (redraw only when something visible changes)
+    const secs = Math.max(0, Math.ceil(left / 1000))
+    const key = ready ? 'r' : `${secs}:${Math.round(p * 80)}`
+    if (key !== s.key) {
+      s.key = key
+      drawLabel(s.canvas, p, ready ? 'HATCH!' : fmt(secs), ready)
+      s.tex.needsUpdate = true
+    }
+
+    if (ready) {
+      if (!s.wasReady) {
+        s.wasReady = true
+        ctx.fx.burst('stars', tmp.set(s.x, 1.1, s.z), 8)
+      }
+      const ph = t * 4.4 + s.i * 1.7
+      const u = Math.abs(Math.sin(ph))
+      const sy = 1 + 0.12 * u - 0.16 * (1 - u) ** 8
+      s.egg.position.y = 0.48 + u * 0.28
+      s.egg.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy))
+      s.egg.rotation.z = Math.sin(t * 13) * 0.09
+      s.egg.rotation.x = 0
+      s.label.position.y = 2.35 + u * 0.2
+      s.label.scale.setScalar(1.6 + Math.sin(t * 8) * 0.06)
+      if (Math.random() < dt * 1.4) ctx.fx.burst('sparkle', tmp.set(s.x + rand(-0.4, 0.4), 1.0, s.z + rand(-0.3, 0.3)), 2)
+    } else {
+      const amp = 0.025 + 0.2 * p * p
+      const shiver = p > 0.55 ? Math.max(0, Math.sin(t * 1.3 + s.i * 2.1)) ** 10 * 0.22 * p : 0
+      s.egg.position.y = 0.48
+      s.egg.rotation.z = Math.sin(t * (2.6 + 5 * p)) * amp + Math.sin(t * 46) * shiver
+      s.egg.rotation.x = Math.cos(t * (2 + 4 * p)) * amp * 0.5
+      s.label.position.y = 2.3 + Math.sin(t * 2 + s.i) * 0.03
+      s.label.scale.setScalar(1.5)
+    }
+  }
+
+  return {
+    update(dt) {
+      frame++
+      const now = Date.now()
+      const t = ctx.time
+
+      // mat
+      const carrying = !!ctx.player.carrying
+      glow.visible = arrow.visible = carrying
+      if (carrying) {
+        const k = 1 + Math.sin(t * 5) * 0.09
+        glow.scale.set(k, 1, k)
+        ;(glow.material as THREE.MeshBasicMaterial).opacity = 0.45 + Math.sin(t * 5) * 0.2
+        arrow.position.y = 2 + Math.abs(Math.sin(t * 3.2)) * 0.45
+        arrow.rotation.y = t * 1.6
+      }
+
+      // pens: capacity
+      const cap = home.penCapacity()
+      if (cap !== capKey) {
+        capKey = cap
+        for (let i = 0; i < Y.pens.length; i++) pensSet.set(i, i < cap ? 1 : 2)
+      }
+
+      // incubators
+      const count = home.incubatorCount()
+      for (const s of slots) slotUpdate(s, dt, now, s.i < count)
+
+      // creatures
+      syncPets(state.pens, false)
+      syncPets(state.porch, true)
+      for (const [uid, p] of pets) {
+        if (p.stamp === frame) continue
+        root.remove(p.holder)
+        pets.delete(uid)
+        ctx.fx.burst('dust', tmp.set(p.holder.position.x, 0.3, p.holder.position.z), 6)
+      }
+      while (pending.length && ctx.time - pending[0].at > 1) pending.shift()
+      sign.visible = state.porch.length > 0
+      for (const p of pets.values()) updatePet(ctx, p, dt)
+
+      // rivals: only animate when near the player
+      for (const id of RIVALS) {
+        const arr = rivalPets[id]
+        if (arr.length !== Math.min(ctx.quality === 'low' ? 3 : 6, state.rivals[id].banked)) syncRival(id)
+        const yd = YARDS[id].rect
+        const near = Math.hypot(ctx.player.pos.x - yd.x, ctx.player.pos.z - yd.z) < 45
+        for (const p of arr) {
+          p.holder.visible = near
+          if (near) updatePet(ctx, p, dt)
+        }
+      }
+      firstSync = false
+      pensSet.flush()
+    },
+  }
 }
