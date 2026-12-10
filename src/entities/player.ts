@@ -84,12 +84,14 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     }
   })
 
+  let runMode = false
+
   const throwBerry = () => {
     const dir = new THREE.Vector3(-Math.sin(k.facing), 0, -Math.cos(k.facing))
     const at = k.pos.clone().addScaledVector(dir, 6)
     let nd = MOVE.berryThrowRange
     for (const b of Object.values(BIOME_LAYOUT)) {
-      const d = Math.hypot(b.nest.x - k.pos.x, b.nest.z - k.pos.z)
+      const d = Math.hypot(b.nest.x - at.x, b.nest.z - at.z)
       if (d < nd) { nd = d; at.set(b.nest.x, 0, b.nest.z) }
     }
     ctx.state.berries--
@@ -130,7 +132,10 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
 
     // ---- movement
     const mag = free ? input.move.mag : 0
-    let target = mag < RUN_THRESHOLD ? MOVE.walk * (mag / RUN_THRESHOLD) : MOVE.run
+    // hysteresis around RUN_THRESHOLD so a thumb hovering there does not flicker walk/run
+    if (mag >= RUN_THRESHOLD + 0.02) runMode = true
+    else if (mag < RUN_THRESHOLD - 0.05) runMode = false
+    let target = runMode ? MOVE.run : MOVE.walk * Math.min(1, mag / RUN_THRESHOLD)
     if (k.carrying) target *= MOVE.carryFactor
     const tx = mag > 0 ? (input.move.x / mag) * target : 0
     const tz = mag > 0 ? (input.move.z / mag) * target : 0
@@ -146,7 +151,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     k.pos.z = np.z
     const moved = Math.hypot(np.x - before.x, np.z - before.z) / Math.max(dt, 1e-4)
     k.speed = moved
-    k.running = free && mag >= RUN_THRESHOLD && moved > 3
+    k.running = free && runMode && moved > 3
     if (moved < Math.hypot(vx, vz) * 0.5) { vx *= 0.5; vz *= 0.5 } // pressed into a wall
 
     // snappy turn toward travel direction (three.js yaw: forward = -z)

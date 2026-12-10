@@ -45,11 +45,11 @@ export function effectiveRange(def: GuardianDef, phase: DayPhase): number {
   return phase === 'night' || phase === 'dusk' ? def.viewRange * 1.2 : def.viewRange * 0.8
 }
 
-/** Notice meter fill per second (1 = a full meter). Faster when running or close; Quiet Paws slows it. */
-export function noticeRate(noticeSeconds: number, paws: number, running: boolean, dist: number, range: number): number {
+/** Notice meter fill per second (1 = a full meter). Faster when running or close, quieter when walking; Quiet Paws slows it. */
+export function noticeRate(noticeSeconds: number, paws: number, running: boolean, dist: number, range: number, walking = false): number {
   const base = 1 / (noticeSeconds * (1 + 0.12 * paws))
   const near = 1 + 0.8 * (1 - Math.min(1, dist / Math.max(range, 0.01)))
-  return base * near * (running ? 1.5 : 1)
+  return base * near * (running ? 1.5 : walking ? 0.7 : 1)
 }
 
 export const NOTICE_DRAIN = 0.6

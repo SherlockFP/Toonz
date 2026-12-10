@@ -110,7 +110,17 @@ export async function startGame(root: HTMLElement): Promise<void> {
     const pull = aspect < 1 ? 1.45 : aspect < 1.4 ? 1.15 : 1
     const want = new THREE.Vector3(Math.sin(player.facing) * -2.2 * Math.min(1, player.speed / 5), 0, -Math.cos(player.facing) * 2.6 * Math.min(1, player.speed / 5))
     lead.lerp(want, snap ? 1 : 1 - Math.exp(-dt * 2.5))
+    // look ahead (north): the danger is up-screen, so keep the keeper in the lower third
     const goal = new THREE.Vector3().copy(player.pos).add(lead)
+    goal.z -= 2
+    // near a guardian, frame both of you so its cone and '?' stay on screen
+    let near: THREE.Vector3 | null = null
+    let nd = 14
+    for (const g of guardians.agents) {
+      const d = g.pos.distanceTo(player.pos)
+      if (d < nd) { nd = d; near = g.pos }
+    }
+    if (near) goal.lerp(near, 0.25 * (1 - nd / 14) + 0.05)
     camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
     camera.position.copy(camTarget).addScaledVector(camOffset, pull)
     camera.lookAt(camTarget.x, camTarget.y + 0.6, camTarget.z - 1.5)
@@ -137,6 +147,11 @@ export async function startGame(root: HTMLElement): Promise<void> {
     input.reset()
     events.emit('pause', { paused: p })
     if (p) writeState(state)
+    else {
+      // backgrounded on a phone: credit the time away like a cold start would
+      const r = home.applyOffline(Date.now())
+      if (r.seconds > 60) ui.welcomeBack(r)
+    }
   }
   document.addEventListener('visibilitychange', () => setPaused(document.hidden))
   window.addEventListener('pagehide', () => writeState(state))

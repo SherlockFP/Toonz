@@ -71,17 +71,17 @@ export const CREATURES: CreatureDef[] = [
 export const CREATURE_BY_ID: Record<string, CreatureDef> = Object.fromEntries(CREATURES.map((c) => [c.id, c]))
 
 export const GUARDIANS: GuardianDef[] = [
-  { id: 'motherClover', name: 'Mother Clover', biome: 'meadow', speed: 6.4, viewRange: 11, viewAngleDeg: 100,
-    noticeSeconds: 0.8, napSeconds: [5, 9], napEvery: [8, 14], leash: 22, trait: 'drowsy',
+  { id: 'motherClover', name: 'Mother Clover', biome: 'meadow', speed: 7.3, viewRange: 11, viewAngleDeg: 100,
+    noticeSeconds: 0.8, napSeconds: [5, 9], napEvery: [8, 14], leash: 25, trait: 'drowsy',
     quirk: 'Counts her eggs out loud. Loses count at four, starts again.',
     look: { body: 'blob', size: 3.2, colors: { main: '#ffffff', belly: '#ffe3ec', accent: '#ff8a3d' }, eyes: 'sleepy', legs: 2,
       extras: ['beak', 'wool', 'cloverSprig'], gait: 'waddle' } },
-  { id: 'oldPondmaw', name: 'Old Pondmaw', biome: 'marsh', speed: 6.8, viewRange: 16, viewAngleDeg: 80,
+  { id: 'oldPondmaw', name: 'Old Pondmaw', biome: 'marsh', speed: 7.6, viewRange: 16, viewAngleDeg: 80,
     noticeSeconds: 0.75, napSeconds: [4, 7], napEvery: [12, 18], leash: 24, trait: 'farsighted',
     quirk: 'Has worn the same lily pad hat for eleven summers. It has a name. He will not say it.',
     look: { body: 'blob', size: 3.4, colors: { main: '#2bb5a0', belly: '#e9ffd1', accent: '#ff6fae' }, eyes: 'sleepy', legs: 4,
       extras: ['lilyHat', 'throatPouch'], gait: 'hop' } },
-  { id: 'hushwing', name: 'Hushwing', biome: 'woods', speed: 7.2, viewRange: 18, viewAngleDeg: 70,
+  { id: 'hushwing', name: 'Hushwing', biome: 'woods', speed: 7.9, viewRange: 18, viewAngleDeg: 70,
     noticeSeconds: 0.7, napSeconds: [6, 10], napEvery: [6, 10], leash: 24, trait: 'nocturnal',
     quirk: 'Sleeps all day and still says she was "resting her eyes".',
     look: { body: 'egg', size: 3.4, colors: { main: '#8e44ec', belly: '#f3e1ff', accent: '#1fbf6a' }, eyes: 'big', legs: 2,

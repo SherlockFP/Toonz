@@ -10,7 +10,7 @@ import type { GameState } from '../game/state'
 import { Requests } from './requests'
 
 export interface OfflineReport { seconds: number; coins: number; readyEggs: number }
-export interface Goal { text: string; progress: number }
+export interface Goal { text: string; progress: number; fund?: boolean }
 
 const FIRST_EGG_MS = 8000
 const PAT_COOLDOWN = 2.5
@@ -306,7 +306,7 @@ export class Home {
       if (s.stats.hatches < p.needsHatches) {
         return { text: `${p.name}: hatch ${p.needsHatches} creatures (${s.stats.hatches}/${p.needsHatches})`, progress: s.stats.hatches / p.needsHatches }
       }
-      return { text: `${p.name}: ${Math.floor(s.coins)}/${p.cost} coins`, progress: Math.min(1, s.coins / p.cost) }
+      return coinGoal(p.name, s.coins, p.cost)
     }
     const r = s.requests[0]
     if (r) return { text: r.text, progress: Math.min(1, r.have / r.need) }
@@ -317,20 +317,27 @@ export class Home {
     }
     if (up) {
       const cost = this.upgradeCost(up)
-      return { text: `${UPGRADES[up].name}: ${Math.floor(s.coins)}/${cost} coins`, progress: Math.min(1, s.coins / cost) }
+      return coinGoal(UPGRADES[up].name, s.coins, cost)
     }
     return { text: 'Everything is built. Enjoy the yard.', progress: 1 }
   }
 }
 
+function coinGoal(name: string, coins: number, cost: number): Goal {
+  const fund = coins >= cost
+  const cur = Math.min(Math.floor(coins), cost)
+  return { text: `${name}: ${cur}/${cost} coins${fund ? ' - open the Board to fund' : ''}`, progress: Math.min(1, coins / cost), fund }
+}
+
 const cap = (x: string): string => x[0].toUpperCase() + x.slice(1)
 
-function stampLabel(id: string): string {
+export function stampLabel(id: string): string {
   if (STAMPS[id]) return STAMPS[id]
   if (id.startsWith('hatch:')) return `Hatched ${CREATURE_BY_ID[id.slice(6)]?.name ?? id.slice(6)}`
   const biome = BIOMES.find((b) => id === `all${cap(b)}`)
   if (biome) return `All of ${BIOME_DEFS[biome].name}`
   if (id.startsWith('first')) return `First ${id.slice(5)} hatch`
   if (id === 'bond5') return 'Best Friends'
+  if (id.startsWith('errand:')) return `${cap(id.slice(7))} errand`
   return id
 }

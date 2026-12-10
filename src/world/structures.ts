@@ -340,7 +340,8 @@ export function buildStructures(): Built {
     const dz = (r.z) / (r.d / 2), dx = (r.x) / (r.w / 2)
     let cx = r.x, cz = r.z, ry = Math.PI
     const w = 7, d = 5.2
-    if (Math.abs(dz) >= Math.abs(dx)) { cz = r.z + r.d / 2 + d / 2 + 2.6; ry = dz > 0 ? Math.PI : 0; if (dz < 0) cz = r.z - r.d / 2 - d / 2 - 2.6 }
+    if (owner === 'player') { cx = r.x - r.w / 2 - d / 2 - 1.2; cz = r.z + 2; ry = Math.PI / 2 } // west of the yard: south side would hide the play area from the camera
+    else if (Math.abs(dz) >= Math.abs(dx)) { cz = r.z + r.d / 2 + d / 2 + 2.6; ry = dz > 0 ? Math.PI : 0; if (dz < 0) cz = r.z - r.d / 2 - d / 2 - 2.6 }
     else { cx = r.x + (dx > 0 ? 1 : -1) * (r.w / 2 + d / 2 + 2.6); ry = dx > 0 ? -Math.PI / 2 : Math.PI / 2 }
     place(houseParts({ w, d, h: 2.6, wall: s.wall, roof: s.roof, door: s.door }, windows, cx, cz, ry), cx, 0, cz, ry, parts)
     blockers.push({ x: cx, z: cz, r: 4.6 })

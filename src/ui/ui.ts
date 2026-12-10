@@ -9,7 +9,7 @@ import { MUTATIONS } from '../data/types'
 import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
 import { SAVE_KEY, freshState } from '../game/state'
-import type { Home, OfflineReport } from '../systems/home'
+import { stampLabel, type Home, type OfflineReport } from '../systems/home'
 import './ui.css'
 
 export interface UI extends System {
@@ -388,7 +388,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const rew = h('div', 'rew')
       if (r.reward.coins) rew.append(h('span', 'badge', icon('coin'), ` ${fmt(r.reward.coins)}`))
       if (r.reward.berries) rew.append(h('span', 'badge', icon('berry'), ` ${r.reward.berries}`))
-      if (r.reward.stamp) rew.append(h('span', 'badge', `★ ${Text.STAMPS[r.reward.stamp] ?? r.reward.stamp}`))
+      if (r.reward.stamp) rew.append(h('span', 'badge', `★ ${stampLabel(r.reward.stamp)}`))
       g.append(h('div', 'card',
         h('div', 'who', avatar(r.by), h('b', '', r.by)),
         h('p', 'grow', r.text),
@@ -490,7 +490,9 @@ export function createUI(ctx: Ctx, home: Home): UI {
   }
   function viewStamps() {
     const row = h('div', 'stamprow')
-    for (const [id, label] of Object.entries(Text.STAMPS)) {
+    const ids = [...new Set([...Object.keys(Text.STAMPS), ...st.stamps])]
+    for (const id of ids) {
+      const label = stampLabel(id)
       const on = st.stamps.includes(id)
       row.append(h('div', '', h('div', `mstamp stampbig${on ? ' on' : ' no'}`, on ? label : '?'), h('div', 'small', on ? '' : label)))
     }

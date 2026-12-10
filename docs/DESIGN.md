@@ -36,7 +36,7 @@ exploitative parts (pay-to-win speed, AFK treadmill, permanent base theft, rewar
 - Incubators (1 → 3). Hatch time by rarity & biome, reduced by Warm Lamp. Ready eggs wait forever; tap to hatch (ceremony).
 - Pens (3 → 12). Each creature earns coins/sec. If pens are full the hatchling waits on the porch until you make room.
 - Pat a creature (Action near it) → bond hearts. Bond levels 1–5: +5% income per level, learns a yard trick at 3 and 5.
-- Retire to the Sanctuary: frees the pen, pays 30 s of its income ×10, keeps its Book entry.
+- Retire to the Sanctuary: frees the pen, pays 30 s of its income, keeps its Book entry.
 
 ## Biomes (spokes around the village)
 | Biome | Guardian | Unlock | Notes |
@@ -62,7 +62,7 @@ Creatures (3 per biome; common / uncommon / rare) — see `src/data/creatures.ts
 - **Runaway Egg** events: occasionally a golden egg rolls around a biome; chase it down.
 - **Migration** (prestige, later): send your grown creatures off on migration for Feathers (permanent small boosts, new
   hats, season egg patterns).
-- **Offline**: incubators finish offline; creatures earn 50% income, capped at 8 h. On return a villager's letter summarises.
+- **Offline**: incubators finish offline; creatures earn 50% income, capped at 4 h. On return a villager's letter summarises.
 - Never: streak resets, expiring rewards, energy, paid speed, interstitials, notification spam.
 
 ## Controls (mobile)
@@ -78,3 +78,8 @@ Pause + save on `visibilitychange`; clamp dt to 0.05. Versioned JSON save in loc
 ## Writing rules
 One specific, slightly embarrassing detail per character. Characters take small stakes very seriously. Nobody is hurt; guardians sigh
 and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, legendary (as adjective), "Oops!". No emoji in copy.
+
+## Director log
+- 2026-12-10 — GPT review #1 (scores: hook 4, run 6, retention 5, visuals 5, UI 4). Adopted: retire payout 300→30 s of income (was an exploit), offline cap 8→4 h,
+  biome gates marsh 2 hatches+120, woods 6+1800, bluffs 12+18000; HUD declutter; compact card for duplicate hatches; next-biome project as default goal;
+  signpost fast-travel to visited forks (empty-handed only); guaranteed easy first egg. Rejected for now: splitting earning vs cosmetic pens, teleporting the first run.

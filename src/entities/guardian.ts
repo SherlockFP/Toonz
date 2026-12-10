@@ -19,6 +19,7 @@ const TAU = Math.PI * 2
 const PATROL_SPEED = 1.7
 const CATCH_RANGE = 1.0
 const BODY_RAD = 0.9
+const KEEPER_GAP = 0.9 // < CATCH_RANGE so a chasing guardian can still catch
 const SENSING: readonly GuardianState[] = ['patrol', 'return', 'search', 'notice']
 // patrol / return ignore project gates so a guardian in a still-closed biome keeps moving
 const OPEN: Access = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap'], rival: true }
@@ -122,7 +123,19 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     g.pos.x = p.x
     g.pos.z = p.z
     g.speed += (moved / dt - g.speed) * Math.min(1, dt * 10)
-    return d - moved
+    // keep a body-length off keepers (never overlap); close enough to the goal counts as arrived
+    let pushed = false
+    for (const k of ctx.keepers) {
+      const kd = dist(g.pos, k.pos)
+      if (kd >= KEEPER_GAP) continue
+      const ux = kd > 0.001 ? (g.pos.x - k.pos.x) / kd : -Math.sin(g.facing)
+      const uz = kd > 0.001 ? (g.pos.z - k.pos.z) / kd : -Math.cos(g.facing)
+      g.pos.x = k.pos.x + ux * KEEPER_GAP
+      g.pos.z = k.pos.z + uz * KEEPER_GAP
+      pushed = true
+    }
+    const left = d - moved
+    return pushed && left < 1.6 ? 0 : left
   }
   const stand = (g: G, dt: number) => { g.speed *= Math.max(0, 1 - dt * 10) }
   const face = (g: G, x: number, z: number, rate: number, dt: number) => { g.facing = turnToward(g.facing, yawOf(x - g.pos.x, z - g.pos.z), rate * dt) }
@@ -206,6 +219,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     for (const k of ctx.keepers) {
       const carrier = !!k.carrying && k.carryNest === def.biome
       if (!carrier && g.shooCd > 0) continue
+      if (dist(k.pos, g.nest) > def.leash) continue // can't chase past the leash, so don't start noticing there
       if (!visibleGeom(g.pos, g.facing, k.pos, range, def.viewAngleDeg, k.hidden)) continue
       if (!lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) continue
       const d = dist(g.pos, k.pos)
@@ -218,7 +232,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
         g.target = best.id
         events.emit('guardian:notice', { guardianId: def.id, target: best.id, at: { x: best.pos.x, z: best.pos.z } })
       }
-      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range))
+      g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, range, !best.running && best.speed > 0.5))
       const carrier = !!best.carrying && best.carryNest === def.biome
       if (carrier && g.notice >= 0.5) best.seenThisRun = true
       if (g.notice >= 1) carrier ? startChase(g, best) : startShoo(g, best)
@@ -353,7 +367,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
 
   const MOODS: Record<GuardianState, Mood> = { nap: 'sleep', patrol: 'idle', notice: 'alert', chase: 'chase', search: 'search', return: 'idle', distracted: 'alert', shoo: 'alert' }
   const ICONS: Record<GuardianState, IconKind> = { nap: 'z', patrol: 'none', notice: 'q', chase: 'x', search: 'qs', return: 'none', distracted: 'none', shoo: 'xs' }
-  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.2, notice: 0.24, chase: 0, search: 0.12, return: 0.12, distracted: 0, shoo: 0.12 }
+  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.34, notice: 0.4, chase: 0, search: 0.2, return: 0.2, distracted: 0, shoo: 0.2 }
 
   const update = (dt: number) => {
     const px = ctx.player.pos.x
@@ -407,7 +421,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.ind.update(dt)
 
       const near = Math.abs(g.pos.x - px) < 80 && Math.abs(g.pos.z - pz) < 80
-      const want = near ? CONE_ALPHA[g.state] + (g.state === 'notice' ? 0.12 * g.notice : 0) : 0
+      const want = near ? CONE_ALPHA[g.state] + (g.state === 'notice' ? 0.2 * g.notice : 0) : 0
       g.coneA += (want - g.coneA) * Math.min(1, dt * 8)
       g.cone.set(g.pos.x, g.pos.z, g.facing, effectiveRange(g.def, ctx.day.phase), g.notice, g.coneA)
     }

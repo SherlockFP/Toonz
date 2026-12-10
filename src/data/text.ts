@@ -342,9 +342,9 @@ export const REQUEST_TEXT: Record<RequestKind, (target: string, need: number) =>
     `${n} unseen egg${s(n)}, please. Wear soft shoes.`,
   ], n),
   hatchSpecies: (t, n) => pick([
-    `Hatch ${n} ${t}. I have named them already. Do not tell them.`,
-    `I would like to meet ${n} ${t}. Properly. With tea.`,
-    `${n} ${t}, hatched and happy. I will wait right here.`,
+    `Hatch ${n} × ${t}. I have named them already. Do not tell them.`,
+    `I would like to meet ${n === 1 ? 'a' : n} ${t}${n === 1 ? '' : 's'}. Properly. With tea.`,
+    `${t} × ${n}, hatched and happy. I will wait right here.`,
   ], n),
   tagRival: (t, n) => pick([
     `Tag ${t} ${n} time${s(n)}. Gently. It is a respectful tag.`,

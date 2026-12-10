@@ -21,9 +21,9 @@ export const BASE = {
   berriesMax: 2,
   berryCost: 15,
   offlineRate: 0.5,
-  offlineCapHours: 8,
+  offlineCapHours: 4,
   cleanRunBonus: 0.5,
-  retireIncomeSeconds: 300,
+  retireIncomeSeconds: 30,
   bondPerPat: 1,
   /** points needed for bond level 1..5 */
   bondLevels: [3, 8, 16, 30, 50],
@@ -47,15 +47,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
 export const PROJECTS: Record<ProjectId, ProjectDef> = {
   hedgeGap: { id: 'hedgeGap', name: 'Trim the Hedge Gap', by: 'Tansy', cost: 120, needsHatches: 2,
     blurb: 'Tansy swears there is a shortcut through the hedge. There is. It is just very prickly.' },
-  boardwalk: { id: 'boardwalk', name: 'Mend the Boardwalk', by: 'Wren the ferry-keeper', cost: 250, needsHatches: 3,
+  boardwalk: { id: 'boardwalk', name: 'Mend the Boardwalk', by: 'Wren the ferry-keeper', cost: 120, needsHatches: 2,
     blurb: 'Three planks are missing and one is a door. Fix it and the marsh opens up.' },
   porchSwing: { id: 'porchSwing', name: 'Build a Porch Swing', by: 'Grandpa Hollis', cost: 800, needsHatches: 5,
     blurb: 'Creatures waiting for a pen get somewhere nice to sit. Hollis has opinions on swings.' },
-  lanterns: { id: 'lanterns', name: 'Light the Lantern Path', by: 'Nell', cost: 4000, needsHatches: 10, requires: 'boardwalk',
+  lanterns: { id: 'lanterns', name: 'Light the Lantern Path', by: 'Nell', cost: 1800, needsHatches: 6, requires: 'boardwalk',
     blurb: 'Nell has been collecting jam jars for this since spring. The woods open up.' },
-  bigBell: { id: 'bigBell', name: 'Hang the Big Bell', by: 'Mayor Pim', cost: 15000, needsHatches: 15, requires: 'lanterns',
+  bigBell: { id: 'bigBell', name: 'Hang the Big Bell', by: 'Mayor Pim', cost: 9000, needsHatches: 10, requires: 'lanterns',
     blurb: 'Ring it and runaway golden eggs start turning up. Nobody knows why. Pim says tradition.' },
-  ladder: { id: 'ladder', name: 'Hang the Rope Ladder', by: 'Bram', cost: 60000, needsHatches: 20, requires: 'lanterns',
+  ladder: { id: 'ladder', name: 'Hang the Rope Ladder', by: 'Bram', cost: 18000, needsHatches: 12, requires: 'lanterns',
     blurb: 'Bram measured the cliff twice and the rope three times. The bluffs open up.' },
 }
 

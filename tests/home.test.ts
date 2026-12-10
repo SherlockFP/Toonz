@@ -230,9 +230,9 @@ describe('pat and retire', () => {
     home.retire('u')
     expect(state.coins).toBe(3 * BASE.retireIncomeSeconds)
     expect(state.pens.map((c) => c.uid)).toEqual(['p'])
-    expect(log.find((l) => l.type === 'creature:retire')!.payload.coins).toBe(900)
+    expect(log.find((l) => l.type === 'creature:retire')!.payload.coins).toBe(3 * BASE.retireIncomeSeconds)
     home.retire('u')
-    expect(state.coins).toBe(900)
+    expect(state.coins).toBe(3 * BASE.retireIncomeSeconds)
   })
 })
 
