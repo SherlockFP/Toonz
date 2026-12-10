@@ -40,3 +40,10 @@ node scripts/shot.mjs out.png --w 844 --h 390   # headless screenshot
 - `src/world` — terrain, props, water, sky, yard
 - `src/ui`, `src/audio` — DOM HUD/panels, synthesized sound + music
 - `art/` — source concept art (generated with GPT image, prompts follow `art/PROMPTING.md`)
+
+## Mobile builds (Capacitor)
+Android and iOS shells live in `android/` and `ios/` (landscape-locked, app id `com.toonz.nookhatch`).
+```
+npm run android   # build web, sync, open Android Studio (needs Android SDK + JDK 17)
+npm run ios       # build web, sync, open Xcode (macOS)
+```
