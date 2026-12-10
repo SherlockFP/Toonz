@@ -30,6 +30,8 @@ export interface KeeperRig {
   emote(kind: 'happy' | 'shock' | 'whistle' | 'wave' | 'dizzy' | 'flop'): void
   /** idle tell loop for standing-around villagers (null stops it); 'whittle' also sits the keeper down */
   setTell(kind: KeeperTell | null): void
+  /** Migration rank: 0 none, 1 leaf laurel, 2 silver, 3+ gold with a tiny star per extra season (cap 5); worn with any hat */
+  setRank(n: number): void
   /** free the rig's geometry (materials and the egg-rim shell are shared); detaches any carried egg first */
   dispose(): void
 }
@@ -211,6 +213,29 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
   }, vcUnlit(), headP, false)
   dizzy.visible = false
 
+  let laurel: THREE.Group | null = null
+  const setRank = (n: number) => {
+    if (laurel) { laurel.removeFromParent(); laurel.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose() }); laurel = null }
+    if (n < 1) return
+    const col = n === 1 ? '#5fd04a' : n === 2 ? '#e8eef8' : '#ff9f0a'
+    const straw = style.hatKind === 'straw' // the wide brim would hide a low wreath: sit it on the crown
+    const y = straw ? 1.32 : 1.2
+    const R = straw ? 0.38 : 0.43
+    const stars = n >= 4 ? Math.min(5, n - 3) : 0
+    laurel = mk(head, [0, y, 0], (b) => {
+      const N = 12
+      for (let i = 0; i < N; i++) {
+        const a = 0.55 + (i / (N - 1)) * (Math.PI * 2 - 1.1) // open at the front
+        b.oct(i % 2 ? shade(col, n >= 3 ? 0.35 : -0.12) : col, [Math.sin(a) * R, y + (i % 2) * 0.025, Math.cos(a) * R], [0.15, 0.04, 0.095], [0, a, i % 2 ? 0.7 : -0.7], { ao: 0.1 })
+      }
+      b.sph(shade(col, 0.08), [0, y, -R], [0.05, 0.05, 0.05])
+      for (let k = 0; k < stars; k++) {
+        const t = (k - (stars - 1) / 2) * 0.2
+        b.oct('#fff3a0', [Math.sin(t) * (R + 0.02), y + 0.04, Math.cos(t) * (R + 0.02)], [0.04, 0.04, 0.02], [0, t, 0], { ol: false, ao: 0 })
+      }
+    }, mat, headP)
+  }
+
   let carried: THREE.Object3D | null = null
   let t = Math.random() * 10
   let ph = 0
@@ -335,6 +360,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     carry.scale.setScalar(1.65 * (1 + Math.sin(t * 3) * 0.01))
   }
 
+  root.userData.keeperRig = { setRank }
   update(0.016, { speed: 0, running: false, carrying: false, stunned: false, hidden: false })
   return {
     root,
@@ -345,6 +371,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       rim.visible = !!egg
       if (egg) { egg.position.set(0, 0, 0); egg.rotation.set(0, 0, 0); carry.add(egg) }
     },
+    setRank,
     setTell(kind) {
       tell = kind
       if (kind) lastTell = kind
@@ -355,6 +382,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     },
     dispose() {
       this.setCarried(null)
+      setRank(0)
       root.traverse((o) => { if (o !== rim && (o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose() })
     },
   }

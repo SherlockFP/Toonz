@@ -140,7 +140,9 @@ export function createFinds(ctx: Ctx) {
     taken.add(f.id)
     const done = collectFind(ctx.state, f.id)
     ctx.fx.burst('sparkle', ctx.player.pos, 6)
-    ctx.events.emit('find', { id: f.id, label: SYS.finds.names[f.id] ?? f.id, at: { x: f.x, z: f.z } })
+    const label = SYS.finds.names[f.id] ?? f.id
+    ctx.events.emit('find', { id: f.id, label, at: { x: f.x, z: f.z } })
+    ctx.events.emit('toast', { text: label, tone: 'good' })
     if (done) {
       ctx.events.emit('decor', { owned: ctx.state.decor.owned })
       ctx.events.emit('unlock', { item: decorId(done), label: SYS.finds.decor[done] })

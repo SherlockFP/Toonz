@@ -10,6 +10,7 @@ import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
 import { SAVE_KEY, freshState } from '../game/state'
 import { sprintState } from '../entities/player'
+import { topPen } from '../world/statues'
 import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../systems/home'
 import { MILESTONES, createMilestones, milestoneLabel, milestoneProgress } from '../systems/milestones'
 import { S } from './i18n'
@@ -38,6 +39,14 @@ function h(tag: string, cls = '', ...kids: Kid[]): HTMLElement {
   return e
 }
 const icon = (k: 'coin' | 'berry') => h('i', `ic ${k}`)
+const laurelCol = (n: number) => (n <= 1 ? '#5fd04a' : n === 2 ? '#e8eef8' : '#ff9f0a')
+/** small laurel wreath icon in the rank colour (leaf / silver / gold); static strings only */
+function laurelIcon(n: number, px = 18): HTMLElement {
+  const s = h('span', 'laurel')
+  const leaf = (sx: number) => [[7, 16, -35], [5.5, 11.5, -10], [7.5, 7.5, 20]].map(([x, y, r]) => `<ellipse cx="${12 + sx * (12 - x)}" cy="${y}" rx="2" ry="3.6" transform="rotate(${sx * r} ${12 + sx * (12 - x)} ${y})" fill="${laurelCol(n)}"/>`).join('')
+  s.innerHTML = `<svg viewBox="0 0 24 24" width="${px}" height="${px}" aria-hidden="true"><g stroke="#2b1d3a" stroke-width="1.6" stroke-linejoin="round">${leaf(-1)}${leaf(1)}</g></svg>`
+  return s
+}
 // bold two-colour icons with the same dark outline as the logo; static strings only
 const INK = '#2b1d3a'
 const OUT = `stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"`
@@ -195,9 +204,13 @@ epicChip.hidden = true
   const collectBtn = h('button', 'pill sm collectall hit', icon('coin'), T.collectAll)
   collectBtn.hidden = true
   collectBtn.addEventListener('click', () => (home as { collectAll?: () => void }).collectAll?.())
-  topRow.append(coinPill, collectBtn, dayChip, epicChip, featherPill, buddyChip)
+  const rankChip = h('div', 'pill sm rankchip')
+  rankChip.hidden = true
+  let rankKey = -1
+  topRow.append(coinPill, collectBtn, dayChip, featherPill, rankChip, buddyChip)
   tl.append(topRow, goalChip)
   const quest = createQuest(ctx, home, tl)
+  tl.append(epicChip)
   const milestones = createMilestones(st, ev, home)
 
   const tr = h('div', 'tr hud-part')
@@ -226,7 +239,9 @@ epicChip.hidden = true
   const hintText = h('span')
   hintBan.append(hintStep, hintText)
   const dareChip = h('div', 'bubble darechip')
-  tc.append(dareChip, carryBan, streakChip, hintBan)
+  // carry banner sits bottom-centre: top-centre collided with the top-right buttons and goal chip
+  const cb = h('div', 'cb hud-part', carryBan)
+  tc.append(dareChip, streakChip, hintBan)
   carryBan.hidden = hintBan.hidden = dareChip.hidden = streakChip.hidden = true
 
   const br = h('div', 'br hud-part')
@@ -286,7 +301,7 @@ epicChip.hidden = true
   worldLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
   const toasts = layer('toasts')
   const notes = layer('notes') // small bottom-centre banners (biome entry, duplicate hatch)
-  root.append(tl, tr, tc, br, arrow, dareArrow, arrowLbl, tutMark)
+  root.append(tl, tr, tc, cb, br, arrow, dareArrow, arrowLbl, tutMark)
   // keep banners above hud parts but below panels
   root.append(worldLayer, toasts, notes)
 
@@ -321,6 +336,11 @@ epicChip.hidden = true
     setText(berryCount, String(st.berries))
     featherPill.hidden = !(st.feathers > 0)
     setText(featherNum, String(st.feathers))
+    if (st.season !== rankKey) {
+      rankKey = st.season
+      rankChip.hidden = rankKey < 1
+      rankChip.replaceChildren(laurelIcon(rankKey), Text.SYS.rank.chip(rankKey))
+    }
     berryBtn.classList.toggle('off', st.berries <= 0)
     let holders = 0
     for (const c of st.pens) if ((c.held ?? 0) >= 1) holders++
@@ -650,7 +670,7 @@ epicChip.hidden = true
   function renderPanel(resetScroll = false) {
     if (!panel) return
     const sc = body.scrollTop
-    titleEl.textContent = { board: T.board, book: T.book, settings: T.settings, wardrobe: T.wardrobe }[kind]
+    titleEl.textContent = { board: T.board, book: st.season > 0 ? Text.SYS.rank.title(st.season) : '', settings: T.settings, wardrobe: T.wardrobe }[kind]
     tabsEl.replaceChildren(
       ...TABS[kind].map(([id, label]) => {
         const b = h('button', `tab${tab[kind] === id ? ' on' : ''}`, label)
@@ -790,6 +810,17 @@ epicChip.hidden = true
     wrap.append(h('div', 'migcols', list(T.youKeep, pv.keeps), list(T.startsOver, pv.resets)))
     wrap.append(h('div', 'card migcard feather', h('h3', '', T.feathersGain(pv.feathersGain)),
       h('p', '', T.featherNote)))
+    const next = st.season + 1
+    const lname = Text.SYS.rank.laurel[Math.min(next, 3) - 1]
+    const top = topPen(st)
+    const topDef = top && CREATURE_BY_ID[top.defId]
+    const statueImg = topDef && img(`creatures/${topDef.id}.webp`)
+    if (statueImg) statueImg.className = 'rankstatue'
+    wrap.children[0].after(h('div', 'card migcard rankcard', laurelIcon(next, 44),
+      h('div', 'ranktxt', h('h3', '', Text.SYS.rank.title(next)),
+        h('p', '', Text.SYS.rank.sendoffLaurel(next, lname) + (next >= 4 ? ' ' + Text.SYS.rank.sendoffStar(Math.min(5, next - 3)) : '')),
+        h('p', '', topDef ? Text.SYS.rank.statueNew(topDef.name) : Text.SYS.rank.statueNone)),
+      statueImg))
     const go = h('button', 'btn pink big', migConfirm ? T.sendOff : T.startMig)
     go.addEventListener('click', () => {
       if (!migConfirm) { migConfirm = true; renderPanel(); return }

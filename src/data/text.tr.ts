@@ -660,6 +660,16 @@ export const SYS: SysText = {
   },
   milestoneEpic: (name) => `${name} ile tanıştın`,
   milestoneToast: (label) => `Başarı: ${label}`,
+  rank: {
+    chip: (n) => `${n}. sezon bekçisi`,
+    laurel: ['yaprak defne', 'gümüş defne', 'altın defne'],
+    title: (n) => `${n}. sezon bekçisi`,
+    plaque: (n) => `${n}. sezon`,
+    sendoffLaurel: (n, laurel) => `${n}. sezon bekçisi olarak ${laurel} takacaksın.`,
+    statueNew: (name) => `${name} plazada heykel olarak yontulacak.`,
+    statueNone: 'Bu sefer yontulacak bir yaratık yok, plaza olduğu gibi kalır.',
+    sendoffStar: (n) => `Defnede ${n} minik yıldız.`,
+  },
   villagers: {
     hollis: {
       phase: {

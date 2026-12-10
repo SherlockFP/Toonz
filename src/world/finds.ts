@@ -12,7 +12,7 @@ export interface Glint { x: number; z: number; /** 0..1, how close the player is
 
 export function buildGlints(scene: THREE.Scene) {
   const mesh = new THREE.InstancedMesh(
-    new THREE.OctahedronGeometry(0.17, 0).scale(1, 1.8, 1),
+    new THREE.OctahedronGeometry(0.28, 0).scale(1, 1.8, 1),
     new THREE.MeshBasicMaterial({ color: '#ffd84a', transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
     MAX,
   )
@@ -26,9 +26,11 @@ export function buildGlints(scene: THREE.Scene) {
       mesh.count = Math.min(MAX, list.length)
       for (let i = 0; i < mesh.count; i++) {
         const g = list[i]
-        const k = (0.75 + 0.25 * Math.sin(t * 3 + i * 1.7)) * (1 + g.near * 0.9)
+        // a short bright pop every few seconds so a find catches the eye from across a field
+        const pop = Math.pow(Math.max(0, Math.sin(t * 1.3 + i * 2.1)), 12) * 0.9
+        const k = (0.75 + 0.25 * Math.sin(t * 3 + i * 1.7) + pop) * (1 + g.near * 0.9)
         _q.setFromAxisAngle(_y, t * 1.4 + i)
-        _p.set(g.x, 0.5 + Math.sin(t * 2 + i) * 0.06, g.z)
+        _p.set(g.x, 0.7 + Math.sin(t * 2 + i) * 0.08, g.z)
         _s.setScalar(k)
         mesh.setMatrixAt(i, _m.compose(_p, _q, _s))
       }

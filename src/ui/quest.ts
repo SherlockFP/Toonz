@@ -61,9 +61,11 @@ export function createQuest(ctx: Ctx, home: Home, mount: HTMLElement) {
       else if (q === 4 && st.projects.includes('boardwalk')) advance(4)
       if (st.quest < 0) return
       el.hidden = st.tutorial !== -1
-      if (shown === st.quest) return
-      shown = st.quest
-      txt.textContent = S.quest[st.quest]
+      // a skipped tutorial banks no first egg, so 'second' would be wrong
+      const key = st.quest === 0 && !(st.counters.banked ?? 0) ? -3 : st.quest
+      if (shown === key) return
+      shown = key
+      txt.textContent = key === -3 ? S.questTwo : S.quest[st.quest]
       pips.forEach((p, i) => p.classList.toggle('on', i < st.quest))
     },
   }

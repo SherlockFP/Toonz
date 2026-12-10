@@ -35,6 +35,8 @@ const label = (bucket: string, id: string): string => {
 
 export function createWaveB(ctx: Ctx, k: Kit) {
   const { h, icon, fmt } = k
+  // game copy prints raw digits; show coin amounts in the HUD's compact style
+  const fmtIn = (line: string, n: number) => (n >= 1000 ? line.replace(String(n), fmt(n)) : line)
   const st = ctx.state
   const ev = ctx.events
 
@@ -67,13 +69,13 @@ export function createWaveB(ctx: Ctx, k: Kit) {
         egg: 'x1',
       }
       for (const c of CH) {
-        const blurb = D.choices[c].blurb(c === 'coins' ? coinBasket(st) : 0)
+        const blurb = c === 'coins' ? fmtIn(D.choices.coins.blurb(coinBasket(st)), coinBasket(st)) : D.choices[c].blurb(0)
         const b = h('button', `basket b-${c}`, h('span', 'bk-ic', chIcon(c)), h('b', '', D.choices[c].name), h('span', 'amt', amt[c]), h('span', 'small', blurb))
         b.addEventListener('click', () => {
           const r = claimDaily(ctx, c)
           if (!r) return
           close()
-          ev.emit('toast', { text: dailyLine(r), tone: 'good' })
+          ev.emit('toast', { text: fmtIn(dailyLine(r), r.coins), tone: 'good' })
         })
         row.append(b)
       }

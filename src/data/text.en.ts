@@ -582,6 +582,17 @@ export interface SysText {
   milestoneEpic: (name: string) => string
   milestoneToast: (label: string) => string
   villagers: Record<string, VillagerBarks>
+  /** Migration rank flex: laurel + plaza statues */
+  rank: {
+    chip: (n: number) => string
+    laurel: [string, string, string]
+    title: (n: number) => string
+    plaque: (n: number) => string
+    sendoffLaurel: (n: number, laurel: string) => string
+    statueNew: (name: string) => string
+    statueNone: string
+    sendoffStar: (n: number) => string
+  }
   decor: {
     act: string
     names: Record<string, string>
@@ -682,6 +693,16 @@ export const SYS: SysText = {
   },
   milestoneEpic: (name) => `Met ${name}`,
   milestoneToast: (label) => `Milestone: ${label}`,
+  rank: {
+    chip: (n) => `Season ${n} keeper`,
+    laurel: ['leaf laurel', 'silver laurel', 'gold laurel'],
+    title: (n) => `Season ${n} keeper`,
+    plaque: (n) => `Season ${n}`,
+    sendoffLaurel: (n, laurel) => `You will wear the ${laurel} as a Season ${n} keeper.`,
+    statueNew: (name) => `${name} will be carved into a statue on the plaza.`,
+    statueNone: 'No creature to carve this time, so the plaza stays as it is.',
+    sendoffStar: (n) => `${n} tiny star${n === 1 ? '' : 's'} on the laurel.`,
+  },
   villagers: {
     hollis: {
       phase: {
