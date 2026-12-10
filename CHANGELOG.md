@@ -4,6 +4,9 @@ All notable changes to Nookhatch. Versions follow [semver](https://semver.org); 
 
 ## [Unreleased] — 0.2.0 beta candidate
 ### Added
+- Real app icons and splash screens; version, privacy and credits in Settings; saves mirrored to native storage on phones.
+- Camera recentre (double-tap the look side or X); the keeper slides around round rocks.
+- Stone cairn decoration for the Bluffs Pocket Finds set.
 - Free camera: drag the right half of the screen to look around, pinch or wheel to zoom; the stick follows the camera.
 - Migration rank: a laurel on your keeper each season, a rank chip, and a plaza statue of each season's best earner.
 - Risky eggs: heavy (x3 coins, slower, louder), shiny (x2 coins, seen from far), wobbly (drops if you dash).
@@ -14,7 +17,12 @@ All notable changes to Nookhatch. Versions follow [semver](https://semver.org); 
 - First-ten-minutes quest strip, 31 milestones, sprint dodge, Swift Sneakers upgrade.
 - Four condition-only epic creatures (dawn, rain shower, Lantern Night, starry night).
 
+### Changed
+- Draw calls cut about in half (plaza 173 to 87): each keeper is one skinned mesh, glowing plants merged into plant cells.
+- No third-party requests: the web font is no longer loaded from Google Fonts.
+
 ### Fixed
+- 42 issues from the release-readiness audit (overlapping UI, off-screen rival tags, Turkish leftovers, re-collectable finds, stuck hatch ceremony, Android back button, photo save on Android).
 - Quest, milestones and counters reset on every reload.
 - Egg quirks were lost when a save reloaded.
 - 45 bugs from the pre-release audit (saves, economy, AI, UI).

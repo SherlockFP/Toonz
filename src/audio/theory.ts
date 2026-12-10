@@ -125,3 +125,7 @@ export const tierSting = (rarity: string): Tier => {
 
 /** Coin pickup pitch (midi): steps up a whole-tone-ish scale per coin in a streak, capped at 8. */
 export const coinMidi = (streak: number): number => 84 + [0, 2, 4, 5, 7, 9, 11, 12][Math.min(7, Math.max(0, streak - 1))]
+
+/** A rival line warns the player when they carry an egg and the rival is within 8 m (the event carries no line key). */
+export const rivalWarns = (carrying: boolean, px: number, pz: number, rx: number, rz: number): boolean =>
+  carrying && Math.hypot(px - rx, pz - rz) <= 8

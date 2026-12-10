@@ -4,9 +4,9 @@ import { findsOf } from '../src/systems/finds'
 import { DECOR_SLOTS, buyDecor, decorDefs, placeDecor, priceOf, removeDecor, syncDecor } from '../src/systems/decor'
 
 describe('decor', () => {
-  it('has 12 unique items and 8 slots', () => {
-    expect(decorDefs).toHaveLength(12)
-    expect(new Set(decorDefs.map((d) => d.id)).size).toBe(12)
+  it('has 13 unique items and 8 slots', () => {
+    expect(decorDefs).toHaveLength(13)
+    expect(new Set(decorDefs.map((d) => d.id)).size).toBe(13)
     expect(DECOR_SLOTS).toHaveLength(8)
   })
 
@@ -18,7 +18,8 @@ describe('decor', () => {
     s.milestones.push('clean5')
     s.projects.push('porchSwing')
     for (const f of findsOf('marsh')) s.finds[f.id] = 1
-    expect(syncDecor(s).sort()).toEqual(['banner', 'birdBath', 'flowerBed', 'porchSwing', 'scarecrow'])
+    for (const f of findsOf('bluffs')) s.finds[f.id] = 1
+    expect(syncDecor(s).sort()).toEqual(['banner', 'birdBath', 'cairn', 'flowerBed', 'porchSwing', 'scarecrow'])
     expect(syncDecor(s)).toEqual([])
   })
 

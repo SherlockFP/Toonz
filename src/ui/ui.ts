@@ -13,6 +13,7 @@ import { sprintState } from '../entities/player'
 import { topPen } from '../world/statues'
 import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../systems/home'
 import { MILESTONES, createMilestones, milestoneLabel, milestoneProgress } from '../systems/milestones'
+import { APP_VERSION, clearSaveBackup, haptic } from '../native'
 import { S } from './i18n'
 import { fmt, initial, rate } from './format'
 import { createQuest, questTarget } from './quest'
@@ -255,7 +256,7 @@ epicChip.hidden = true
     e.preventDefault()
     if (!ctx.currentInteraction) return
     ctx.input.trigger('action')
-    if (st.settings.haptics) navigator.vibrate?.(10)
+    if (st.settings.haptics) haptic('light')
     actBtn.classList.remove('press'); void actBtn.offsetWidth; actBtn.classList.add('press')
   })
   berryBtn.addEventListener('pointerdown', (e) => {
@@ -592,7 +593,7 @@ epicChip.hidden = true
     if (!g) return
     g.drawImage(src, 0, 0)
     const fs = Math.max(14, Math.round(c.height * 0.035))
-    g.font = `800 ${fs}px "Baloo 2", system-ui, sans-serif`
+    g.font = `800 ${fs}px ${getComputedStyle(document.documentElement).fontFamily}`
     g.textAlign = 'right'; g.textBaseline = 'bottom'
     g.lineJoin = 'round'; g.lineWidth = fs * 0.28
     const d = new Date().toLocaleDateString(Text.LANG === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -600,12 +601,12 @@ epicChip.hidden = true
     g.strokeStyle = 'rgba(43,29,58,.75)'; g.fillStyle = '#fff'
     g.font = `500 ${Math.round(fs * 0.6)}px system-ui, sans-serif`
     g.strokeText(d, x, y); g.fillText(d, x, y)
-    g.font = `800 ${fs}px "Baloo 2", system-ui, sans-serif`
+    g.font = `800 ${fs}px ${getComputedStyle(document.documentElement).fontFamily}`
     g.strokeText('Nookhatch', x, y - fs * 0.7); g.fillStyle = '#ffc928'; g.fillText('Nookhatch', x, y - fs * 0.7)
     st.counters.photos = (st.counters.photos ?? 0) + 1
     flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go')
     shutter.classList.remove('press'); void shutter.offsetWidth; shutter.classList.add('press')
-    if (st.settings.haptics) navigator.vibrate?.(20)
+    if (st.settings.haptics) haptic('light')
     c.toBlob(async (blob) => {
       if (!blob) return
       const file = new File([blob], `nookhatch-${Date.now()}.png`, { type: 'image/png' })
@@ -1060,7 +1061,7 @@ epicChip.hidden = true
     }
     toggle('sound', T.sound)
     toggle('music', T.music)
-    toggle('haptics', T.haptics, () => { if (st.settings.haptics) navigator.vibrate?.(30) })
+    toggle('haptics', T.haptics, () => { if (st.settings.haptics) haptic('medium') })
     toggle('lowQuality', T.lowQuality, () => { ctx.quality = st.settings.lowQuality ? 'low' : 'high' })
     toggle('leftHanded', T.leftHanded, applyLefty)
     toggle('reduceMotion', T.reduceMotion, applyMotion)
@@ -1092,13 +1093,19 @@ epicChip.hidden = true
         // overwrite live state first so the pagehide autosave cannot bring the old save back
         Object.assign(st, freshState())
         try { for (const k of [SAVE_KEY, SAVE_KEY + '.prev', SAVE_KEY + '.corrupt']) localStorage.removeItem(k) } catch { /* storage blocked: nothing to remove */ }
-        location.reload()
+        // the native Preferences backup would restore the old save on the next boot
+        void clearSaveBackup().finally(() => location.reload())
       })
       no.addEventListener('click', () => { resetStep = 0; renderPanel() })
       const row = h('div', 'row', go, no)
       row.style.marginTop = '8px'
       wrap.append(row)
     }
+    wrap.append(
+      h('div', 'setinfo', h('b', '', T.privacy), h('div', 'small', T.privacyText)),
+      h('div', 'setinfo', h('b', '', T.credits), ...T.creditList.map((c) => h('div', 'small', c))),
+      h('div', 'small setver', T.version(APP_VERSION)),
+    )
     return wrap
   }
 
@@ -1177,7 +1184,7 @@ epicChip.hidden = true
     setTimeout(() => {
       confetti(stage, def.rarity === 'epic' ? 50 : 34, m === 'golden' || def.rarity === 'epic' ? GOLD : COLORS, mut || def.rarity === 'epic')
       if (mut) setTimeout(() => confetti(stage, 26, m === 'golden' ? GOLD : [tint, '#ffffff'], true), 380)
-      if (st.settings.haptics) navigator.vibrate?.(m === 'golden' ? [30, 40, 30, 40, 60] : 25)
+      if (st.settings.haptics) haptic(m === 'golden' ? 'heavy' : 'medium')
     }, 1000)
   }
   ev.on('hatch', (r) => {
@@ -1273,13 +1280,13 @@ epicChip.hidden = true
     if (target !== 'player') return
     transient(h('div', 'vignette'), root, 1000)
     transient(h('div', 'caught', pick(caughtLines)), root, 1700)
-    if (st.settings.haptics) navigator.vibrate?.([40, 30, 60])
+    if (st.settings.haptics) haptic('heavy')
   })
   ev.on('egg:bank', ({ who, clean }) => {
     if (who !== 'player') return
     const s = transient(h('div', 'safe', h('b', '', T.safe), clean && h('span', '', T.clean)), root, 2100)
     confetti(s, 22)
-    if (st.settings.haptics) navigator.vibrate?.(25)
+    if (st.settings.haptics) haptic('medium')
   })
   ev.on('player:enterBiome', ({ biome }) => {
     const def = biome === 'village' ? null : BIOME_DEFS[biome]
@@ -1288,7 +1295,7 @@ epicChip.hidden = true
   ev.on('day:phase', ({ phase }) => {
     const m = PHASE_MUT[phase]
     const ep = epicsFor(phase, st.projects)[0]
-    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${phaseName(phase)}${m ? `: ${T.eggsOf(mutWord(m))}` : ''}${ep ? ` · ${ep.name}!` : ''}`), root, 2700)
+    transient(h('div', 'phase-banner', `${PHASE_ICON[phase]} ${phaseName(phase)}${m ? `: ${T.eggsOf(mutWord(m))}` : ''}${ep ? ` · ${ep.name}!` : ''}`), root, 2000)
   })
 
   // ---- unlocks, dares, story beats
@@ -1315,7 +1322,7 @@ epicChip.hidden = true
     dareChip.hidden = false
     const b = transient(h('div', 'darebanner', h('b', '', T.dareDared(rivalName(by))), h('span', '', T.dareBanner(where))), root, 4200)
     b.style.setProperty('--c', RIVAL_COL[by])
-    if (st.settings.haptics) navigator.vibrate?.([30, 40, 30])
+    if (st.settings.haptics) haptic('medium')
   })
   ev.on('dare:end', ({ by, playerWon }) => {
     dare = null

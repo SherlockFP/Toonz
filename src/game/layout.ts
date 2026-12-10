@@ -280,8 +280,17 @@ export function moveWithin(from: Pt, dx: number, dz: number, a: Access, rad = 0.
   const tx = from.x + dx
   const tz = from.z + dz
   if (walkable(tx, tz, a, rad)) return { x: tx, z: tz }
-  if (walkable(tx, from.z, a, rad)) return { x: tx, z: from.z }
-  if (walkable(from.x, tz, a, rad)) return { x: from.x, z: tz }
+  // an axis slide with no step on that axis is standing still: skip it so the turned steps get a go
+  if (dx && walkable(tx, from.z, a, rad)) return { x: tx, z: from.z }
+  if (dz && walkable(from.x, tz, a, rad)) return { x: from.x, z: tz }
+  // head-on into a round rock both axis slides fail: try the same step turned ±35°, then ±70°
+  for (const ang of [0.61, -0.61, 1.22, -1.22]) {
+    const c = Math.cos(ang)
+    const s = Math.sin(ang)
+    const x = from.x + dx * c - dz * s
+    const z = from.z + dx * s + dz * c
+    if (walkable(x, z, a, rad)) return { x, z }
+  }
   return { x: from.x, z: from.z }
 }
 

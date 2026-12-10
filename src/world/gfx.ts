@@ -125,7 +125,7 @@ export interface WMatOpts {
   rim?: number
   /** ground decal layer: no depth write, pulled towards the camera so it never z-fights the ground */
   flat?: boolean
-  /** geometry is baked in world space (see Baker): wind phase from vertex position, amplitude lives in the `sway` attribute */
+  /** geometry is baked in world space (see Baker): wind phase from vertex position, amplitude lives in the `sway` attribute, extra glow in `lift` */
   baked?: boolean
 }
 
@@ -157,7 +157,7 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
     sh.uniforms.uRim = { value: o.rim ?? 0 }
     sh.uniforms.uRimCol = U.rimCol
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float sway;\nuniform float uTime;\nuniform float uAmp;\nuniform float uRim;\nvarying float vRim;')
+      .replace('#include <common>', '#include <common>\nattribute float sway;\nuniform float uTime;\nuniform float uAmp;\nuniform float uRim;\nvarying float vRim;' + (o.baked ? '\nattribute float lift;\nvarying float vLift;' : ''))
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -168,13 +168,13 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
         #endif
         float ph = uTime * 1.8 + wp.x * 0.31 + wp.y * 0.27;
         float sw = abs(sway) * uAmp;
-        vRim = max(uRim, step(sway, -0.00001));
+        vRim = max(uRim, step(sway, -0.00001));${o.baked ? '\n        vLift = lift;' : ''}
         transformed.x += (sin(ph) + 0.5 * sin(ph * 2.3 + 1.7)) * sw;
         transformed.z += cos(ph * 0.9) * sw * 0.6;`,
       )
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uLift;\nuniform float uLiftG;\nuniform vec3 uRimCol;\nvarying float vRim;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * (uLift + uLiftG);')
+      .replace('#include <common>', '#include <common>\nuniform float uLift;\nuniform float uLiftG;\nuniform vec3 uRimCol;\nvarying float vRim;' + (o.baked ? '\nvarying float vLift;' : ''))
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * (uLift + uLiftG${o.baked ? ' + vLift' : ''});`)
       .replace(
         '#include <tonemapping_fragment>',
         `#include <tonemapping_fragment>
@@ -249,16 +249,16 @@ const _v = new THREE.Vector3()
 
 /** Bakes instances into one static world-space mesh per grid cell: far fewer draw calls than per-type InstancedMesh chunks. */
 export class Baker {
-  private cells = new Map<string, { geo: THREE.BufferGeometry; amp: number; rim: boolean; m: THREE.Matrix4; c: THREE.Color }[]>()
+  private cells = new Map<string, { geo: THREE.BufferGeometry; amp: number; rim: boolean; lift: number; m: THREE.Matrix4; c: THREE.Color }[]>()
   private cell: number
   constructor(cell = 32) { this.cell = cell }
-  /** rim: outline + rim light on these instances (encoded as a negative sway) */
-  add(inst: Inst, geo: THREE.BufferGeometry, amp = 0, rim = false): void {
+  /** rim: outline + rim light on these instances (encoded as a negative sway); lift: own-colour glow (0..1) on top of the material's */
+  add(inst: Inst, geo: THREE.BufferGeometry, amp = 0, rim = false, lift = 0): void {
     inst.each((m, c, x, z) => {
       const k = `${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`
       let l = this.cells.get(k)
       if (!l) this.cells.set(k, (l = []))
-      l.push({ geo, amp, rim, m, c })
+      l.push({ geo, amp, rim, lift, m, c })
     })
   }
   build(mat: THREE.Material, name: string): THREE.Mesh[] {
@@ -266,7 +266,7 @@ export class Baker {
     for (const [k, list] of this.cells) {
       let n = 0
       for (const e of list) n += e.geo.attributes.position.count
-      const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n)
+      const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n), L = new Uint8Array(n)
       let o = 0
       for (const e of list) {
         const gp = e.geo.attributes.position, gn = e.geo.attributes.normal, gc = e.geo.attributes.color, gs = e.geo.attributes.sway
@@ -278,6 +278,7 @@ export class Baker {
           N[o * 3] = _v.x; N[o * 3 + 1] = _v.y; N[o * 3 + 2] = _v.z
           C[o * 3] = gc.getX(i) * e.c.r; C[o * 3 + 1] = gc.getY(i) * e.c.g; C[o * 3 + 2] = gc.getZ(i) * e.c.b
           S[o] = e.rim ? -(gs.getX(i) * e.amp + 0.0001) : gs.getX(i) * e.amp
+          L[o] = Math.round(e.lift * 255)
         }
       }
       const g = new THREE.BufferGeometry()
@@ -285,6 +286,7 @@ export class Baker {
       g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
       g.setAttribute('color', new THREE.BufferAttribute(C, 3))
       g.setAttribute('sway', new THREE.BufferAttribute(S, 1))
+      g.setAttribute('lift', new THREE.BufferAttribute(L, 1, true)) // one byte a vertex: plant cells hold ~1M vertices
       const mesh = new THREE.Mesh(g, mat)
       mesh.name = `${name}@${k}`
       out.push(mesh)

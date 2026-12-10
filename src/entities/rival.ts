@@ -122,11 +122,6 @@ const WHISTLE = 'Fweet-fweeo!'
 const TAG_COOLDOWN = 20
 /** seconds a rival stands and shouts before a tag run: the player's warning */
 const TAG_WINDUP = 0.6
-const TAG_WARN: Record<RivalId, Record<'en' | 'tr', string>> = {
-  tansy: { en: 'Ooh, that egg! Tag time!', tr: 'Ooo, o yumurta! Ebeleme vakti!' },
-  bram: { en: 'Hold still. I am coming for that.', tr: 'Kıpırdama. Onu almaya geliyorum.' },
-  nell: { en: 'I see you. Run.', tr: 'Seni görüyorum. Koş.' },
-}
 const viewV = new THREE.Vector3()
 /** A tag may only start from where the player can see it: the rival's head sits inside the screen, with a margin. */
 export const inView = (cam: THREE.Camera, x: number, z: number) => {
@@ -508,7 +503,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
         b.tagAt = ctx.time
         b.state = 'tag'
         b.t = 5 + TAG_WINDUP
-        say(b, 'tagYou', true, TAG_WARN[b.id][LANG])
+        say(b, 'tagWarn', true)
         b.rig.emote('whistle')
       }
       // loose eggs within 10 m

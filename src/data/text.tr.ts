@@ -48,6 +48,11 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Yakaladım! Anneannem gurur duyardı. Herhalde.',
       'Ebe! Dizlerime bu kadar koştuğumu söyleme.',
     ],
+    tagWarn: [
+      'Dikkat! Hemen arkandayım.',
+      'Geliyorum! *ıslık*',
+      'Hazır ol, ebe geliyor!',
+    ],
     caught: [
       'Pat! O çit fazla zıpır.',
       'Bekçi hile yaptı. Bakıyordu.',
@@ -78,8 +83,8 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
     ],
     dare: [
       'Sıradaki yumurtaya kadar yarışalım!',
-      'Çite ilk varan çilekleri alır!',
-      'Eve ilk ben gelirim. Bir çilek bahis!',
+      'Çite ilk varan böğürtlenleri alır!',
+      'Eve ilk ben gelirim. Bir böğürtlen bahis!',
       'Gün batmadan üç yumurta. Hadi!',
       'Kaybeden kazananın şapkasını taşır. Hazır mısın?',
       'Üçe kadar sayıyorum. Bir. İki. Başladım!',
@@ -125,6 +130,11 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Ebe! Umarım yeterince kibar dokundum.',
       'Yakaladım! Affedersin. Pardon. Yakaladım.',
       'Ebe! Acele etme. Aslında et.',
+    ],
+    tagWarn: [
+      'Pardon, seni ebelemek üzereyim.',
+      'Dikkat. Geliyorum. Yavaşça.',
+      'Şey, hemen arkandayım. Pardon.',
     ],
     caught: [
       'Cık! Horladı! İyiyim. Pardon.',
@@ -204,6 +214,11 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Ebeledim. Bana bir rövanş borcun var.',
       'Ebe. Kişisel alma. Defterlik al.',
     ],
+    tagWarn: [
+      'Not aldım: menzilimdesin.',
+      'Üç adım. İki. Hazırlan.',
+      'Seni görüyorum. İstersen koş.',
+    ],
     caught: [
       'Hm.',
       'Yakalandım. Bu hafta ilk. Gülme.',
@@ -277,7 +292,7 @@ export const GUARDIAN_LINES: Record<string, Record<GuardianLineKey, string[]>> =
     catch: ['Yakaladım. Sayıma bir tane daha.', 'Nazikçe şimdi. Yumurtayı bırak, canım.', 'Sayıldın. Çatala geri.', 'İşte. Dokuz olduğunu biliyordum.'],
     nap: ['Bir koyun, iki koyun... yumurta, yumurta...', 'Küçük bir sayış. Çok küçük.', '*horultu* ...on... *horultu*', 'Uyumuyorum. Sırayla düşünüyorum.'],
     shoo: ['Hadi git, sayıyorum.', 'Yürü, çok yumurtam var.', 'Yoncamdan çık lütfen. Nazikçe.', 'Kış. Kaldığım yeri şaşırtıyorsun.'],
-    berry: ['Çilek mi? Bana mı? ...Hediye say.', 'Of, gerekmezdi. Yine de sayacağım.', 'Mm. Çilek. Bir tane. Sıkı tutacağım.', 'Peki. Bir yumurta ödünç alabilirsin. Bir.'],
+    berry: ['Böğürtlen mi? Bana mı? ...Hediye say.', 'Of, gerekmezdi. Yine de sayacağım.', 'Mm. Böğürtlen. Bir tane. Sıkı tutacağım.', 'Peki. Bir yumurta ödünç alabilirsin. Bir.'],
   },
   oldPondmaw: {
     notice: ['Bir şey... dalgalanıyor...', 'Hissediyorum. Çamurda. Minik bir ayak.', 'Hm. Misafir. Misafirler nadiren erken gelir.', 'Göletimi kim karıştırıyor? Yavaşça söyle.', 'Kamışlar senden bahsetti.'],
@@ -286,7 +301,7 @@ export const GUARDIAN_LINES: Record<string, Record<GuardianLineKey, string[]>> =
     catch: ['İşte. Demiştim. Sonunda.', 'Yakalandın. Bu kadar havalı bakma.', 'Geri git, küçük dalga.', 'Ah. Sonunda. Bir mevsim sürdü. Belki iki.'],
     nap: ['Dinleneceğim. On yıl kadar.', 'Zzz... sessiz... dinliyorum... zzz...', 'Kısa bir uyku. Yumurtaya dokunma.', '*baloncuk* ...muhteşem... *baloncuk*'],
     shoo: ['Kamışlarımdan çık, küçük şey.', 'Gidiyor gibi bir halin var.', 'Yürü. Nazikçe. Beni de acele ettirme.', 'Git. Daha fazla düşünmeden önce.'],
-    berry: ['Çilek. Ne güzel. Çok yavaş güzel.', 'Kabul ediyorum. Gölet kabul ediyor.', 'Hm. Tatlı. Eski günler gibi. Azıcık.', 'Bir yumurta al. Minik bir tane. Göleti uyandırma.'],
+    berry: ['Böğürtlen. Ne güzel. Çok yavaş güzel.', 'Kabul ediyorum. Gölet kabul ediyor.', 'Hm. Tatlı. Eski günler gibi. Azıcık.', 'Bir yumurta al. Minik bir tane. Göleti uyandırma.'],
   },
   hushwing: {
     notice: ['Uyumuyordum. Gözlerimi dinlendiriyordum.', 'Hm? Kim o? Ben uyanıktım.', 'Onu gördüm. Kesinlikle gördüm.', 'Sessiz. Çok yüksek sesle düşünüyordum.', 'Dur. Ormanımda kim var?', 'Kim? ...Hu. Doğru. Ben.'],
@@ -295,7 +310,7 @@ export const GUARDIAN_LINES: Record<string, Record<GuardianLineKey, string[]>> =
     catch: ['Gördün mü? Uyanık. Çok uyanık.', 'Yakaladım! Hiç yorgun değildim.', 'Çatala geri. Ben burada olacağım. Uyanık.', 'İşte. Verimli oldu. Ve tetikte.'],
     nap: ['Uyumuyorum. Göz kapaklarımı şarj ediyorum.', 'Bir dakika. Odaklanmak için.', '*hafif bir hu* Onu duydum.', 'Kapattığımı kimseye söyleme.'],
     shoo: ['Kış. Yoğun bir bakma programım var.', 'Yürü. Nöbetteyim. Uyanık.', 'Çık. Dinleniyor olmam lazım. Yani gözlemliyorum.', 'Git. Uykusuzluk bölgemdesin.'],
-    berry: ['Çilek mi? Tam yiyecektim. Uyanıkken.', 'Peki. Kabul. Uyanık ve tok.', 'Mm. Uyumuyorum. Sadece çiğniyorum.', 'Bir tane al. Görmedim. Dinleniyordum.'],
+    berry: ['Böğürtlen mi? Tam yiyecektim. Uyanıkken.', 'Peki. Kabul. Uyanık ve tok.', 'Mm. Uyumuyorum. Sadece çiğniyorum.', 'Bir tane al. Görmedim. Dinleniyordum.'],
   },
   grumbleram: {
     notice: ['Hm? Pardon kaya. Seni görmemişim.', 'Mm. Misafir mi o? Pardon, pardon.', 'Merhaba kaya. Affedersin. Merhaba, küçük.', 'Ah. Ah. Bir şey söylemeliyim.', 'Affedersiniz. Kim o? Pardon!', 'Tepinmem için pardon. Pardon!'],
@@ -304,7 +319,7 @@ export const GUARDIAN_LINES: Record<string, Record<GuardianLineKey, string[]>> =
     catch: ['Yakaladım. Pardon. Bunun için pardon.', 'Yakalandın. Pardon. Çatala geri.', 'O bir tosluktu. Kibar bir tosluk.', 'Affedersin, seni geri koyacağım. Nazikçe.'],
     nap: ['Pardon, kaya. Sadece bir şekerleme.', 'Zzz... pardon... zzz...', 'Aldırma bana. Dinleniyorum. Pardon.', '*gümbürtü* ...pardon... *gümbürtü*'],
     shoo: ['Pardon ama lütfen git. Pardon.', 'Yürü bakalım. Bunun için üzgünüm.', 'Kış. Pardon. Kış.', 'İlerle. Affedersin. İlerle.'],
-    berry: ['Çilek mi? Sağ ol. Şaşırdığım için pardon.', 'Bana mı? Pardon. Sağ ol.', 'Mm. Tatlı. Pardon kaya, bir ısırık alabilirsin.', 'Bir yumurta al. Pardon. Yani, sağ ol.'],
+    berry: ['Böğürtlen mi? Sağ ol. Şaşırdığım için pardon.', 'Bana mı? Pardon. Sağ ol.', 'Mm. Tatlı. Pardon kaya, bir ısırık alabilirsin.', 'Bir yumurta al. Pardon. Yani, sağ ol.'],
   },
 }
 
@@ -361,7 +376,7 @@ export const REQUEST_TEXT: Record<RequestKind, (target: string, need: number) =>
 }
 
 export const TUTORIAL: string[] = [
-  'Kuzeye, çayıra doğru yürü.',
+  'Oku izleyerek çayıra yürü.',
   'Bir yuvadan yumurta al.',
   'Paspasına kadar eve getir.',
   "Hazır olunca kuluçka makinesine git, Çıkar'a bas.",
@@ -372,7 +387,7 @@ export const HINTS: string[] = [
   'Gizlenmek için uzun otlarda yavaş yürü.',
   'Bekçiler başlarını çevirir. Üçe kadar say, sonra git.',
   'Aynı yoldan iki kez gitme. Hatırlarlar.',
-  'Elindeki bir çilek huysuz bir bekçiyi yatıştırabilir.',
+  'Elindeki bir böğürtlen huysuz bir bekçiyi yatıştırabilir.',
   'Yumurtalar göründüğünden ağır. Kararlı yürü.',
   'Gece yumurtaları yıldızlı. Daha değerliler.',
   'Yağmurdan sonra yosunlu yumurtalar çıkar. Çizme giy.',
@@ -386,7 +401,7 @@ export const HINTS: string[] = [
   'Neredeyse hazır olanı görmek için kuluçka makinelerine bak.',
   'Kayalıklar dik. Bir nefes al. Sonra merdivenden çık.',
   'Bekçiler bazen uyuklar. Kişisel alma.',
-  'Rica notları para ve çilekle öder. İki kere oku.',
+  'Rica notları para ve böğürtlenle öder. İki kere oku.',
   'Koşmak gürültü yapar. Parmak ucunda yürümek dost kazandırır.',
   'Her zaman eve koşabilirsin. Ev en güvenli yerdir.',
 ]
@@ -407,7 +422,7 @@ export const HATCH_LINES: string[] = [
   'Bak, gözleri var!',
   'Günaydın, küçüğüm.',
   'Geldin. Endişelenmeye başlamıştım.',
-  'Merhaba. Çilekleri getiren benim.',
+  'Merhaba. Böğürtlenleri getiren benim.',
   'Acele etme. Bir gerin.',
   'İlk gün. Şimdiye kadar harikasın.',
   'Çok yenisin. Çok mutluyum.',
@@ -462,6 +477,11 @@ export const STAMPS: Record<string, string> = {
   'hatch:pebbletoe': 'Merhaba, Pebbletoe',
   'hatch:fanram': 'Merhaba, Fanram',
   'hatch:kitecrest': 'Merhaba, Kitecrest',
+  'hatch:mistlewick': 'Merhaba, Mistlewick',
+  'hatch:puddlequill': 'Merhaba, Puddlequill',
+  'hatch:lanterncub': 'Merhaba, Lanterncub',
+  'hatch:starhoof': 'Merhaba, Starhoof',
+  allEpics: 'Efsanevilerin hepsi',
 }
 
 export const UI_TEXT = {
@@ -565,13 +585,13 @@ export const WELCOME_TR: Record<string, string> = {
 export const PROJECT_TR: Record<string, { name: string; blurb: string; by?: string }> = {
   hedgeGap: { by: 'Tansy', name: 'Çit Aralığını Buda', blurb: 'Tansy çitin içinden kestirme olduğuna yemin ediyor. Var. Sadece epey dikenli.' },
   boardwalk: { by: 'Kayıkçı Wren', name: 'İskeleyi Onar', blurb: 'Üç tahta eksik, biri de aslında kapı. Onar, bataklık açılsın.' },
-  porchSwing: { by: 'Hollis Dede', name: 'Sundurma Salıncağı Yap', blurb: 'Ağıl bekleyen yaratıklar güzel bir yerde otursun. Hollis\'in salıncaklar hakkında fikirleri var.' },
+  porchSwing: { by: 'Hollis Dede', name: 'Veranda Salıncağı Yap', blurb: 'Kulübe bekleyen yaratıklar güzel bir yerde otursun. Hollis\'in salıncaklar hakkında fikirleri var.' },
   lanterns: { by: 'Nell', name: 'Fener Yolunu Yak', blurb: 'Nell bahardan beri bunun için reçel kavanozu biriktiriyor. Orman açılsın.' },
   bigBell: { by: 'Muhtar Pim', name: 'Büyük Çanı As', blurb: 'Çalınca kaçak altın yumurtalar ortaya çıkmaya başlar. Kimse nedenini bilmiyor. Pim gelenek diyor.' },
   ladder: { by: 'Bram', name: 'İp Merdiveni As', blurb: 'Bram uçurumu iki kez, ipi üç kez ölçtü. Kayalıklar açılsın.' },
 }
 export const UPGRADE_TR: Record<string, { name: string; blurb: string }> = {
-  pens: { name: 'Bir Ağıl Daha', blurb: 'Bahçende bir yaratığa daha yer.' },
+  pens: { name: 'Bir Kulübe Daha', blurb: 'Bahçende bir yaratığa daha yer.' },
   nursery: { name: 'İkinci El Kuluçka Makinesi', blurb: 'Aynı anda iki yumurta kuluçkala. Sonra üç.' },
   lamp: { name: 'Sıcak Lamba', blurb: 'Her seviyede yumurtalar %12 daha hızlı çatlar.' },
   paws: { name: 'Sessiz Patiler', blurb: 'Bekçiler seni daha geç fark eder.' },
@@ -630,8 +650,8 @@ export const SYS: SysText = {
       'bluffs:flint': 'Kıvılcım çakan çakmaktaşı', 'bluffs:kitestring': 'Uçurtma ipi parçası', 'bluffs:cliffpink': 'Uçurum karanfili', 'bluffs:goatbell': 'Küçük keçi çanı',
       'bluffs:skystone': 'Yıldız taşı', 'bluffs:rainshard': 'Gökkuşağı kırığı',
     },
-    decor: { meadow: 'Çayır buluntu rafı', marsh: 'Bataklık buluntu rafı', woods: 'Orman buluntu rafı', bluffs: 'Kayalık buluntu rafı' },
-    setDone: (biome) => `${biome} bölgesinin bütün buluntuları cebinde. Bahçede onlara bir raf ayrıldı.`,
+    decor: { meadow: 'Rüzgar çanı', marsh: 'Kuş suluğu', woods: 'Fener direği', bluffs: 'Taş höyük' },
+    setDone: (biome) => `${biome} bölgesinin bütün buluntuları cebinde. Bahçe için yeni bir süs seni bekliyor.`,
     count: (have, total) => `${total} buluntudan ${have}`,
   },
   errand: (mut) => `${mut} görev`,
@@ -680,7 +700,7 @@ export const SYS: SysText = {
         night: ['Fenerler yandı. Bank eve git\ndemeyene kadar oturacağım.'],
       },
       hatch: { rare: ['O {c} çıkarken gördüm.\nYıllardır bu kadar hızlı kalkmamıştım.'], plain: ['Biri daha mı çatladı? İyi.\nBir bahçe hiç sessiz kalmamalı.'] },
-      project: { done: ['Sundurma salıncağı beni ve üç\nyaratığı taşıyor. Saydım.'], open: ['Şu sundurma salıncağı... Tahtalar\nbende. Paralar sende.'] },
+      project: { done: ['Veranda salıncağı beni ve üç\nyaratığı taşıyor. Saydım.'], open: ['Şu veranda salıncağı... Tahtalar\nbende. Paralar sende.'] },
     },
     wren: {
       phase: {
@@ -732,7 +752,7 @@ export const SYS: SysText = {
     names: {
       lanternPost: 'Fener direği', flowerBed: 'Çiçek tarhı', porchSwing: 'Veranda salıncağı', rug: 'Örgü kilim', scarecrow: 'Korkuluk',
       windchime: 'Rüzgar çanı', miniPond: 'Minik gölet', banner: 'Flama', birdBath: 'Kuş suluğu', toadstoolStool: 'Mantar tabure',
-      paintedSign: 'Boyalı tabela', rockGarden: 'Taş bahçesi',
+      paintedSign: 'Boyalı tabela', rockGarden: 'Taş bahçesi', cairn: 'Taş höyük',
     },
     placed: (name) => `${name} artık burada.`,
     cleared: (name) => `${name} kaldırıldı. Çimen rahatladı.`,

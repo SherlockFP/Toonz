@@ -13,6 +13,9 @@ export const QUEST_TOTAL = 6
 /** where the HUD arrow points for a quest step: only the marsh step needs it, the plaza has three roads and only north was taught */
 export const questTarget = (quest: number) => (quest === QUEST_TOTAL - 1 ? BIOME_LAYOUT.marsh.nest : null)
 
+/** berries a berry step grants: one only while below the cap, so the toast never lies and a full pouch is never trimmed */
+export const questBerry = (berries: number, max: number) => (berries < max ? 1 : 0)
+
 export function createQuest(ctx: Ctx, home: Home, mount: HTMLElement) {
   const st = ctx.state
   const ev = ctx.events
@@ -34,7 +37,8 @@ export function createQuest(ctx: Ctx, home: Home, mount: HTMLElement) {
     home.grant(coins)
     ctx.fx.burst('confetti', ctx.player.pos, 16)
     const bits = [S.coinsN(String(coins))]
-    if (BERRY_STEPS.has(from)) { st.berries = Math.min(home.berriesMax(), st.berries + 1); bits.push(S.berriesN(1)) }
+    const berry = BERRY_STEPS.has(from) ? questBerry(st.berries, home.berriesMax()) : 0
+    if (berry) { st.berries += berry; bits.push(S.berriesN(berry)) }
     if (from === QUEST_TOTAL - 1) {
       if (!st.wardrobe.owned.includes(COLOUR)) {
         st.wardrobe.owned.push(COLOUR)

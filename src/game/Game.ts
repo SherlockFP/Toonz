@@ -22,7 +22,7 @@ import { buildWorld } from '../world/world'
 import { createYardView } from '../world/yardView'
 import type { Ctx, Interaction, InteractionProvider, Keeper, System } from './context'
 import { YARDS } from './layout'
-import { loadState, writeState } from './state'
+import { SAVE_KEY, loadState, writeState } from './state'
 
 const DPR_MAX = 1.5
 
@@ -65,6 +65,9 @@ export async function startGame(root: HTMLElement): Promise<void> {
 
   const providers = new Set<InteractionProvider>()
   let saveTimer = 0
+  // another tab saved: stop writing here so this older state cannot overwrite it; reload when shown
+  let staleTab = false
+  const persist = (now?: number) => { if (!staleTab) writeState(state, now) }
   const ctx: Ctx = {
     renderer, scene, camera, hud, events, input, rng, state,
     time: 0,
@@ -77,7 +80,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     },
     currentInteraction: null,
     save: () => {
-      if (!saveTimer) saveTimer = window.setTimeout(() => { saveTimer = 0; writeState(state) }, 1500)
+      if (!saveTimer) saveTimer = window.setTimeout(() => { saveTimer = 0; persist() }, 1500)
     },
     modal: false,
     cam: null as unknown as Ctx['cam'], // assigned with the camera juice state below
@@ -205,15 +208,23 @@ export async function startGame(root: HTMLElement): Promise<void> {
     paused = p
     input.reset()
     events.emit('pause', { paused: p })
-    if (p) writeState(state)
+    if (p) persist()
     else {
       // backgrounded on a phone: credit the time away like a cold start would
       const r = home.applyOffline(Date.now())
       if (r.seconds > 60) ui.welcomeBack(r)
     }
   }
-  document.addEventListener('visibilitychange', () => setPaused(document.hidden))
-  window.addEventListener('pagehide', () => writeState(state))
+  document.addEventListener('visibilitychange', () => {
+    if (staleTab && !document.hidden) location.reload()
+    else setPaused(document.hidden)
+  })
+  window.addEventListener('pagehide', () => persist())
+  window.addEventListener('storage', (e) => {
+    if (e.key !== SAVE_KEY) return
+    staleTab = true
+    if (!document.hidden) location.reload()
+  })
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setPaused(true) })
   renderer.domElement.addEventListener('webglcontextrestored', () => setPaused(document.hidden))
 
@@ -308,7 +319,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     autosave += dt
     if (autosave > 10) {
       autosave = 0
-      writeState(state, now)
+      persist(now)
     }
   }
   requestAnimationFrame(frame)

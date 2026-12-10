@@ -1,9 +1,10 @@
 // Chibi toon keeper kid (player + rivals). Authored facing +Z, wrapped in a flipped group so root faces -Z (north).
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { OwnerId } from '../data/types'
 import { blobShadow, gradientMap } from '../render/toon'
 import { eggRim } from './eggModel'
-import { B, hullMat, shade, vcUnlit, type V3 } from './parts/build'
+import { B, flatHook, shade, type V3 } from './parts/build'
 
 export interface KeeperStyle { skin: string; hair: string; hat: string; hatKind: 'beanie' | 'straw' | 'cap' | 'bow' | 'top' | 'kerchief' | 'none'; shirt: string; pants: string; scarf?: string }
 export const KEEPER_STYLES: Record<OwnerId, KeeperStyle> = {
@@ -42,7 +43,7 @@ const lerp = THREE.MathUtils.lerp
 const clamp = THREE.MathUtils.clamp
 
 let kMat: THREE.MeshToonMaterial | null = null
-/** Vertex-colour toon material with a pale fresnel rim light (skipped on the dark ink hulls) so the kid pops from any ground. */
+/** Vertex-colour toon material with a pale fresnel rim light (skipped on the dark ink hulls) so the kid pops from any ground; aU=1 parts draw unlit. */
 function keeperMat(): THREE.MeshToonMaterial {
   if (kMat) return kMat
   kMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() })
@@ -51,6 +52,7 @@ function keeperMat(): THREE.MeshToonMaterial {
       totalEmissiveRadiance += diffuseColor.rgb * 0.18;
       float fr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.2);
       totalEmissiveRadiance += vec3(1.0, 0.95, 0.8) * fr * 0.7 * step(0.12, dot(diffuseColor.rgb, vec3(0.333)));`)
+    flatHook(sh)
   }
   kMat.customProgramCacheKey = () => 'keeper'
   return kMat
@@ -64,7 +66,6 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
   const shirt = new THREE.Color(style.shirt)
   const pants = new THREE.Color(style.pants)
   const mat = keeperMat()
-  const hm = hullMat()
 
   const root = new THREE.Group()
   const flip = new THREE.Group()
@@ -72,18 +73,37 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
   root.add(flip)
   root.scale.setScalar(1.18)
   root.add(blobShadow(0.5))
-  const hips = new THREE.Group()
+  // every moving part is a bone of one skeleton, so the whole kid (ink hulls baked in) is a single skinned draw call
+  const bones: THREE.Bone[] = []
+  const parts: THREE.BufferGeometry[] = []
+  /** a part's geometry moved to bind-pose (flip) space, bound fully to `bone`; aU=1 draws it unlit */
+  const bindTo = (b: B, bone: THREE.Bone, off: V3, ol: boolean, unlit = false): THREE.BufferGeometry[] => {
+    const bi = bones.indexOf(bone)
+    return (ol ? [...b.geos, ...b.hulls] : b.geos).map((g) => {
+      g.translate(off[0], off[1], off[2])
+      const n = g.attributes.position.count
+      const idx = new Uint16Array(n * 4)
+      const w = new Float32Array(n * 4)
+      for (let i = 0; i < n; i++) { idx[i * 4] = bi; w[i * 4] = 1 }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4))
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4))
+      g.setAttribute('aU', new THREE.BufferAttribute(new Float32Array(n).fill(unlit ? 1 : 0), 1))
+      return g
+    })
+  }
+  const hips = new THREE.Bone()
+  bones.push(hips)
   flip.add(hips)
 
-  /** build a mesh for pivot `p` and attach it to a new group at p inside `parent` (offset by `po`) */
-  const mk = (parent: THREE.Object3D, p: V3, fn: (b: B) => void, mt: THREE.Material = mat, po: V3 = [0, 0, 0], ol = true): THREE.Group => {
+  /** build part `fn` around pivot `p` and bind it to a new bone at p inside `parent` (whose pivot is `po`) */
+  const mk = (parent: THREE.Object3D, p: V3, fn: (b: B) => void, po: V3 = [0, 0, 0], ol = true, unlit = false): THREE.Bone => {
     const b = new B(p[0], p[1], p[2], T)
     fn(b)
-    const g = new THREE.Group()
+    const g = new THREE.Bone()
     g.position.set(p[0] - po[0], p[1] - po[1], p[2] - po[2])
-    const m = b.build(mt, ol ? hm : null)
-    if (m) g.add(m)
     parent.add(g)
+    bones.push(g)
+    parts.push(...bindTo(b, g, p, ol, unlit))
     return g
   }
 
@@ -111,7 +131,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
         b.sph(i % 2 ? shade(style.scarf, 0.1) : style.scarf, [Math.sin(a) * 0.2, 0.86, Math.cos(a) * 0.17], [0.09, 0.075, 0.09], { ao: 0.2 })
       }
     }
-  }, mat, [0, 0, 0])
+  })
   // scarf tail flutter
   const scarfTail = style.scarf ? mk(hips, [0.1, 0.86, -0.17], (b) => {
     for (let i = 0; i < 3; i++) b.box(i % 2 ? shade(style.scarf!, 0.12) : style.scarf!, [0.1 + i * 0.012, 0.76 - i * 0.2, -0.2 - i * 0.02], [0.095 - i * 0.012, 0.12, 0.026], [0, 0, 0.05], { ao: 0.15 })
@@ -168,13 +188,13 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       b.sph(shade(hat, -0.1), [0.22, 1.4, 0.0], [0.06, 0.06, 0.06])
       for (const i of [0, 1]) b.sph(hair, [-0.3, 0.98 - i * 0.12, -0.08], [0.07, 0.09, 0.07], { ao: 0.2 })
     }
-  }, mat, [0, 0, 0])
+  })
   head.position.set(headP[0], headP[1], headP[2])
   // the player's long braids hang from the back of the head and swing with the walk
   const braids = style.hatKind === 'beanie' ? [-1, 1].map((s) => mk(head, [s * 0.27, 1.0, -0.14], (b) => {
     for (let i = 0; i < 6; i++) b.sph(i % 2 ? shade(hair, 0.06) : hair, [s * 0.27 + s * i * 0.004, 1.0 - i * 0.1, -0.14 - i * 0.03], [0.075 - i * 0.007, 0.08, 0.075 - i * 0.007], { ao: 0.2 })
     b.sph('#ff5a7a', [s * 0.27, 1.0 - 6 * 0.1, -0.14 - 6 * 0.03], [0.06, 0.05, 0.06])
-  }, mat, headP)) : []
+  }, headP)) : []
   // re-parent offsets: mk placed group at pivot - po; mesh coords are relative to pivot already
 
   const eyes = mk(head, [0, 1.04, 0.3], (b) => {
@@ -183,10 +203,10 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       b.sph('#3a2216', [s * 0.12, 1.04, 0.335], [0.062, 0.08, 0.03], { ol: false, ao: 0 })
       b.sph('#ffffff', [s * 0.12 + 0.025, 1.08, 0.355], [0.022, 0.025, 0.012], { ol: false, ao: 0 })
     }
-  }, mat, headP, false)
+  }, headP, false)
   const mouth = mk(head, [0, 0.93, 0.31], (b) => {
     b.sph(INK, [0, 0.93, 0.31], [0.055, 0.022, 0.02], { ol: false, ao: 0 })
-  }, mat, headP, false)
+  }, headP, false)
 
   // ---- arms
   const arms = [-1, 1].map((s) => mk(hips, [s * 0.32, 0.8, 0], (b) => {
@@ -211,30 +231,43 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       b.oct('#ffe14d', [Math.sin(a) * 0.32, 1.62, Math.cos(a) * 0.32], [0.07, 0.1, 0.025], [0, a, 0.3], { ol: false, ao: 0 })
       b.oct('#ffe14d', [Math.sin(a) * 0.32, 1.62, Math.cos(a) * 0.32], [0.1, 0.035, 0.025], [0, a, 0.3], { ol: false, ao: 0 })
     }
-  }, vcUnlit(), headP, false)
-  dizzy.visible = false
+  }, headP, false, true)
 
-  let laurel: THREE.Group | null = null
+  const baseGeo = mergeGeometries(parts, false)
+  const body = new THREE.SkinnedMesh(baseGeo, mat)
+  body.userData.noOutline = true
+  flip.add(body)
+  root.updateMatrixWorld(true)
+  body.bind(new THREE.Skeleton(bones))
+  const fitBounds = () => {
+    body.geometry.computeBoundingSphere()
+    body.boundingSphere = body.geometry.boundingSphere!.clone()
+    body.boundingSphere.radius *= 1.4 // room for hops, flops and waving arms
+  }
+  fitBounds()
+
+  // the laurel is merged into the skinned body (bound to the head) so a rank costs no extra draw call
   const setRank = (n: number) => {
-    if (laurel) { laurel.removeFromParent(); laurel.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose() }); laurel = null }
+    if (body.geometry !== baseGeo) { body.geometry.dispose(); body.geometry = baseGeo; fitBounds() }
     if (n < 1) return
     const col = n === 1 ? '#5fd04a' : n === 2 ? '#e8eef8' : '#ff9f0a'
     const straw = style.hatKind === 'straw' // the wide brim would hide a low wreath: sit it on the crown
     const y = straw ? 1.32 : 1.2
     const R = straw ? 0.38 : 0.43
     const stars = n >= 4 ? Math.min(5, n - 3) : 0
-    laurel = mk(head, [0, y, 0], (b) => {
-      const N = 12
-      for (let i = 0; i < N; i++) {
-        const a = 0.55 + (i / (N - 1)) * (Math.PI * 2 - 1.1) // open at the front
-        b.oct(i % 2 ? shade(col, n >= 3 ? 0.35 : -0.12) : col, [Math.sin(a) * R, y + (i % 2) * 0.025, Math.cos(a) * R], [0.15, 0.04, 0.095], [0, a, i % 2 ? 0.7 : -0.7], { ao: 0.1 })
-      }
-      b.sph(shade(col, 0.08), [0, y, -R], [0.05, 0.05, 0.05])
-      for (let k = 0; k < stars; k++) {
-        const t = (k - (stars - 1) / 2) * 0.2
-        b.oct('#fff3a0', [Math.sin(t) * (R + 0.02), y + 0.04, Math.cos(t) * (R + 0.02)], [0.04, 0.04, 0.02], [0, t, 0], { ol: false, ao: 0 })
-      }
-    }, mat, headP)
+    const b = new B(0, y, 0, T)
+    const N = 12
+    for (let i = 0; i < N; i++) {
+      const a = 0.55 + (i / (N - 1)) * (Math.PI * 2 - 1.1) // open at the front
+      b.oct(i % 2 ? shade(col, n >= 3 ? 0.35 : -0.12) : col, [Math.sin(a) * R, y + (i % 2) * 0.025, Math.cos(a) * R], [0.15, 0.04, 0.095], [0, a, i % 2 ? 0.7 : -0.7], { ao: 0.1 })
+    }
+    b.sph(shade(col, 0.08), [0, y, -R], [0.05, 0.05, 0.05])
+    for (let k = 0; k < stars; k++) {
+      const t = (k - (stars - 1) / 2) * 0.2
+      b.oct('#fff3a0', [Math.sin(t) * (R + 0.02), y + 0.04, Math.cos(t) * (R + 0.02)], [0.04, 0.04, 0.02], [0, t, 0], { ol: false, ao: 0 })
+    }
+    body.geometry = mergeGeometries([baseGeo, ...bindTo(b, head, [0, y, 0], true)], false)
+    fitBounds()
   }
 
   let carried: THREE.Object3D | null = null
@@ -351,7 +384,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     if (blinkT > 0) { blinkT -= dt; bl = Math.sin(Math.PI * clamp(1 - blinkT / 0.15, 0, 1)) }
     eyes.scale.set(eyeW, eyeW * (dz ? 0.55 : 1 - bl * 0.92), 1)
     mouth.scale.set(1 - mouthO * 0.35, 1 + mouthO * 2.8, 1)
-    dizzy.visible = dz
+    dizzy.scale.setScalar(dz ? 1 : 0)
     if (dz) dizzy.rotation.y = t * 5
     if (scarfTail) { scarfTail.rotation.x = 0.1 + 0.55 * am + Math.sin(t * 9) * 0.1 * am; scarfTail.rotation.z = Math.sin(ph * 0.5) * 0.15 * am }
     for (let i = 0; i < braids.length; i++) { braids[i].rotation.x = 0.12 + (-0.35 + sw * 0.6 * (i ? -1 : 1) * 0.5 + Math.abs(sw) * 0.3) * am + Math.sin(t * 2 + i) * 0.03; braids[i].rotation.z = (i ? -1 : 1) * (0.06 + Math.sin(ph * 0.5) * 0.25 * am) }
@@ -385,6 +418,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       this.setCarried(null)
       setRank(0)
       root.traverse((o) => { if (o !== rim && (o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose() })
+      body.skeleton.dispose()
     },
   }
 }

@@ -7,3 +7,8 @@ art/src/v*/
 test-results
 playwright-report
 .vite
+
+# release signing secrets (see android/app/build.gradle)
+*.jks
+*.keystore
+keystore.properties

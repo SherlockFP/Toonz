@@ -170,8 +170,11 @@ export interface Indicator {
   /** meter 0..1 only matters for 'q' */
   set(kind: IconKind, meter?: number): void
   say(text: string): void
-  update(dt: number): void
+  /** `cam` + `maxTop` (NDC y) drop the speech bubble so its top stays under the HUD when the camera allows */
+  update(dt: number, cam?: THREE.Camera, maxTop?: number): void
 }
+
+const topV = new THREE.Vector3()
 
 export function createIndicator(height: number, size: number): Indicator {
   const group = new THREE.Group()
@@ -179,7 +182,8 @@ export function createIndicator(height: number, size: number): Indicator {
   const icon = makeSprite(128, 128)
   const talk = makeSprite(256, 112)
   icon.sprite.position.y = height
-  talk.sprite.position.y = height + size * 0.5 + 0.9
+  const talkY = height + size * 0.5 + 0.9
+  talk.sprite.position.y = talkY
   group.add(icon.sprite, talk.sprite)
   let kind: IconKind = 'none'
   let q = -1
@@ -241,7 +245,7 @@ export function createIndicator(height: number, size: number): Indicator {
       talk.sprite.visible = true
       sayT = 2.6
     },
-    update(dt) {
+    update(dt, cam, maxTop = 1) {
       t += dt
       if (kind !== 'none') {
         pop = Math.min(1, pop + dt * 5)
@@ -254,6 +258,14 @@ export function createIndicator(height: number, size: number): Indicator {
         sayT -= dt
         talk.sprite.scale.set(s * 2.5, s * 1.1, 1)
         talk.sprite.material.opacity = Math.min(1, sayT * 3)
+        const top = (y: number) => (cam ? topV.set(group.position.x, y + s * 0.55, group.position.z).project(cam).y : -1)
+        let y = talkY
+        if (top(y) > maxTop && topV.x < 0.2) { // under the top-left HUD stack: bisect down to the icon height at most
+          let lo = height
+          for (let i = 0; i < 8; i++) { const m = (lo + y) / 2; if (top(m) > maxTop) y = m; else lo = m }
+          y = lo
+        }
+        talk.sprite.position.y = y
         if (sayT <= 0) talk.sprite.visible = false
       }
     },

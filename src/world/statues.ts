@@ -9,6 +9,7 @@ import type { Ctx, System } from '../game/context'
 import type { GameState } from '../game/state'
 import { buildCreature } from '../entities/creatureModel'
 import { gradientMap } from '../render/toon'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const MAX_STATUES = 5
 // ring spots clear of the three roads, the yard entrances and the villagers' props
@@ -23,64 +24,117 @@ export function topPen(s: GameState): CreatureInstance | null {
   return best
 }
 
-const plaqueTex = new Map<number, THREE.CanvasTexture>()
-function plaque(season: number): THREE.CanvasTexture {
-  let t = plaqueTex.get(season)
-  if (t) return t
-  const c = document.createElement('canvas')
-  c.width = 128; c.height = 64
-  const g = c.getContext('2d')!
-  g.fillStyle = '#5a3d1e'; g.fillRect(0, 0, 128, 64)
-  g.strokeStyle = '#ffcf2e'; g.lineWidth = 4; g.strokeRect(4, 4, 120, 56)
-  g.fillStyle = '#ffe27a'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
-  g.fillText(SYS.rank.plaque(season), 64, 34, 110)
-  t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  plaqueTex.set(season, t)
-  return t
+/** bake a posed skinned mesh into static world-space position + normal.
+ * shortcut: uses only the first skin index (buildCreature binds every vertex fully to one bone); blend weights if that changes */
+function bakeSkinned(sk: THREE.SkinnedMesh): THREE.BufferGeometry {
+  const src = sk.geometry.index ? sk.geometry.toNonIndexed() : sk.geometry
+  const { bones, boneInverses } = sk.skeleton
+  const mats = bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(sk.matrixWorld, sk.bindMatrixInverse).multiply(b.matrixWorld).multiply(boneInverses[i]).multiply(sk.bindMatrix))
+  const nmats = mats.map((m) => new THREE.Matrix3().getNormalMatrix(m))
+  const pos = src.attributes.position, nor = src.attributes.normal, si = src.attributes.skinIndex
+  const P = new Float32Array(pos.count * 3), N = new Float32Array(pos.count * 3)
+  const v = new THREE.Vector3()
+  for (let i = 0; i < pos.count; i++) {
+    const b = si.getX(i)
+    v.fromBufferAttribute(pos, i).applyMatrix4(mats[b]).toArray(P, i * 3)
+    v.fromBufferAttribute(nor, i).applyMatrix3(nmats[b]).normalize().toArray(N, i * 3)
+  }
+  if (src !== sk.geometry) src.dispose()
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3))
+  g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
+  return g
+}
+
+/** world-space copy of a plain mesh's geometry, position + normal (+ uv) only so the pieces merge */
+function baked(m: THREE.Mesh, uv = false): THREE.BufferGeometry {
+  const g = m.geometry.toNonIndexed().applyMatrix4(m.matrixWorld)
+  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(uv && k === 'uv')) g.deleteAttribute(k)
+  return g
 }
 
 export function createStatues(ctx: Ctx): System {
   const { state } = ctx
   const stone = new THREE.MeshToonMaterial({ color: '#c4bdb0', gradientMap: gradientMap() })
   const gold = new THREE.MeshToonMaterial({ color: '#f0b82a', gradientMap: gradientMap() })
+  // every plaque lives in one atlas row so all signs are a single mesh
+  const atlas = document.createElement('canvas')
+  atlas.width = 128; atlas.height = 64 * MAX_STATUES
+  const atlasTex = new THREE.CanvasTexture(atlas)
+  atlasTex.colorSpace = THREE.SRGBColorSpace
+  const signMat = new THREE.MeshBasicMaterial({ map: atlasTex })
+  const plaque = (row: number, season: number) => {
+    const g = atlas.getContext('2d')!
+    const y = row * 64
+    g.fillStyle = '#5a3d1e'; g.fillRect(0, y, 128, 64)
+    g.strokeStyle = '#ffcf2e'; g.lineWidth = 4; g.strokeRect(4, y + 4, 120, 56)
+    g.fillStyle = '#ffe27a'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText(SYS.rank.plaque(season), 64, y + 34, 110)
+  }
   const group = new THREE.Group()
   group.name = 'statues'
   ctx.scene.add(group)
 
+  // statues are static: plinths, bands, signs and the posed creatures bake into one mesh per material (stone, gold, signs)
   let rigs: { dispose(): void }[] = []
+  let merged: THREE.Mesh[] = []
   let sig = ''
   const rebuild = () => {
     for (const r of rigs) r.dispose()
+    for (const m of merged) m.geometry.dispose()
     rigs = []
+    merged = []
     group.clear()
+    const parts = { stone: [] as THREE.BufferGeometry[], gold: [] as THREE.BufferGeometry[], sign: [] as THREE.BufferGeometry[] }
     let n = 0
     for (let season = Math.max(1, state.season - MAX_STATUES + 1); season <= state.season; season++) {
       const ci = state.counters[`statue:${season}`]
       const def = ci === undefined ? undefined : CREATURES[ci]
       if (!def) continue
       const mut = MUTATIONS[state.counters[`statuem:${season}`] ?? 0] ?? 'plain'
+      const row = n
       const [x, z] = SPOTS[n++]
       const g = new THREE.Group()
       g.position.set(x, 0, z)
       g.rotation.y = Math.atan2(-x, -z) // face the plaza centre (yaw 0 = north / -z)
-      const mat = mut === 'golden' ? gold : stone
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, PLINTH_H, 8), stone)
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, PLINTH_H, 8))
       plinth.position.y = PLINTH_H / 2
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.07, 8), gold)
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.78, 0.07, 8))
       band.position.y = PLINTH_H - 0.1
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.3, 0.05), new THREE.MeshBasicMaterial({ map: plaque(season) }))
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.3, 0.05))
       sign.position.set(0, 0.25, -0.86)
       sign.rotation.set(0.35, Math.PI, 0)
       g.add(plinth, band, sign)
       const rig = buildCreature(def.look, { mutation: mut, outline: true, shadow: false, seed: season })
-      rig.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.Mesh).material = mat })
       rig.root.position.y = PLINTH_H
       rig.root.scale.multiplyScalar(Math.min(1, 1.7 / Math.max(0.1, rig.height)))
       rig.update(0.016, 0)
       g.add(rig.root)
       group.add(g)
-      rigs.push({ dispose: () => { rig.dispose(); plinth.geometry.dispose(); band.geometry.dispose(); sign.geometry.dispose(); (sign.material as THREE.Material).dispose() } })
+      g.updateMatrixWorld(true)
+      parts.stone.push(baked(plinth))
+      parts.gold.push(baked(band))
+      const sg = baked(sign, true)
+      const uv = sg.attributes.uv as THREE.BufferAttribute
+      for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / MAX_STATUES)
+      parts.sign.push(sg)
+      plaque(row, season)
+      // the rig root stays for a golden/starry shimmer; its skinned body is baked and hidden
+      rig.root.traverse((o) => {
+        if (!(o as THREE.SkinnedMesh).isSkinnedMesh) return
+        parts[mut === 'golden' ? 'gold' : 'stone'].push(bakeSkinned(o as THREE.SkinnedMesh))
+        o.visible = false
+      })
+      for (const m of [plinth, band, sign]) { g.remove(m); m.geometry.dispose() }
+      rigs.push(rig)
+    }
+    atlasTex.needsUpdate = true
+    for (const [k, mat] of [['stone', stone], ['gold', gold], ['sign', signMat]] as const) {
+      if (!parts[k].length) continue
+      const m = new THREE.Mesh(mergeGeometries(parts[k], false)!, mat)
+      parts[k].forEach((p) => p.dispose())
+      group.add(m)
+      merged.push(m)
     }
   }
 

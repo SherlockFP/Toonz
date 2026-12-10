@@ -19,7 +19,7 @@ Alternatifler: `Sinsice geç, çıkar, büyüt` (25) · `Kimsenin kaybetmediği 
 ```
 Vadideki her yumurta bir Bekçi yuvasına düşer. Köy çocuklarının bir planı var: büyüklerin yanından parmak ucunda geç, bir yumurta ödünç al, veranda lambası yanmadan eve dön.
 
-Yumurtayı kaptığın an her şey değişir. Daha yavaş yürürsün, koşarken saklanamazsın. Görünmemek için uzun otların içinden yürü, dört saniye kazanmak için bir çilek at ya da uzun yoldan dolan. Bir Bekçi seni yakalarsa yumurta yuvasına geri yuvarlanır, sen de yol ayrımından yeniden denersin. Evdeki hiçbir şey kaybolmaz.
+Yumurtayı kaptığın an her şey değişir. Daha yavaş yürürsün, koşarken saklanamazsın. Görünmemek için uzun otların içinden yürü, dört saniye kazanmak için bir böğürtlen at ya da uzun yoldan dolan. Bir Bekçi seni yakalarsa yumurta yuvasına geri yuvarlanır, sen de yol ayrımından yeniden denersin. Evdeki hiçbir şey kaybolmaz.
 
 Dört yer, dört Bekçi:
 - Anne Yonca yumurtalarını yüksek sesle sayar, dörtte şaşırır.

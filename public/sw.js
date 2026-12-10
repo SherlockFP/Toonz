@@ -1,5 +1,5 @@
-// Bump VERSION to drop old caches on next activate.
-const VERSION = 'nookhatch-v1'
+// The version token below is replaced with package.json's version at build (vite.config.ts): each release drops old caches on activate.
+const VERSION = 'nookhatch-__APP_VERSION__'
 
 self.addEventListener('install', () => self.skipWaiting())
 

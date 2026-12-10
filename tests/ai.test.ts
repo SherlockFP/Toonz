@@ -3,6 +3,7 @@ import { GUARDIANS } from '../src/data/creatures'
 import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
 import * as THREE from 'three'
 import { dareReady, inView, rivalMayTag } from '../src/entities/rival'
+import { buildKeeper, KEEPER_STYLES } from '../src/entities/keeperModel'
 
 const O = { x: 0, z: 0 }
 const nocturnal = GUARDIANS.find((g) => g.trait === 'nocturnal')!
@@ -106,5 +107,29 @@ describe('tag view gate', () => {
   it('never starts one from below the screen edge or behind the camera', () => {
     expect(inView(cam, 0, 5.5)).toBe(false)
     expect(inView(cam, 0, 20)).toBe(false)
+  })
+})
+
+describe('keeper rig', () => {
+  const drawn = (root: THREE.Object3D) => {
+    let n = 0
+    root.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh) n++ })
+    return n
+  }
+  it('draws as one skinned body plus its shadow, laurel merged in', () => {
+    const rig = buildKeeper(KEEPER_STYLES.player)
+    expect(drawn(rig.root)).toBe(2)
+    let body: THREE.SkinnedMesh | null = null
+    rig.root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) body = o as THREE.SkinnedMesh })
+    const base = body!.geometry.attributes.position.count
+    rig.setRank(4)
+    expect(drawn(rig.root)).toBe(2)
+    expect(body!.geometry.attributes.position.count).toBeGreaterThan(base)
+    rig.setRank(0)
+    expect(body!.geometry.attributes.position.count).toBe(base)
+    rig.emote('flop')
+    for (let i = 0; i < 20; i++) rig.update(0.02, { speed: 0, running: false, carrying: false, stunned: true, hidden: false })
+    expect(drawn(rig.root)).toBe(2)
+    rig.dispose()
   })
 })

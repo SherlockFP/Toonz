@@ -16,6 +16,7 @@ import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroun
 import { createYardDecor } from './yardDecor'
 import { DECOR_SLOTS } from '../systems/decor'
 import { LANG, SYS } from '../data/text'
+import { rate } from '../ui/format'
 import { S } from '../ui/i18n'
 
 const WANDER_R = PEN_R - 0.42
@@ -507,7 +508,6 @@ export function createYardView(ctx: Ctx, home: Home): System {
   root.add(chip)
   let chipKey = ''
   let chipPet: Pet | null = null
-  const fmtN = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : n >= 10 ? String(Math.round(n)) : String(+n.toFixed(1)))
   const incomeOf = (p: Pet) => p.def.income * (MUTATION_DEFS[p.inst.mutation]?.mult ?? 1) * (1 + bondLevel(p.inst.bond ?? 0) * BASE.bondIncomePerLevel)
   const updateChip = () => {
     let best: Pet | null = null
@@ -522,7 +522,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     // lift the chip clear of a coin bubble
     chip.position.set(best.holder.position.x, 1.95 * best.baseScale + (Math.floor(state.pens.find((c) => c.uid === best!.uid)?.held ?? 0) >= 1 ? 0.5 : 0), best.holder.position.z)
     const nm = best.nick ?? best.def.name
-    const key = best.uid + nm + fmtN(incomeOf(best))
+    const key = best.uid + nm + rate(incomeOf(best))
     if (key === chipKey) return
     chipKey = key
     const g = chipCanvas.getContext('2d')!
@@ -538,7 +538,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     g.fillText(nm, 26, 41, 130)
     g.textAlign = 'right'
     g.fillStyle = '#ffd23f'
-    g.fillText(`+${fmtN(incomeOf(best))}/s`, 232, 41)
+    g.fillText(`+${rate(incomeOf(best))}${S.perSec}`, 232, 41)
     chipTex.needsUpdate = true
   }
   const pending: { x: number; z: number; at: number }[] = []
@@ -871,7 +871,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     amt.visible = !!near
     if (!near) return
     amt.position.set(near.x, near.y, near.z)
-    const key = near.uid + fmtN(near.held)
+    const key = near.uid + rate(near.held)
     if (key === amtKey) return
     amtKey = key
     const g = amtCanvas.getContext('2d')!
@@ -882,7 +882,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.fillStyle = '#ffd23f'
-    g.fillText('+' + fmtN(near.held), 96, 42, 160)
+    g.fillText('+' + rate(near.held), 96, 42, 160)
     amtTex.needsUpdate = true
   }
 

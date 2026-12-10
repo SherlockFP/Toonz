@@ -1,6 +1,7 @@
 // Persistent game state: plain JSON, versioned, saved to localStorage (debounced by Game).
 import { BIOME_DEFS, CREATURE_BY_ID, MUTATION_DEFS } from '../data/creatures'
 import { RIVALS } from '../data/types'
+import { backupSave } from '../native'
 import type { CreatureInstance, EggData, HatKind, MutationId, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
 
 export const SAVE_KEY = 'nookhatch.save'
@@ -207,7 +208,7 @@ export function migrate(raw: unknown, now = Date.now()): GameState {
     s.decor = {
       owned: strs(dc.owned),
       placed: list(dc.placed).filter(isObj).filter((p) => typeof p.item === 'string' && Number.isInteger(p.slot) && (p.slot as number) >= 0)
-        .map((p) => ({ item: p.item as string, slot: p.slot as number, rot: num(p.rot, 0) })),
+        .map((p) => ({ item: p.item as string, slot: p.slot as number, rot: num(p.rot, 0, -Math.PI) })),
     }
     const dy = isObj(raw.daily) ? raw.daily : {}
     s.daily = { last: typeof dy.last === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dy.last) ? dy.last : '', stored: Math.min(2, count(dy.stored, base.daily.stored)) }
@@ -255,11 +256,13 @@ export function writeState(s: GameState, now = Date.now()): void {
   s.lastSeen = now
   try {
     const prev = localStorage.getItem(SAVE_KEY)
-    localStorage.setItem(SAVE_KEY, JSON.stringify(s))
+    const json = JSON.stringify(s)
+    localStorage.setItem(SAVE_KEY, json)
     // backup second: a quota failure here must never cost the real save
     if (prev && parse(prev, now)) {
       try { localStorage.setItem(SAVE_KEY + '.prev', prev) } catch { /* no room for a backup */ }
     }
+    backupSave(json)
   } catch {
     // storage full or blocked (private mode): keep playing, nothing else to do
   }

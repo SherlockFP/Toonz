@@ -14,7 +14,7 @@ const PI = Math.PI
 
 /** blob-shadow radius per item (0 = none) */
 export const DECOR_SHADOW: Record<string, number> = {
-  flowerBed: 0.85, porchSwing: 0.9, scarecrow: 0.5, windchime: 0.35, banner: 0.8, birdBath: 0.6, toadstoolStool: 0.5, paintedSign: 0.8, lanternPost: 0.35, rockGarden: 0.8,
+  flowerBed: 0.85, porchSwing: 0.9, scarecrow: 0.5, windchime: 0.35, banner: 0.8, birdBath: 0.6, toadstoolStool: 0.5, paintedSign: 0.8, lanternPost: 0.35, rockGarden: 0.8, cairn: 0.45,
 }
 
 /** static look of each item, local origin = ground centre, facing +z (towards the camera) */
@@ -109,6 +109,15 @@ function staticParts(id: string): Part[] {
       add(new Tor(0.55, 0.012, 4, 20), '#d9b96c', [0, 0.05, 0], undefined, [PI / 2, 0, 0])
       add(new Tor(0.35, 0.012, 4, 16), '#d9b96c', [0, 0.05, 0], undefined, [PI / 2, 0, 0])
       break
+    case 'cairn': {
+      // flat stones stacked small-on-big, each nudged off-centre so the pile leans a little
+      let y = 0
+      for (const [r, h, dx, rot, c] of [[0.42, 0.2, 0, 0.2, '#8d8a96'], [0.34, 0.18, 0.04, 1.1, '#bdbac6'], [0.26, 0.16, -0.03, 0.5, '#9a9aa6'], [0.19, 0.14, 0.02, 1.7, '#c9c6d2'], [0.12, 0.12, -0.01, 0.9, '#a9a6b5']] as const) {
+        add(new Dod(r, 0), c, [dx, y + h / 2, dx * 0.5], [1, h / (r * 1.6), 0.85], [0, rot, 0])
+        y += h * 0.92
+      }
+      break
+    }
   }
   return P
 }

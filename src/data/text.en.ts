@@ -1,7 +1,7 @@
 // English copy. Speech lines stay <= 60 characters. text.ts picks the language.
 import type { DayPhase, RequestKind, RivalId } from './types'
 
-export type RivalLineKey = 'greet' | 'grab' | 'tagged' | 'tagYou' | 'caught' | 'bank' | 'idle' | 'dare'
+export type RivalLineKey = 'greet' | 'grab' | 'tagged' | 'tagYou' | 'tagWarn' | 'caught' | 'bank' | 'idle' | 'dare'
 export type GuardianLineKey = 'notice' | 'chase' | 'lost' | 'catch' | 'nap' | 'shoo' | 'berry'
 
 export const RIVAL_INFO: Record<RivalId, { name: string; blurb: string; habit: string }> = {
@@ -49,6 +49,11 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Tag, you are it, and also behind.',
       'Gotcha! Grandma would be proud. Probably.',
       'Tag! Do not tell my knees I ran that.',
+    ],
+    tagWarn: [
+      'Careful! I am right behind you.',
+      'Here I come! *whistles*',
+      'Ready or not, tag incoming!',
     ],
     caught: [
       'Bonk! That hedge is too bouncy.',
@@ -128,6 +133,11 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Got you! Excuse me. Sorry. Got you.',
       'Tag! Do not hurry. Actually, hurry.',
     ],
+    tagWarn: [
+      'Sorry, I am about to tag you.',
+      'Heads up. I am coming. Gently.',
+      'Um, I am right behind you. Sorry.',
+    ],
     caught: [
       'Eep! It snorted! I am fine. Sorry.',
       'I skipped the wide path. That was the mistake.',
@@ -205,6 +215,11 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Tag. Read page nine.',
       'Tagged you. You owe me a rematch.',
       'Tag. Do not take it personally. Take it notebookly.',
+    ],
+    tagWarn: [
+      'Noted: you are within reach.',
+      'Three steps. Two. Brace yourself.',
+      'I see you. Run if you like.',
     ],
     caught: [
       'Hm.',
@@ -364,7 +379,7 @@ export const REQUEST_TEXT: Record<RequestKind, (target: string, need: number) =>
 }
 
 export const TUTORIAL: string[] = [
-  'Head north to the meadow.',
+  'Follow the arrow to the meadow.',
   'Grab an egg from a nest.',
   'Bring it home to your mat.',
   'When it is ready, walk to the incubator and press Hatch.',
@@ -465,6 +480,11 @@ export const STAMPS: Record<string, string> = {
   'hatch:pebbletoe': 'Hello, Pebbletoe',
   'hatch:fanram': 'Hello, Fanram',
   'hatch:kitecrest': 'Hello, Kitecrest',
+  'hatch:mistlewick': 'Hello, Mistlewick',
+  'hatch:puddlequill': 'Hello, Puddlequill',
+  'hatch:lanterncub': 'Hello, Lanterncub',
+  'hatch:starhoof': 'Hello, Starhoof',
+  allEpics: 'All the epics',
 }
 
 export const UI_TEXT = {
@@ -663,8 +683,8 @@ export const SYS: SysText = {
       'bluffs:flint': 'Sparking flint', 'bluffs:kitestring': 'Scrap of kite string', 'bluffs:cliffpink': 'Cliff pink', 'bluffs:goatbell': 'Little goat bell',
       'bluffs:skystone': 'Star stone', 'bluffs:rainshard': 'Rainbow shard',
     },
-    decor: { meadow: 'Meadow finds shelf', marsh: 'Marsh finds shelf', woods: 'Woods finds shelf', bluffs: 'Bluffs finds shelf' },
-    setDone: (biome) => `Every ${biome} find is in your pocket. They get a shelf in the yard.`,
+    decor: { meadow: 'Windchime', marsh: 'Bird bath', woods: 'Lantern post', bluffs: 'Stone cairn' },
+    setDone: (biome) => `Every ${biome} find is in your pocket. A new decoration waits for the yard.`,
     count: (have, total) => `${have} of ${total} finds`,
   },
   errand: (mut) => `${mut} errand`,
@@ -765,7 +785,7 @@ export const SYS: SysText = {
     names: {
       lanternPost: 'Lantern post', flowerBed: 'Flower bed', porchSwing: 'Porch swing', rug: 'Braided rug', scarecrow: 'Scarecrow',
       windchime: 'Windchime', miniPond: 'Mini pond', banner: 'Bunting banner', birdBath: 'Bird bath', toadstoolStool: 'Toadstool stool',
-      paintedSign: 'Painted sign', rockGarden: 'Rock garden',
+      paintedSign: 'Painted sign', rockGarden: 'Rock garden', cairn: 'Stone cairn',
     },
     placed: (name) => `${name} goes here now.`,
     cleared: (name) => `${name} put away. The grass looks relieved.`,

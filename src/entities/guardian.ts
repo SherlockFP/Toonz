@@ -479,7 +479,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
 
       g.ind.group.position.set(g.pos.x, 0, g.pos.z)
       g.ind.set(g.bang > 0 && g.state === 'notice' ? 'bang' : g.hold > 0 && g.state !== 'chase' ? 'none' : g.state === 'nap' && !asleep ? 'none' : ICONS[g.state], g.notice)
-      g.ind.update(dt)
+      g.ind.update(dt, ctx.camera, 1 - 340 / Math.max(1, ctx.renderer.domElement.clientHeight)) // bubble top >= 170 CSS px down
 
       const reach = 80 * buddyPerk(buddyBiome(ctx.state)).coneReach
       const near = Math.abs(g.pos.x - px) < reach && Math.abs(g.pos.z - pz) < reach

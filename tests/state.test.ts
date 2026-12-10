@@ -270,5 +270,11 @@ describe('post-launch fields survive a reload', () => {
     expect(back.decor).toEqual({ owned: ['lantern'], placed: [{ item: 'lantern', slot: 2, rot: 1 }] })
     expect(back.daily).toEqual({ last: '2026-12-10', stored: 2 })
   })
+
+  it('keeps negative decor rotations, drops junk ones', () => {
+    const placed = [{ item: 'lantern', slot: 0, rot: -1.5 }, { item: 'lantern', slot: 1, rot: -9 }, { item: 'lantern', slot: 2, rot: 'x' }]
+    const back = migrate({ decor: { owned: ['lantern'], placed } }, T0_RELOAD)
+    expect(back.decor.placed.map((p) => p.rot)).toEqual([-1.5, 0, 0])
+  })
 })
 const T0_RELOAD = 1_700_000_000_000

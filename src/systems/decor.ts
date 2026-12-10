@@ -1,4 +1,4 @@
-// Yard decorations: 12 cosmetic lawn items, how each one unlocks, and pure state edits (buy / place / remove). No income.
+// Yard decorations: 13 cosmetic lawn items, how each one unlocks, and pure state edits (buy / place / remove). No income.
 import type { BiomeId, ProjectId } from '../data/types'
 import type { GameState } from '../game/state'
 import { biomeComplete } from './finds'
@@ -24,6 +24,7 @@ export const decorDefs: DecorDef[] = [
   { id: 'windchime', unlock: { kind: 'finds', biome: 'meadow' } },
   { id: 'birdBath', unlock: { kind: 'finds', biome: 'marsh' } },
   { id: 'lanternPost', unlock: { kind: 'finds', biome: 'woods' } },
+  { id: 'cairn', unlock: { kind: 'finds', biome: 'bluffs' } },
   { id: 'scarecrow', unlock: { kind: 'dares', n: 1 } },
   { id: 'banner', unlock: { kind: 'milestone', id: 'clean5' } },
   { id: 'porchSwing', unlock: { kind: 'project', id: 'porchSwing' } },

@@ -3,7 +3,7 @@ import type { Ctx, System } from '../game/context'
 import type { OwnerId } from '../data/types'
 import { CREATURE_BY_ID, GUARDIAN_BY_ID } from '../data/creatures'
 import { ALL_ROUTES, ALL_WATER, BIOME_LAYOUT, biomeAt } from '../game/layout'
-import { AREAS, coinMidi, heartbeatGapByDist, midiToFreq, musicStep, rateLimiter, snoreVolume, stepSeconds, tierSting } from './theory'
+import { AREAS, coinMidi, heartbeatGapByDist, midiToFreq, musicStep, rateLimiter, rivalWarns, snoreVolume, stepSeconds, tierSting } from './theory'
 import type { AreaId, Inst, Voice } from './theory'
 
 export interface Audio extends System {
@@ -48,6 +48,7 @@ export function createAudio(ctx: Ctx): Audio {
   let lastPhase = ''
   const stats = { started: 0, ended: 0 }
   const coinGate = rateLimiter(0.07)
+  const warnGate = rateLimiter(3)
   const splashGate = rateLimiter(0.4)
   const stepGate = rateLimiter(0.12)
 
@@ -173,6 +174,7 @@ export function createAudio(ctx: Ctx): Audio {
       mallet(b + 12, t + 0.3, 0.55, 'bell')
     },
     phew(t: number) { run([84, 79], t, 0.2, 0.28, 'bell') },
+    rivalWarn(t: number) { run([81, 88], t, 0.09, 0.3, 'bell') },
     hatch(t: number, first: boolean) {
       ;[0, 0.1, 0.19].forEach((d) => noise(t + d, 0.04, { type: 'highpass', f: 3500, vol: 0.35 }))
       mallet(79, t + 0.32, 0.6, 'bell')
@@ -417,6 +419,11 @@ export function createAudio(ctx: Ctx): Audio {
     if (!isPlayer(e.by) && !isPlayer(e.target)) return
     S(fx.tag)
     vibrate(ctx, 40)
+  })
+  on('rival:say', (e) => {
+    const p = ctx.player
+    const r = ctx.keepers.find((k) => k.id === e.who)
+    if (r && rivalWarns(!!p.carrying, p.pos.x, p.pos.z, r.pos.x, r.pos.z) && ac && warnGate(ac.currentTime)) S(fx.rivalWarn)
   })
   on('player:nearMiss', () => S(fx.nearMiss))
   on('berry:throw', () => S(fx.throw))

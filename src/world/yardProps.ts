@@ -1,8 +1,8 @@
-// Static yard dressing: textures, merged prop meshes, instanced pens. Behaviour lives in yardView.ts.
+// Static yard dressing: textures, merged prop meshes, merged pens. Behaviour lives in yardView.ts.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { Pt } from '../game/layout'
-import { gradientMap, toon, wobble } from '../render/toon'
+import { gradientMap, wobble } from '../render/toon'
 
 export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const c = document.createElement('canvas')
@@ -188,20 +188,25 @@ const BEDDING: Record<string, { rim: string; pad: string; bits: string; shape: [
   none: { rim: '#d2a964', pad: '#f2dda0', bits: '#e6b84a', shape: [1, 1, 1] },
 }
 
-/** All pen pads across every yard: 8 instanced draws total. Per spot state: 0 off, 1 built, 2 for-sale outline. */
+/** All pen pads across every yard: built pens bake into one vertex-coloured mesh (rebuilt only on change), for-sale outlines are one instanced draw.
+ * Per spot state: 0 off, 1 built, 2 for-sale outline. */
 export class PenSet {
   readonly group = new THREE.Group()
   private spots: Pt[]
   private state: number[]
   private biome: string[]
   private dirty = true
-  private pad2: THREE.InstancedMesh
-  private pad: THREE.InstancedMesh
-  private post: THREE.InstancedMesh
-  private rail: THREE.InstancedMesh
-  private bowl: THREE.InstancedMesh
-  private water: THREE.InstancedMesh
-  private straw: THREE.InstancedMesh
+  private solid = new THREE.Mesh(new THREE.BufferGeometry(), vertexToon())
+  private geo = {
+    pad2: new THREE.CylinderGeometry(PEN_R + 0.2, PEN_R + 0.26, 0.05, 20),
+    pad: new THREE.CylinderGeometry(PEN_R - 0.06, PEN_R - 0.04, 0.07, 20),
+    post: wobble(new THREE.BoxGeometry(0.09, 0.3, 0.09), 0.02, 7),
+    // gap centred on +z (towards the camera)
+    rail: new THREE.TorusGeometry(PEN_R + 0.1, 0.03, 5, 28, Math.PI * 2 - GATE * 2).rotateX(-Math.PI / 2).rotateY(GATE - Math.PI / 2),
+    bowl: new THREE.CylinderGeometry(0.2, 0.14, 0.12, 10),
+    water: new THREE.CircleGeometry(0.16, 10).rotateX(-Math.PI / 2),
+    straw: new THREE.ConeGeometry(0.1, 0.2, 5),
+  }
   private dashed: THREE.InstancedMesh
   private jitter: number[][]
 
@@ -209,27 +214,12 @@ export class PenSet {
     this.spots = spots
     this.state = spots.map(() => 0)
     this.biome = spots.map(() => 'none')
-    const n = spots.length
-    const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, count: number) => {
-      const m = new THREE.InstancedMesh(geo, mat, count)
-      m.frustumCulled = false
-      m.count = 0
-      this.group.add(m)
-      return m
-    }
-    this.pad2 = mk(new THREE.CylinderGeometry(PEN_R + 0.2, PEN_R + 0.26, 0.05, 20), toon('#ffffff'), n)
-    this.pad = mk(new THREE.CylinderGeometry(PEN_R - 0.06, PEN_R - 0.04, 0.07, 20), toon('#ffffff'), n)
-    this.post = mk(wobble(new THREE.BoxGeometry(0.09, 0.3, 0.09), 0.02, 7), toon('#c99a68'), n * POSTS)
-    const arc = Math.PI * 2 - GATE * 2
-    const railGeo = new THREE.TorusGeometry(PEN_R + 0.1, 0.03, 5, 28, arc)
-    railGeo.rotateX(-Math.PI / 2)
-    railGeo.rotateY(GATE - Math.PI / 2) // gap centred on +z (towards the camera)
-    this.rail = mk(railGeo, toon('#e3c08f'), n)
-    this.bowl = mk(new THREE.CylinderGeometry(0.2, 0.14, 0.12, 10), toon('#d9a05a'), n)
-    this.water = mk(new THREE.CircleGeometry(0.16, 10).rotateX(-Math.PI / 2), toon('#57b8ff'), n)
-    this.straw = mk(new THREE.ConeGeometry(0.1, 0.2, 5), toon('#ffffff'), n * 8)
     const dash = new THREE.MeshBasicMaterial({ map: dashedTexture('circle'), transparent: true, depthWrite: false })
-    this.dashed = mk(new THREE.PlaneGeometry(2.9, 2.9).rotateX(-Math.PI / 2), dash, n)
+    this.dashed = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.9, 2.9).rotateX(-Math.PI / 2), dash, spots.length)
+    this.dashed.frustumCulled = false
+    this.dashed.count = 0
+    this.solid.visible = false
+    this.group.add(this.solid, this.dashed)
     this.jitter = spots.map(() => Array.from({ length: 12 }, () => Math.random()))
   }
 
@@ -244,46 +234,40 @@ export class PenSet {
     if (!this.dirty) return
     this.dirty = false
     const m = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const e = new THREE.Euler()
-    const one = new THREE.Vector3(1, 1, 1)
-    const sc = new THREE.Vector3()
-    const col = new THREE.Color()
-    const put = (mesh: THREE.InstancedMesh, x: number, y: number, z: number, ry = 0, rz = 0, s?: THREE.Vector3, color?: string) => {
-      m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(0, ry, rz)), s ?? one)
-      if (color) mesh.setColorAt(mesh.count, col.set(color))
-      mesh.setMatrixAt(mesh.count++, m)
-    }
-    const all = [this.pad2, this.pad, this.post, this.rail, this.bowl, this.water, this.straw, this.dashed]
-    for (const mesh of all) mesh.count = 0
+    const G = this.geo
+    const parts: Part[] = []
+    const put = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number, ry = 0, rz = 0, s?: [number, number, number]) =>
+      parts.push({ geo, color, p: [x, y, z], r: [0, ry, rz], s })
+    this.dashed.count = 0
     this.spots.forEach((sp, i) => {
       const st = this.state[i]
-      if (st === 2) { put(this.dashed, sp.x, 0.04, sp.z); return }
+      if (st === 2) { this.dashed.setMatrixAt(this.dashed.count++, m.makeTranslation(sp.x, 0.04, sp.z)); return }
       if (st !== 1) return
       const j = this.jitter[i]
       const b = BEDDING[this.biome[i]] ?? BEDDING.none
-      put(this.pad2, sp.x, 0.025, sp.z, 0, 0, undefined, b.rim)
-      put(this.pad, sp.x, 0.05, sp.z, 0, 0, undefined, b.pad)
-      put(this.rail, sp.x, 0.22, sp.z)
+      put(G.pad2, b.rim, sp.x, 0.025, sp.z)
+      put(G.pad, b.pad, sp.x, 0.05, sp.z)
+      put(G.rail, '#e3c08f', sp.x, 0.22, sp.z)
       for (let k = 0; k < POSTS; k++) {
         const a = (k / POSTS) * Math.PI * 2 + 0.2
         const x = Math.sin(a)
         const z = Math.cos(a)
         if (Math.abs(Math.atan2(x, z)) < GATE + 0.12) continue
-        put(this.post, sp.x + x * (PEN_R + 0.1), 0.15, sp.z + z * (PEN_R + 0.1), a, (j[k] - 0.5) * 0.12)
+        put(G.post, '#c99a68', sp.x + x * (PEN_R + 0.1), 0.15, sp.z + z * (PEN_R + 0.1), a, (j[k] - 0.5) * 0.12)
       }
-      put(this.bowl, sp.x - 0.58, 0.1, sp.z - 0.56)
-      put(this.water, sp.x - 0.58, 0.165, sp.z - 0.56)
+      put(G.bowl, '#d9a05a', sp.x - 0.58, 0.1, sp.z - 0.56)
+      put(G.water, '#57b8ff', sp.x - 0.58, 0.165, sp.z - 0.56)
       for (let k = 0; k < 8; k++) {
         const a = j[k] * Math.PI * 2
         const r = 0.2 + j[(k + 4) % 12] * 0.6
         const v = 0.8 + j[(k + 2) % 12] * 0.5
-        sc.set(b.shape[0] * v, b.shape[1] * v, b.shape[2] * v)
-        put(this.straw, sp.x + Math.cos(a) * r, 0.09 + 0.1 * b.shape[1] * v, sp.z + Math.sin(a) * r, a, (j[(k + 8) % 12] - 0.5) * 0.6, sc, b.bits)
+        put(G.straw, b.bits, sp.x + Math.cos(a) * r, 0.09 + 0.1 * b.shape[1] * v, sp.z + Math.sin(a) * r, a, (j[(k + 8) % 12] - 0.5) * 0.6, [b.shape[0] * v, b.shape[1] * v, b.shape[2] * v])
       }
     })
-    for (const mesh of all) mesh.instanceMatrix.needsUpdate = true
-    for (const mesh of [this.pad2, this.pad, this.straw]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    this.dashed.instanceMatrix.needsUpdate = true
+    this.solid.geometry.dispose()
+    this.solid.visible = parts.length > 0
+    this.solid.geometry = parts.length ? mergeParts(parts).geometry : new THREE.BufferGeometry()
   }
 }
 
