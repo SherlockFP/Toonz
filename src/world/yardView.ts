@@ -44,6 +44,7 @@ interface Pet {
   earn: boolean
   sparkly: boolean
   stamp: number
+  nick?: string
 }
 
 const MEADOW_MARSH = CREATURES.filter((c) => c.biome === 'meadow' || c.biome === 'marsh')
@@ -338,7 +339,57 @@ export function createYardView(ctx: Ctx, home: Home): System {
   // one draw call for the halo + stars of every golden / starry pet
   const shimmers = new ShimmerPool()
   root.add(shimmers.mesh)
+  // floating nickname tags: sprite made lazily when a named pet is close, fades in and out
+  const NAME_R = 7
+  const tags = new Map<string, { spr: THREE.Sprite; tex: THREE.CanvasTexture; nick: string }>()
+  const dropTag = (uid: string) => {
+    const t = tags.get(uid)
+    if (!t) return
+    root.remove(t.spr)
+    t.tex.dispose()
+    t.spr.material.dispose()
+    tags.delete(uid)
+  }
+  const makeNameTag = (nick: string) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 128
+    const g = canvas.getContext('2d')!
+    g.font = 'bold 56px sans-serif'
+    const w = Math.min(488, g.measureText(nick).width + 56)
+    g.fillStyle = 'rgba(43,29,58,0.85)'
+    g.beginPath(); g.roundRect(256 - w / 2, 22, w, 84, 42); g.fill()
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillStyle = '#fff'
+    g.fillText(nick, 256, 66, 440)
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }))
+    spr.scale.set(2.6, 0.65, 1)
+    spr.renderOrder = 20
+    spr.visible = false
+    root.add(spr)
+    return { spr, tex, nick }
+  }
+  const updateTags = (dt: number, chipPet: Pet | null, hide: boolean) => {
+    for (const p of pets.values()) {
+      const near = !hide && !!p.nick && p !== chipPet && Math.hypot(ctx.player.pos.x - p.holder.position.x, ctx.player.pos.z - p.holder.position.z) < NAME_R
+      let t = tags.get(p.uid)
+      if (t && t.nick !== p.nick) { dropTag(p.uid); t = undefined }
+      if (!t) {
+        if (!near) continue
+        t = makeNameTag(p.nick!)
+        tags.set(p.uid, t)
+      }
+      const m = t.spr.material
+      m.opacity += ((near ? 1 : 0) - m.opacity) * Math.min(1, dt * 6)
+      t.spr.visible = m.opacity > 0.02
+      t.spr.position.set(p.holder.position.x, 1.55 * p.baseScale, p.holder.position.z)
+    }
+  }
   const drop = (p: Pet) => {
+    dropTag(p.uid)
     root.remove(p.holder)
     p.rig.dispose()
   }
@@ -380,6 +431,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   chip.visible = false
   root.add(chip)
   let chipKey = ''
+  let chipPet: Pet | null = null
   const fmtN = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : n >= 10 ? String(Math.round(n)) : String(+n.toFixed(1)))
   const incomeOf = (p: Pet) => p.def.income * (MUTATION_DEFS[p.inst.mutation]?.mult ?? 1) * (1 + bondLevel(p.inst.bond ?? 0) * BASE.bondIncomePerLevel)
   const updateChip = () => {
@@ -389,10 +441,12 @@ export function createYardView(ctx: Ctx, home: Home): System {
       const d = Math.hypot(ctx.player.pos.x - p.holder.position.x, ctx.player.pos.z - p.holder.position.z)
       if (d < bd) { bd = d; best = p }
     }
+    chipPet = best
     chip.visible = !!best
     if (!best) return
     chip.position.set(best.holder.position.x, 1.95 * best.baseScale, best.holder.position.z)
-    const key = best.uid + fmtN(incomeOf(best))
+    const nm = best.nick ?? best.def.name
+    const key = best.uid + nm + fmtN(incomeOf(best))
     if (key === chipKey) return
     chipKey = key
     const g = chipCanvas.getContext('2d')!
@@ -404,8 +458,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
     g.font = 'bold 30px sans-serif'
     g.textAlign = 'left'
     g.fillStyle = '#fff'
-    g.font = `bold ${best.def.name.length > 8 ? 25 : 30}px sans-serif`
-    g.fillText(best.def.name, 26, 41)
+    g.font = `bold ${nm.length > 8 ? 25 : 30}px sans-serif`
+    g.fillText(nm, 26, 41, 130)
     g.textAlign = 'right'
     g.fillStyle = '#ffd23f'
     g.fillText(`+${fmtN(incomeOf(best))}/s`, 232, 41)
@@ -443,6 +497,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
         p.wait = 0
       }
       p.stamp = frame
+      p.nick = c.nick
     }
   }
 
@@ -712,6 +767,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       shadows.count = 0
       for (const p of pets.values()) putShadow(p)
       updateChip()
+      const photo = ctx.photo.on
+      updateTags(dt, chipPet, photo)
 
       // rivals: only animate when near the player
       for (const id of RIVALS) {
@@ -723,6 +780,10 @@ export function createYardView(ctx: Ctx, home: Home): System {
           p.holder.visible = near
           if (near) { updatePet(ctx, p, dt); putShadow(p) }
         }
+      }
+      if (photo) {
+        chip.visible = sign.visible = penTag.spr.visible = incTag.spr.visible = false
+        for (const s of slots) s.label.visible = s.ring.visible = s.sale.visible = false
       }
       shadows.instanceMatrix.needsUpdate = true
       firstSync = false

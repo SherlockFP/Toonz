@@ -60,6 +60,8 @@ export interface GameEvents {
   'dare:end': { by: RivalId; playerWon: boolean }
   'story:beat': { who: RivalId; beat: number; title: string; lines: string[] }
   // --- world ---
+  /** Lantern Night: every third in-game night the village throws a small festival */
+  'festival': { on: boolean }
   'day:phase': { phase: DayPhase; next: DayPhase; secondsLeft: number }
   'rival:say': { who: OwnerId; line: string }
   // --- meta ---

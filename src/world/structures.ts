@@ -16,6 +16,8 @@ export interface Built {
   windmill: THREE.Group
   /** flags etc. that need DoubleSide */
   flags: THREE.BufferGeometry[]
+  /** where Lantern Night hangs its paper lanterns (points along the bunting strings) */
+  lanterns: { x: number; y: number; z: number }[]
 }
 
 const rngS = new Rng(99)
@@ -296,12 +298,17 @@ function nestParts(biome: string, x: number, z: number): THREE.BufferGeometry[] 
 }
 
 // ---------------------------------------------------------------- bunting
-function buntingGeo(ax: number, az: number, bx: number, bz: number, y0: number, sag: number, out: THREE.BufferGeometry[]): void {
+function buntingGeo(ax: number, az: number, bx: number, bz: number, y0: number, sag: number, out: THREE.BufferGeometry[], spots?: { x: number; y: number; z: number }[]): void {
   const cols = ['#ff5a6e', '#ffd23f', '#3fd0c9', '#ff8fc0', '#5fa8ff', '#7ed957', '#ff9a3a']
   const len = Math.hypot(bx - ax, bz - az)
   const n = Math.max(3, Math.floor(len / 0.9))
   const at = (t: number): [number, number, number] => [ax + (bx - ax) * t, y0 - sag * Math.sin(Math.PI * t), az + (bz - az) * t]
   const nx = -(bz - az) / len, nz = (bx - ax) / len
+  const ls = Math.max(2, Math.round(len / 3.2))
+  for (let i = 1; spots && i <= ls; i++) {
+    const p = at(i / (ls + 1))
+    spots.push({ x: p[0], y: p[1] - 0.05, z: p[2] })
+  }
   for (let i = 0; i < n; i++) {
     const p0 = at(i / n), p1 = at((i + 0.85) / n)
     out.push(beam(p0[0], p0[2], p1[0], p1[2], (p0[1] + p1[1]) / 2, 0.03, 0.03, '#6a4a5a'))
@@ -324,6 +331,7 @@ function buntingGeo(ax: number, az: number, bx: number, bz: number, y0: number, 
 export function buildStructures(): Built {
   const parts: THREE.BufferGeometry[] = []
   const flags: THREE.BufferGeometry[] = []
+  const lanterns: { x: number; y: number; z: number }[] = []
   const lamps: Lamp[] = []
   const windows: Win[] = []
   const blockers: Circle[] = []
@@ -451,10 +459,10 @@ export function buildStructures(): Built {
     parts.push(part(new THREE.SphereGeometry(0.18, 6, 4), '#ffd23f', { p: [p.x, 4.5, p.z] }))
     const q = poles[(i + 1) % poles.length]
     if (i === 1 || i === 2) return // skip spans over the busiest yard entrances
-    buntingGeo(p.x, p.z, q.x, q.z, 4.2, 0.9, flags)
+    buntingGeo(p.x, p.z, q.x, q.z, 4.2, 0.9, flags, lanterns)
   })
   // bunting between the first house and the lamp row on the west
-  buntingGeo(poles[3].x, poles[3].z, homes[0].x + 2.5, homes[0].z + 1.6, 4.0, 0.7, flags)
+  buntingGeo(poles[3].x, poles[3].z, homes[0].x + 2.5, homes[0].z + 1.6, 4.0, 0.7, flags, lanterns)
 
   // forks: signposts
   const signAt: [number, number, number, number][] = [[-4.8, -22, 1, 0.4], [16.2, -17.6, 1, -0.5], [-16.2, -17.6, 1, 0.5], [-4.6, -77.4, 1, 0.3]]
@@ -494,7 +502,7 @@ export function buildStructures(): Built {
   }
 
   void segDist
-  return { parts, lamps, windows, blockers, windmill, flags }
+  return { parts, lamps, windows, blockers, windmill, flags, lanterns }
 }
 
 let bladeMat: THREE.MeshToonMaterial | null = null

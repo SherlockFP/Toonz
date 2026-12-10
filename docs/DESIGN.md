@@ -100,3 +100,6 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
 - 2026-12-10 — Round 9: Turkish language (auto from device language, switch in Settings), reduce-motion + large-text settings, save hardening
   (field-by-field validation, `.prev` backup, corrupt saves kept under `.corrupt`), creatures merged to one skinned draw call each (yard with
   12 creatures 149 → 102 calls), audio peak/RMS/leak check in headless Chromium. Goals now carry `short` + `panel` so UI never parses English text.
+- 2026-12-10 — Round 10: photo mode (orbit, zoom, shutter → share sheet or download with a wordmark), creature nicknames (reveal card + Yard panel,
+  tags near the player), Lantern Night every third night (starry ×2, faster nests, rivals gather at the plaza, paper + sky lanterns).
+  Capacitor Android/iOS shells committed (landscape, app id com.toonz.nookhatch). three.js split into its own cached chunk.

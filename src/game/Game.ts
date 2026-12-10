@@ -76,6 +76,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       if (!saveTimer) saveTimer = window.setTimeout(() => { saveTimer = 0; writeState(state) }, 1500)
     },
     modal: false,
+    photo: { on: false, zoom: 1, yaw: 0 },
     quality: lowEnd || state.settings.lowQuality ? 'low' : 'high',
     fx: createFx(scene),
   }
@@ -123,6 +124,14 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (near) goal.lerp(near, 0.25 * (1 - nd / 14) + 0.05)
     camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
     camera.position.copy(camTarget).addScaledVector(camOffset, pull)
+    if (ctx.photo.on) {
+      // photo mode: orbit around the keeper at a lower, closer angle (zoom 0.45..1.4, yaw in radians)
+      const z = THREE.MathUtils.clamp(ctx.photo.zoom, 0.45, 1.4)
+      const off = new THREE.Vector3(0, 4.5 * z + 1.2, 8 * z).applyAxisAngle(new THREE.Vector3(0, 1, 0), ctx.photo.yaw)
+      camera.position.copy(player.pos).add(off)
+      camera.lookAt(player.pos.x, 1, player.pos.z)
+      return
+    }
     if (shake > 0 && !state.settings.reduceMotion) {
       const a = shake * 0.35
       camera.position.x += (Math.random() - 0.5) * a

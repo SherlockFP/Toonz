@@ -10,6 +10,7 @@ import { BIOMES } from '../data/types'
 import { buildEgg } from '../entities/eggModel'
 import type { Ctx, Keeper, System } from '../game/context'
 import type { GameState } from '../game/state'
+import { createFestival, FESTIVAL_REFILL_MULT, FESTIVAL_STARRY_MULT } from './festival'
 import { BIOME_GATE, BIOME_LAYOUT, moveWithin, onMat, walkable } from '../game/layout'
 
 export interface NestInfo { id: string; biome: BiomeId; pos: THREE.Vector3; eggs: EggData[] }
@@ -27,6 +28,8 @@ export interface EggSystem extends System {
   meshOf(eggId: string): THREE.Object3D | null
   /** the running dare race, if any */
   readonly dare: DareInfo | null
+  /** Lantern Night is on */
+  readonly festival: boolean
   /** place a ribbon egg in the rival's dare nest and start the race. false if a dare runs or the nest is busy */
   startDare(by: RivalId): boolean
 }
@@ -71,15 +74,15 @@ export function rollCreatureId(rng: Rng, biome: BiomeId, rarity: Rarity): string
 }
 
 /** Golden is phase independent; otherwise the mutation tied to the current phase gets its chance. */
-export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1): MutationId {
+export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1, starryMult = 1): MutationId {
   if (rng.chance(MUTATION_DEFS.golden.chance * goldenMult)) return 'golden'
-  for (const m of Object.values(MUTATION_DEFS)) if (m.phase === phase && rng.chance(m.chance)) return m.id
+  for (const m of Object.values(MUTATION_DEFS)) if (m.phase === phase && rng.chance(m.chance * (m.id === 'starry' ? starryMult : 1))) return m.id
   return 'plain'
 }
 
-export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1): EggData {
+export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1, starryMult = 1): EggData {
   const rarity = rollRarity(rng, biome)
-  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase, goldenMult) }
+  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase, goldenMult, starryMult) }
 }
 
 // ---------------------------------------------------------------- runtime
@@ -157,12 +160,16 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     return rec
   }
 
+  const festival = createFestival(ctx)
+  const rollNestEgg = (biome: BiomeId) =>
+    rollEgg(rng, biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1, festival.on ? FESTIVAL_STARRY_MULT : 1)
+
   const freeSlot = (n: NestRt) => n.slots.indexOf(null)
 
   const spawnInNest = (n: NestRt, forced?: EggData, slot = freeSlot(n)) => {
     const i = slot
     if (i < 0) return
-    const egg = forced ?? rollEgg(rng, n.info.biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1)
+    const egg = forced ?? rollNestEgg(n.info.biome)
     n.slots[i] = egg.id
     n.info.eggs.push(egg)
     mk(egg, 'nest', n.info.id, i, n.spots[i])
@@ -254,7 +261,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       n.info.eggs.splice(n.info.eggs.indexOf(old.egg), 1)
       vanish(old)
     }
-    const egg = rollEgg(rng, n.info.biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1)
+    const egg = rollNestEgg(n.info.biome)
     egg.ribbon = by
     spawnInNest(n, egg, slot)
     const rec = recs.get(egg.id)!
@@ -552,6 +559,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
 
   const update = (dt: number) => {
     const time = ctx.time
+    festival.update()
     if ((starterT -= dt) <= 0) {
       starterT = 0.5
       ensureStarter()
@@ -564,7 +572,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
 
     for (const n of nests) {
       if (freeSlot(n) < 0) continue
-      n.timer -= dt
+      n.timer -= dt * (festival.on ? FESTIVAL_REFILL_MULT : 1)
       if (n.timer <= 0) {
         n.timer = rng.range(18, 30)
         spawnInNest(n)
@@ -611,6 +619,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     nearest,
     meshOf: (id) => recs.get(id)?.mesh ?? null,
     get dare() { return dare },
+    get festival() { return festival.on },
     startDare,
     update,
   }

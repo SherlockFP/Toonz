@@ -42,6 +42,7 @@ const ICONS = {
   board: `<g ${OUT}><rect x="4.5" y="4" width="15" height="17.5" rx="2.5" fill="#fff"/><rect x="8" y="2" width="8" height="4.5" rx="1.6" fill="#ffc928"/><path d="M8.5 11.5h7M8.5 15.5h5"/></g>`,
   book: `<g ${OUT}><path d="M12 6C9.5 4.5 6 4.4 2.8 5.5v13c3.2-1.1 6.7-1 9.2.5z" fill="#fff"/><path d="M12 6c2.5-1.5 6-1.6 9.2-.5v13c-3.2-1.1-6.7-1-9.2.5z" fill="#ff4d8d"/></g>`,
   cog: `<g ${OUT} fill="#8e44ec"><rect x="10" y="1.5" width="4" height="21" rx="1.4"/><rect x="10" y="1.5" width="4" height="21" rx="1.4" transform="rotate(60 12 12)"/><rect x="10" y="1.5" width="4" height="21" rx="1.4" transform="rotate(120 12 12)"/><circle cx="12" cy="12" r="7.6"/><circle cx="12" cy="12" r="2.8" fill="#fff8ec"/></g>`,
+  cam: `<g ${OUT}><path d="M3 9c0-1.5 1-2.5 2.5-2.5H8L9.4 4.5h5.2L16 6.5h2.5C20 6.5 21 7.500 21 9v8.500c0 1.500-1 2.500-2.500 2.500h-13C4 20 3 19 3 17.500z" fill="#5ec8ff"/><circle cx="12" cy="13" r="4.200" fill="#fff"/><circle cx="12" cy="13" r="1.800" fill="#8e44ec"/></g>`,
   lock: `<g ${OUT}><path d="M7.5 11V8a4.5 4.5 0 019 0v3" fill="none"/><rect x="5" y="10.5" width="14" height="11" rx="3" fill="#ffc928"/><circle cx="12" cy="16" r="1.4" fill="${INK}"/></g>`,
   check: `<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
 } as const
@@ -182,7 +183,10 @@ export function createUI(ctx: Ctx, home: Home): UI {
     b.addEventListener('click', () => openPanel(kind))
     return b
   }
-  tr.append(mkRound('cap', T.wardrobe, 'wardrobe', 'pink'), mkRound('board', T.board, 'board', 'sky'), mkRound('book', T.book, 'book', 'sun'), mkRound('cog', T.settings, 'settings', 'cream'))
+  const camBtn = h('button', 'btn round sky', svgi('cam'))
+  camBtn.setAttribute('aria-label', T.photo)
+  camBtn.addEventListener('click', () => setPhoto(true))
+  tr.append(camBtn, mkRound('cap', T.wardrobe, 'wardrobe', 'pink'), mkRound('board', T.board, 'board', 'sky'), mkRound('book', T.book, 'book', 'sun'), mkRound('cog', T.settings, 'settings', 'cream'))
 
   const tc = h('div', 'tc hud-part')
   const carryBan = h('div', 'bubble carry')
@@ -440,7 +444,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   let panel: { el: HTMLElement; close(): void } | null = null
   let overlays = 0 // reveal / letter cards
   const syncModal = () => {
-    const m = !!panel || overlays > 0
+    const m = !!panel || overlays > 0 || ctx.photo.on
     if (m !== ctx.modal) { ctx.modal = m; if (m) ctx.input.reset() }
   }
 
@@ -461,11 +465,94 @@ export function createUI(ctx: Ctx, home: Home): UI {
     return { bd, close }
   }
 
+  // ================= photo mode =================
+  const photoUI = layer('photoui')
+  photoUI.hidden = true
+  const flash = h('div', 'pflash')
+  const hint = h('div', 'phint', T.photoHint)
+  const slider = document.createElement('input')
+  slider.type = 'range'; slider.min = '0.45'; slider.max = '1.4'; slider.step = '0.01'
+  slider.setAttribute('aria-label', T.zoomLabel)
+  const shutter = h('button', 'shutter')
+  shutter.setAttribute('aria-label', T.shutter)
+  const xBtn = h('button', 'btn round cream pclose', '✕')
+  xBtn.setAttribute('aria-label', T.close)
+  photoUI.append(flash, hint, xBtn, h('div', 'pzoom', h('span', '', '−'), slider, h('span', '', '+')), shutter)
+  const setZoom = (z: number) => { ctx.photo.zoom = Math.min(1.4, Math.max(0.45, z)); slider.value = String(ctx.photo.zoom) }
+  function setPhoto(on: boolean) {
+    ctx.photo.on = on
+    if (on) { ctx.photo.yaw = 0; setZoom(1) } else { ctx.photo.yaw = 0; ctx.photo.zoom = 1 }
+    photoUI.hidden = !on
+    root.classList.toggle('photomode', on)
+    hint.classList.remove('gone'); if (on) setTimeout(() => hint.classList.add('gone'), 3500)
+    syncModal()
+  }
+  xBtn.addEventListener('click', () => setPhoto(false))
+  slider.addEventListener('input', () => setZoom(+slider.value))
+  // one finger orbits, two fingers pinch
+  const ptrs = new Map<number, { x: number; y: number }>()
+  let pinch = 0
+  photoUI.addEventListener('pointerdown', (e) => { if (e.target === photoUI) { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); photoUI.setPointerCapture(e.pointerId); pinch = 0 } })
+  photoUI.addEventListener('pointermove', (e) => {
+    const p = ptrs.get(e.pointerId)
+    if (!p) return
+    if (ptrs.size === 1) ctx.photo.yaw -= (e.clientX - p.x) * 0.008
+    p.x = e.clientX; p.y = e.clientY
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()]
+      const d = Math.hypot(a.x - b.x, a.y - b.y)
+      if (pinch) setZoom(ctx.photo.zoom * pinch / d)
+      pinch = d
+    }
+  })
+  const endPtr = (e: PointerEvent) => { ptrs.delete(e.pointerId); pinch = 0 }
+  photoUI.addEventListener('pointerup', endPtr); photoUI.addEventListener('pointercancel', endPtr)
+  window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && ctx.photo.on) setPhoto(false) })
+  const shout = (text: string) => transient(h('div', 'toast info', text), photoUI, 2400)
+  shutter.addEventListener('click', () => {
+    // render + copy in the same task: the drawing buffer is only valid until we yield
+    ctx.renderer.render(ctx.scene, ctx.camera)
+    const src = ctx.renderer.domElement
+    const c = document.createElement('canvas')
+    c.width = src.width; c.height = src.height
+    const g = c.getContext('2d')
+    if (!g) return
+    g.drawImage(src, 0, 0)
+    const fs = Math.max(14, Math.round(c.height * 0.035))
+    g.font = `800 ${fs}px "Baloo 2", system-ui, sans-serif`
+    g.textAlign = 'right'; g.textBaseline = 'bottom'
+    g.lineJoin = 'round'; g.lineWidth = fs * 0.28
+    const d = new Date().toLocaleDateString(Text.LANG === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    const x = c.width - fs, y = c.height - fs
+    g.strokeStyle = 'rgba(43,29,58,.75)'; g.fillStyle = '#fff'
+    g.font = `500 ${Math.round(fs * 0.6)}px system-ui, sans-serif`
+    g.strokeText(d, x, y); g.fillText(d, x, y)
+    g.font = `800 ${fs}px "Baloo 2", system-ui, sans-serif`
+    g.strokeText('Nookhatch', x, y - fs * 0.7); g.fillStyle = '#ffc928'; g.fillText('Nookhatch', x, y - fs * 0.7)
+    flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go')
+    shutter.classList.remove('press'); void shutter.offsetWidth; shutter.classList.add('press')
+    if (st.settings.haptics) navigator.vibrate?.(20)
+    c.toBlob(async (blob) => {
+      if (!blob) return
+      const file = new File([blob], `nookhatch-${Date.now()}.png`, { type: 'image/png' })
+      if (navigator.canShare?.({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); shout(T.photoSaved) } catch { /* share sheet dismissed */ }
+        return
+      }
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob); a.download = file.name
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+      shout(T.photoDownloaded)
+    }, 'image/png')
+  })
+
   // ================= panels =================
   let kind: PanelKind = 'board'
   const tab: Record<PanelKind, string> = { board: 'requests', book: 'book', settings: '', wardrobe: '' }
   let bookDetail: string | null = null
   let confirmUid: string | null = null
+  let editUid: string | null = null
   let resetStep = 0
   let body: HTMLElement
   let wallet: HTMLElement
@@ -488,7 +575,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (panel) panel.close()
     kind = k
     if (tb) tab[k] = tb
-    bookDetail = null; confirmUid = null; resetStep = 0
+    bookDetail = null; confirmUid = null; editUid = null; resetStep = 0
     const card = h('div', `panel${k === 'settings' ? ' narrow' : k === 'wardrobe' ? ' narrow wardpanel' : ' fixed'}`)
     titleEl = h('h2')
     tabsEl = h('div', 'tabs')
@@ -744,6 +831,21 @@ export function createUI(ctx: Ctx, home: Home): UI {
   }
 
   // ---- Yard
+  /** trimmed nickname, max 14 chars; empty clears it */
+  const setNick = (c: { nick?: string }, v: string) => {
+    const n = v.trim().slice(0, 14)
+    if (n) c.nick = n; else delete c.nick
+    ev.emit('save', {})
+  }
+  const nickInput = (c: { nick?: string }, ph: string, done: () => void) => {
+    const i = document.createElement('input')
+    i.className = 'nickin'; i.maxLength = 14; i.placeholder = ph; i.value = c.nick ?? ''
+    i.setAttribute('aria-label', ph)
+    // keep typing away from the Space/Enter shortcuts on window
+    i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Enter') done() })
+    i.addEventListener('keyup', (e) => e.stopPropagation())
+    return i
+  }
   const incomeOf = (c: { defId: string; mutation: MutationId; bond: number }) =>
     CREATURE_BY_ID[c.defId].income * MUTATION_DEFS[c.mutation].mult * (1 + BASE.bondIncomePerLevel * bondLevel(c.bond))
   function yardRow(c: (typeof st.pens)[number], porch: boolean) {
@@ -753,7 +855,20 @@ export function createUI(ctx: Ctx, home: Home): UI {
     for (let i = 0; i < 5; i++) hearts.append(h('span', `heart${i < lvl ? '' : ' dim'}`, '♥'))
     const inc = incomeOf(c)
     const isBuddy = st.buddy === c.uid
-    const info = h('div', 'info', h('b', '', c.nick ?? def.name), ' ', isBuddy && h('span', 'badge buddy', T.buddy), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
+    const nameEl = h('b', '', c.nick ?? def.name)
+    let nameKid: Node = nameEl
+    if (editUid === c.uid) {
+      const commit = () => { setNick(c, inp.value); editUid = null; renderPanel() }
+      const inp = nickInput(c, def.name, commit)
+      const ok = h('button', 'btn sm leaf', '✓')
+      ok.setAttribute('aria-label', T.saveName)
+      ok.addEventListener('click', commit)
+      nameKid = h('span', 'nickrow', inp, ok)
+      setTimeout(() => inp.focus(), 0)
+    }
+    const pen = !porch && editUid !== c.uid && h('button', 'pencil', '✎')
+    if (pen) { pen.setAttribute('aria-label', T.renameIt); pen.addEventListener('click', () => { editUid = c.uid; renderPanel() }) }
+    const info = h('div', 'info', nameKid, pen, ' ', isBuddy && h('span', 'badge buddy', T.buddy), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
       h('div', 'bondrow', hearts, h('span', 'small', T.bondN(lvl))),
       h('div', 'small', porch ? T.resting : `${rate(inc)}/s`),
       !porch && h('div', 'small perk', lvl >= 2 ? BUDDY_PERK[def.biome] : T.needBond2))
@@ -930,6 +1045,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const tint = MUTATION_DEFS[m].tint
     const RAR = { common: '#c8f3b8', uncommon: '#bfe6ff', rare: '#ffc4de' } as Record<string, string>
     const ok = h('button', 'btn leaf sm', T.welcomeHome)
+    const nameIn = nickInput(c, T.nameIt, () => ok.click())
+    nameIn.classList.add('rv-in')
     ok.classList.add('rv-in')
     const egg = h('i', 'hegg')
     const [ea, eb] = def.eggColors ?? ['#fff', '#ccc']
@@ -938,7 +1055,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const stage = h('div', 'stage', egg, h('div', 'flash'), h('div', 'portrait', img('creatures/' + def.id + '.webp', def.name)))
     const banner = h('div', 'rv-banner rv-in', mut ? S.up(MUTATION_DEFS[m].name) + '! ' : '', S.up(T.rarity[def.rarity] ?? def.rarity))
     banner.style.setProperty('--b', mut ? tint : (RAR[def.rarity] ?? '#fff'))
-    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', pick(Text.HATCH_LINES)), ok)
+    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', pick(Text.HATCH_LINES)), nameIn, ok)
     const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : ''),
       h('div', 'rays'), banner, r.first && h('span', 'new rv-in', T.newInBook), h('div', 'rv-main', stage, text))
     card.style.setProperty('--tint', tint)
@@ -946,7 +1063,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (mut) TWINKLE.slice(0, m === 'golden' ? 8 : 5).forEach(([x, y], i) => { const t = h('i', 'tw'); t.style.cssText = `left:${x}%;top:${y}%;--d:${i * 0.37}s`; card.append(t) })
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextReveal, 200) }, false)
-    ok.addEventListener('click', close)
+    ok.addEventListener('click', () => { if (nameIn.value.trim()) setNick(c, nameIn.value); close() })
     // wobble -> crack -> flash (1s), then the pop and the bursts
     setTimeout(() => {
       confetti(stage, 34, m === 'golden' ? GOLD : COLORS, mut)
@@ -997,6 +1114,15 @@ export function createUI(ctx: Ctx, home: Home): UI {
     }
   }
 
+  // Lantern Night
+  const lanternChip = h('div', 'pill sm lantern hit', h('span', 'em', '🏮'), h('span', '', T.festivalChip))
+  lanternChip.hidden = true
+  topRow.append(lanternChip)
+  ev.on('festival', ({ on }) => {
+    lanternChip.hidden = !on
+    const n = transient(h('div', 'note festival', h('span', 'em', '🏮'), h('b', '', on ? T.festivalOn : T.festivalOff)), notes, on ? 6000 : 4000)
+    n.style.animationDuration = on ? '6s' : '4s'
+  })
   ev.on('stamp', ({ label }) => transient(h('div', 'stampup', label), root, 2700))
   ev.on('request:done', ({ request }) => {
     const bits: string[] = []

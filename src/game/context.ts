@@ -71,6 +71,8 @@ export interface Ctx {
   modal: boolean
   /** quality tier chosen at boot / by the frame probe */
   quality: 'low' | 'high'
+  /** photo mode: UI sets this; the camera then frames the player closer and lower, and the HUD hides itself */
+  photo: { on: boolean; zoom: number; yaw: number }
   /** particle bursts (src/render/fx.ts) */
   fx: Fx
 }

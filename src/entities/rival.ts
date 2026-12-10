@@ -1,7 +1,7 @@
 // Rival bots (Tansy, Bram, Nell): idle in their yards, sneak to a nest along a personal route, grab, flee home.
 // They also try to tag a carrying player and scoop loose eggs.
 import { MOVE } from '../data/economy'
-import { RIVAL_LINES, type RivalLineKey } from '../data/text'
+import { LANG, RIVAL_LINES, type RivalLineKey } from '../data/text'
 import type { BiomeId, RivalId } from '../data/types'
 import { BIOMES, RIVALS } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
@@ -10,7 +10,7 @@ import { DARE_BIOME, DARE_COOLDOWN, type EggSystem } from '../systems/eggs'
 import { forward, guardianOf, turnToward, yawOf } from './aiCore'
 import { buildKeeper, KEEPER_STYLES, type KeeperRig } from './keeperModel'
 
-type RState = 'yard' | 'travel' | 'dare' | 'cover' | 'watch' | 'approach' | 'flee' | 'home' | 'tag' | 'loose'
+type RState = 'yard' | 'travel' | 'dare' | 'cover' | 'watch' | 'approach' | 'flee' | 'home' | 'tag' | 'loose' | 'fest'
 
 interface Brain {
   id: RivalId
@@ -37,6 +37,7 @@ interface Brain {
   dareAt: number
   tagAt: number
   sayAt: number
+  festSayAt: number
   greetAt: number
   noGrab: number
   hop: number
@@ -54,6 +55,67 @@ const PREF_W: Record<RivalId, Partial<Record<BiomeId, number>>> = {
   tansy: { meadow: 2 },
   bram: { marsh: 1, bluffs: 2 },
   nell: { woods: 1 },
+}
+const FEST_LINES: Record<RivalId, Record<'en' | 'tr', string[]>> = {
+  tansy: {
+    en: [
+      'I lit mine first. It is crooked, but it is lit.',
+      'Look at them all lined up. Nobody has to win tonight.',
+      'The wax smells like warm bread. I checked twice.',
+      'I almost brought a spare lantern for you. Then I ate its candle.',
+      'Quiet nights are my favourite kind of busy.',
+      'If an egg wanders by, I will pretend I did not see it. Just tonight.',
+    ],
+    tr: [
+      'Benimkini ilk ben yaktım. Eğri ama yanıyor.',
+      'Hepsinin sıralanışına bak. Bu gece kimsenin kazanması gerekmiyor.',
+      'Mum ılık ekmek gibi kokuyor. İki kere kontrol ettim.',
+      'Sana yedek fener getirecektim. Sonra mumunu yedim.',
+      'Sessiz geceler benim en sevdiğim meşguliyet.',
+      'Bir yumurta yanımdan geçerse görmemiş gibi yapacağım. Sadece bu gece.',
+    ],
+  },
+  bram: {
+    en: [
+      'I built the stand. The lanterns hang from it. We do not talk about the left leg.',
+      'Stand here a while. The light is good for thinking and bad for planning.',
+      'Plank, rope, flame. Honestly, that is the whole festival.',
+      'My boots are tired. My eyes are not.',
+      'Tansy hums when she thinks nobody listens. Do not tell her.',
+      'The bluffs are dark tonight. Down here it is all gold.',
+    ],
+    tr: [
+      'Sehpayı ben yaptım. Fenerler ondan sarkıyor. Sol ayağı konuşmuyoruz.',
+      'Biraz dur burada. Işık düşünmeye iyi, plan yapmaya kötü.',
+      'Tahta, ip, alev. Dürüst olmak gerekirse festival bundan ibaret.',
+      'Botlarım yorgun. Gözlerim değil.',
+      'Tansy kimse dinlemiyor sanınca mırıldanıyor. Ona söyleme.',
+      'Kayalıklar bu gece karanlık. Burada ise her yer altın sarısı.',
+    ],
+  },
+  nell: {
+    en: [
+      'I counted the lanterns. Twenty-three. I will count again in case I missed one.',
+      'You came without a plan. Good. I am keeping mine in my pocket.',
+      'The marsh frogs sing flat on festival nights. I find it comforting.',
+      'Eggs can wait. Warm hands cannot.',
+      'I know every path in the dark. Tonight I would rather stand still.',
+      'Someone put a lantern on the well. I will say nothing and pat it.',
+    ],
+    tr: [
+      'Fenerleri saydım. Yirmi üç. Birini atlamış olabilirim diye yine sayacağım.',
+      'Plansız geldin. İyi. Benimkini cebimde tutuyorum.',
+      'Bataklık kurbağaları festival gecelerinde yanlış ötüyor. Bunu rahatlatıcı buluyorum.',
+      'Yumurtalar bekleyebilir. Sıcak eller bekleyemez.',
+      'Karanlıkta her patikayı bilirim. Bu gece durmayı tercih ederim.',
+      'Biri kuyuya fener koymuş. Hiçbir şey demeyeceğim, sadece okşayacağım.',
+    ],
+  },
+}
+const festSpot = (id: RivalId) => {
+  const a = { tansy: 2.4, bram: 0.4, nell: 4.5 }[id]
+  const r = { tansy: 3.5, bram: 4.5, nell: 4 }[id]
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r }
 }
 const WHISTLE = 'Fweet-fweeo!'
 const TAG_COOLDOWN = 20
@@ -80,7 +142,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     k.object.add(rig.root)
     return {
       id, k, rig, state: 'yard', t: rng.range(5, 15), path: [], pi: 0, biome: null, route: null, forkIdx: -1, forkDone: false,
-      cover: null, wander: null, wait: rng.range(0, 2), watch: 0, looseId: null, stuck: 0, pg: { x: k.pos.x, z: k.pos.z }, pgT: 0, pgStage: 0, dareAt: -999, tagAt: -99, sayAt: -99, greetAt: -99,
+      cover: null, wander: null, wait: rng.range(0, 2), watch: 0, looseId: null, stuck: 0, pg: { x: k.pos.x, z: k.pos.z }, pgT: 0, pgStage: 0, dareAt: -999, tagAt: -99, sayAt: -99, festSayAt: 0, greetAt: -99,
       noGrab: 0, hop: 0, moving: false, scan: 0, carriedId: null, hist: {}, lastEscape: null,
     }
   })
@@ -419,7 +481,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
         say(b, 'greet')
         k.facing = turnToward(k.facing, yawOf(player.pos.x - k.pos.x, player.pos.z - k.pos.z), 2)
       }
-      if (active && canTag(b)) {
+      if (active && !eggs.festival && canTag(b)) {
         b.tagAt = ctx.time
         b.state = 'tag'
         b.t = 5
@@ -434,7 +496,11 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
         }
         if (best) { b.state = 'loose'; b.looseId = best.id; b.t = 8 }
       }
-      if (active) offerDare(b)
+      if (active && eggs.festival && b.state !== 'fest' && !k.carrying) {
+        b.state = 'fest'
+        b.festSayAt = ctx.time + rng.range(3, 8)
+      } else if (b.state === 'fest' && !eggs.festival) goHome(b)
+      if (active && b.state !== 'fest') offerDare(b)
       fsm(b, dt, active)
       watchdog(b, dt)
     }
@@ -515,6 +581,18 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
           // never idle in the yard while still holding an egg away from the mat: re-plan from here
           if (k.carrying && dist(k.pos, YARDS[b.id].mat) > 4) goHome(b, true)
           else goYard(b)
+        }
+        break
+      }
+      case 'fest': {
+        const sp = festSpot(b.id)
+        if (stepTo(b, sp.x, sp.z, MOVE.walk, dt) < 0.3 || b.stuck > 1.5) {
+          b.moving = false
+          k.facing = turnToward(k.facing, yawOf(-k.pos.x, -k.pos.z), 4 * dt)
+          if (ctx.time >= b.festSayAt) {
+            b.festSayAt = ctx.time + rng.range(14, 24)
+            say(b, 'idle', true, rng.pick(FEST_LINES[b.id][LANG]))
+          }
         }
         break
       }

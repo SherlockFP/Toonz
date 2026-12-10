@@ -16,13 +16,13 @@ export interface WorldView {
 }
 
 const HALO_V = /* glsl */ `
-uniform float uScale; uniform float uGlow;
+uniform float uScale; uniform float uGlow; uniform float uSize;
 attribute float aOn;
 varying float vA;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = 3.6 * uScale / -mv.z;
+  gl_PointSize = uSize * uScale / -mv.z;
   vA = aOn * uGlow;
 }`
 const HALO_F = /* glsl */ `
@@ -84,7 +84,7 @@ export function buildWorld(ctx: Ctx): WorldView {
   haloG.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap((l) => [l.x, l.y, l.z]), 3))
   const aOn = new THREE.Float32BufferAttribute(new Float32Array(lamps.length), 1)
   haloG.setAttribute('aOn', aOn)
-  const haloU = { uScale: { value: 600 }, uGlow: { value: 0 } }
+  const haloU = { uScale: { value: 600 }, uGlow: { value: 0 }, uSize: { value: 3.6 } }
   const halos = new THREE.Points(haloG, new THREE.ShaderMaterial({ uniforms: haloU, vertexShader: HALO_V, fragmentShader: HALO_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
   halos.frustumCulled = false
   halos.renderOrder = 9
@@ -113,16 +113,85 @@ export function buildWorld(ctx: Ctx): WorldView {
   })
   root.add(wins)
 
+  // ---- Lantern Night: paper lanterns on the bunting strings + a few sky lanterns drifting up (2 draw calls)
+  const NS = built.lanterns.length
+  const NK = 10
+  const lanternCount = NS + NK
+  const lanternMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), lanternCount)
+  lanternMesh.frustumCulled = false
+  const lanternCols = ['#ff9a4a', '#ffb347', '#ff7a5a', '#ffd070']
+  for (let i = 0; i < lanternCount; i++) lanternMesh.setColorAt(i, new THREE.Color(lanternCols[i % lanternCols.length]))
+  const lanternPos = new Float32Array(lanternCount * 3)
+  const lanternOn = new THREE.Float32BufferAttribute(new Float32Array(lanternCount), 1)
+  const lanternGeo = new THREE.BufferGeometry()
+  lanternGeo.setAttribute('position', new THREE.BufferAttribute(lanternPos, 3))
+  lanternGeo.setAttribute('aOn', lanternOn)
+  const lanternU = { uScale: haloU.uScale, uGlow: { value: 1 }, uSize: { value: 15 } }
+  const lanternGlow = new THREE.Points(lanternGeo, new THREE.ShaderMaterial({ uniforms: lanternU, vertexShader: HALO_V, fragmentShader: HALO_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }))
+  lanternGlow.frustumCulled = false
+  lanternGlow.renderOrder = 9
+  lanternMesh.visible = lanternGlow.visible = false
+  root.add(lanternMesh, lanternGlow)
+  // sky lanterns: deterministic start spread, each loops from low over the plaza up into the dark
+  const skyL = Array.from({ length: NK }, (_, i) => {
+    const a = i * 2.4, r = 3 + ((i * 5) % 9)
+    return { x: Math.cos(a) * r, z: Math.sin(a) * r, y0: 6 + ((i * 7) % 10), v: 0.55 + (i % 4) * 0.12, ph: i * 1.7 }
+  })
+  let fest = 0
+  let festTarget = 0
+  ctx.events.on('festival', (e) => { festTarget = e.on ? 1 : 0 })
+  const lq = new THREE.Quaternion()
+  const lv = new THREE.Vector3()
+  const ls = new THREE.Vector3()
+  const lanternStep = () => {
+    lanternMesh.visible = lanternGlow.visible = fest > 0.002
+    if (!lanternMesh.visible) return
+    const t = ctx.time
+    for (let i = 0; i < lanternCount; i++) {
+      let x: number, y: number, z: number, sc: number, on = fest
+      if (i < NS) {
+        const l = built.lanterns[i]
+        x = l.x + Math.sin(t * 1.3 + i) * 0.1
+        y = l.y - 0.3
+        z = l.z + Math.cos(t * 1.1 + i * 1.3) * 0.1
+        sc = 0.44
+        // light up one string lantern after another instead of all at once
+        on = Math.min(1, Math.max(0, fest * 1.6 - (i % 7) * 0.09))
+      } else {
+        const k = skyL[i - NS]
+        const h = (k.y0 + k.v * (t + k.ph * 6)) % 46
+        const edge = Math.min(1, h / 5, (46 - h) / 12)
+        x = k.x + Math.sin(t * 0.4 + k.ph) * 1.2 + h * 0.1
+        y = 4 + h
+        z = k.z + Math.cos(t * 0.33 + k.ph) * 1.2
+        sc = 0.5
+        on = fest * edge
+      }
+      lv.set(x, y, z)
+      ls.set(sc * on, sc * 1.25 * on, sc * on)
+      lanternMesh.setMatrixAt(i, m4.compose(lv, lq, ls))
+      lanternPos[i * 3] = x
+      lanternPos[i * 3 + 1] = y
+      lanternPos[i * 3 + 2] = z
+      lanternOn.setX(i, on)
+    }
+    lanternMesh.instanceMatrix.needsUpdate = true
+    lanternGeo.attributes.position.needsUpdate = true
+    lanternOn.needsUpdate = true
+  }
+
   const sky = buildSky(ctx, root)
 
   const dayGlass = new THREE.Color('#9fd8ff')
   const nightGlass = new THREE.Color('#ffc65a')
+  const festGlass = new THREE.Color('#ffe9a0')
   const lampOn = new THREE.Color('#fff3c0')
   const lampNight = new THREE.Color('#ffd25a')
   const lampOff = new THREE.Color('#6b6580')
   const c = new THREE.Color()
   const size = new THREE.Vector2()
   let lastNight = -1
+  let lastFest = -1
   let lampsDirty = true
   const blades = built.windmill.children[0]
 
@@ -148,13 +217,17 @@ export function buildWorld(ctx: Ctx): WorldView {
       water.setGrade(sky.night, sky.waterBright, sky.waterSky)
       terrain.setGrade(sky.wet, sky.night)
 
+      fest += (festTarget - fest) * Math.min(1, dt * 1.1)
+      if (Math.abs(fest - festTarget) < 0.002) fest = festTarget
+      lanternStep()
       const n = sky.night
-      if (Math.abs(n - lastNight) > 0.004 || lampsDirty) {
+      if (Math.abs(n - lastNight) > 0.004 || Math.abs(fest - lastFest) > 0.004 || lampsDirty) {
         lastNight = n
+        lastFest = fest
         lampsDirty = false
         paintLamps(n)
         const glow = Math.min(1, n * 1.5)
-        winMat.color.copy(dayGlass).lerp(nightGlass, glow)
+        winMat.color.copy(dayGlass).lerp(nightGlass, glow).lerp(festGlass, fest * glow)
         haloU.uGlow.value = Math.min(1, n * 1.3)
         poolMat.opacity = Math.min(1, n * 1.25) * 0.55
         pools.visible = poolMat.opacity > 0.01
