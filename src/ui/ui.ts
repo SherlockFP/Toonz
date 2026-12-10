@@ -215,11 +215,15 @@ export function createUI(ctx: Ctx, home: Home): UI {
   arrow.append(h('i', '', '▶'))
   const dareArrow = h('div', 'edge-arrow dare')
   dareArrow.append(h('i', '', '▶'))
+  const arrowLbl = h('div', 'tut-lbl')
+  const tutMark = h('div', 'tut-mark')
+  const tutMarkText = h('b')
+  tutMark.append(h('div', 'tut-bob', tutMarkText, h('i', '', '▼')))
   const worldLayer = layer('world')
   worldLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
   const toasts = layer('toasts')
   const notes = layer('notes') // small bottom-centre banners (biome entry, duplicate hatch)
-  root.append(tl, tr, tc, br, arrow, dareArrow)
+  root.append(tl, tr, tc, br, arrow, dareArrow, arrowLbl, tutMark)
   // keep banners above hud parts but below panels
   root.append(worldLayer, toasts, notes)
 
@@ -237,7 +241,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (pointAt) return pointAt
     switch (st.tutorial) {
       case 0: case 1: return BIOME_LAYOUT.meadow.nest
-      case 2: return YARDS.player.mat
+      case 2: return BIOME_LAYOUT.meadow.nest // carrying is handled above: empty-handed at step 2 means the egg was dropped
       case 3: return YARDS.player.incubators[0]
       case 4: return YARDS.player.pens[0]
       default: return null
@@ -296,7 +300,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     // carry banner
     const c = ctx.player.carrying
     const key = c ? c.id : ''
-    carryBan.hidden = !c
+    carryBan.hidden = !c || st.tutorial >= 0 // the tutorial hint says it
     if (key !== lastKey) {
       lastKey = key
       if (c) {
@@ -311,7 +315,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     }
     // tutorial hint
     const tut = st.tutorial
-    const hint = !c && tut >= 0 && Text.TUTORIAL[tut]
+    const hint = tut >= 0 && (c ? 'Bring it home! Follow the arrow' : tut === 2 ? 'Dropped it! Grab an egg again.' : Text.TUTORIAL[tut])
     hintBan.hidden = !hint
     if (hint) { setText(hintStep, `${tut + 1} / ${Text.TUTORIAL.length}`); setText(hintText, hint) }
   }
@@ -322,7 +326,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (!t || ctx.modal || Math.hypot(t.x - p.x, t.z - p.z) < 3.5) {
       if (t && !ctx.modal) onNear?.()
       arrow.classList.remove('on')
-      return
+      return null
     }
     const s = toScreen(t.x, 1.6, t.z)
     const mx = 40, mt = 78, mb = 60
@@ -330,25 +334,59 @@ export function createUI(ctx: Ctx, home: Home): UI {
     let x = s.x, y = s.y - 28, rot = 90
     if (!inside) {
       const cx = W / 2, cy = H / 2
-      let dx = s.x - cx, dy = s.y - cy
-      if (s.behind) { dx = -dx; dy = -dy }
+      // nx/ny are already flipped for points behind the camera, so they give the true screen direction
+      let dx = s.nx * cx, dy = -s.ny * cy
       if (dx === 0 && dy === 0) dy = 1
       const k = Math.min((W / 2 - mx) / Math.abs(dx || 1e-6), (H / 2 - Math.max(mt, mb)) / Math.abs(dy || 1e-6))
       x = cx + dx * k; y = cy + dy * k
       rot = (Math.atan2(dy, dx) * 180) / Math.PI
       // keep the edge arrow off the bubble / top-left stack: slide it just past their far side
-      for (const el of [tc, tl]) {
+      for (const el of [tc, tl, tr, br]) {
         const r = el.getBoundingClientRect()
         if (r.width > 0 && x > r.left - 30 && x < r.right + 30 && y > r.top - 30 && y < r.bottom + 30) y = r.top < H / 2 ? r.bottom + 32 : r.top - 32
       }
     }
     arrow.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${rot.toFixed(0)}deg)`
     arrow.classList.add('on')
+    return { x, y, rot }
+  }
+  const TUT_LABEL = ['Eggs here!', 'Eggs here!', 'Home!', 'Incubator!', 'Pat me!']
+  /** tutorial guide: bouncing world marker when the target is on screen, else a labelled edge arrow */
+  const placeTutorial = (t: { x: number; z: number }) => {
+    const p = ctx.player.pos
+    const d = Math.hypot(t.x - p.x, t.z - p.z)
+    const s = toScreen(t.x, 0, t.z)
+    const mt = 78, mb = 60, mx = 40
+    const inside = !s.behind && s.x > mx && s.x < W - mx && s.y > mt + 40 && s.y < H - mb
+    if (inside && d >= 2.5) {
+      arrow.classList.remove('on'); arrowLbl.classList.remove('on')
+      const top = toScreen(t.x, 2.6, t.z)
+      const me = toScreen(p.x, 1, p.z)
+      let y = top.y
+      // never sit on the player: lift above their head
+      if (Math.abs(top.x - me.x) < 70 && y > me.y - 110 && y < me.y + 40) y = me.y - 110
+      setText(tutMarkText, TUT_LABEL[ctx.state.tutorial] ?? '')
+      tutMark.style.transform = `translate(${top.x.toFixed(1)}px, ${Math.max(y, tc.getBoundingClientRect().bottom + 84).toFixed(1)}px)`
+      tutMark.classList.add('on')
+      return
+    }
+    tutMark.classList.remove('on')
+    const a = placeArrow(arrow, t)
+    if (!a) { arrowLbl.classList.remove('on'); return }
+    // label sits beside the arrow (toward screen centre in x) so it never lands on the player
+    arrowLbl.style.transform = `translate(${(a.x + (a.x < W / 2 ? 64 : -64)).toFixed(1)}px, ${a.y.toFixed(1)}px)`
+    setText(arrowLbl, `${Math.round(d)} m`)
+    arrowLbl.classList.add('on')
   }
   /** running dare: points at the ribbon egg's nest, then at our mat once we carry it */
   let dare: { by: RivalId; eggId: string; biome: keyof typeof BIOME_LAYOUT } | null = null
   const updateArrow = () => {
-    placeArrow(arrow, dare ? null : goalTarget(), () => { pointAt = null })
+    const t = dare ? null : goalTarget()
+    if (t && st.tutorial >= 0 && !pointAt && !ctx.modal) placeTutorial(t)
+    else {
+      tutMark.classList.remove('on'); arrowLbl.classList.remove('on')
+      placeArrow(arrow, t, () => { pointAt = null })
+    }
     placeArrow(dareArrow, dare ? (ctx.player.carrying?.id === dare.eggId ? YARDS.player.mat : BIOME_LAYOUT[dare.biome].nest) : null)
   }
 

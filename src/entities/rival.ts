@@ -88,7 +88,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   const brainOf = (id: string) => brains.find((b) => b.id === id)
 
   const isActive = (id: RivalId) =>
-    id === 'tansy' ? state.tutorial >= 2 || state.tutorial === -1 : id === 'bram' ? state.projects.includes('boardwalk') : state.projects.includes('lanterns')
+    id === 'tansy' ? state.tutorial >= 3 || state.tutorial === -1 : id === 'bram' ? state.projects.includes('boardwalk') : state.projects.includes('lanterns')
 
   const say = (b: Brain, key: RivalLineKey, force = false, line?: string) => {
     if (!force && ctx.time - b.sayAt < 3) return

@@ -173,6 +173,64 @@ export function buildGates(ctx: Ctx, lamps: Lamp[], addMesh: (o: THREE.Object3D)
     gates.push({ project: 'ladder', closed, opened, at: new THREE.Vector3(cx, 1.2, cz), burst: 'dust', isOpen: false, t: 0 })
   }
 
+  // ---- meadow nest landmark: tall pole + bright flag + ring of flowers and stones, so the nest reads as "the goal"
+  {
+    const nx = 0, nz = -64
+    const px = nx + 2.6
+    staticParts.push(part(new THREE.CylinderGeometry(0.09, 0.14, 7.2, 6), '#8a5a3a', { p: [px, 3.6, nz], wob: 0.03, top: '#c28a52', y0: 0, y1: 7 }))
+    staticParts.push(part(new THREE.SphereGeometry(0.2, 6, 5), '#ffd23f', { p: [px, 7.3, nz] }))
+    const fl: THREE.BufferGeometry[] = []
+    for (let i = 0; i < 4; i++) {
+      fl.push(part(new THREE.BoxGeometry(0.55, 0.9, 0.04), i % 2 ? '#ffd23f' : '#ff3d7f', { p: [px + 0.3 + i * 0.5, 6.5 - i * 0.05, nz], sway: 7 }))
+    }
+    addMesh(mk(fl, px, nz, 0.35, THREE.DoubleSide))
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * 6.283 + rng.range(-0.08, 0.08), r = 3.5 + rng.range(-0.15, 0.25)
+      const x = nx + Math.cos(a) * r, z = nz + Math.sin(a) * r
+      if (i % 3 === 2) staticParts.push(part(new THREE.IcosahedronGeometry(0.22, 0), '#b8b0c8', { p: [x, 0.14, z], wob: 0.06, seed: i }))
+      else {
+        staticParts.push(part(new THREE.CylinderGeometry(0.02, 0.025, 0.4, 4), '#3fae52', { p: [x, 0.2, z], sway: 0.4 }))
+        staticParts.push(part(new THREE.SphereGeometry(0.14, 5, 4), ['#ff5a8a', '#ffd23f', '#ffffff'][i % 3], { p: [x, 0.42, z], sway: 0.4 }))
+      }
+    }
+  }
+
+  // ---- meadow north edge: low post-and-rail fence arcing along the field rim, open only at the bluffs fork
+  {
+    const fx = 0, fz = -62, R = 16.2
+    const pt = (deg: number): [number, number] => [fx + R * Math.sin((deg * Math.PI) / 180), fz - R * Math.cos((deg * Math.PI) / 180)]
+    const post = (x: number, z: number) => part(new THREE.CylinderGeometry(0.07, 0.09, 1.15, 5), '#a8743f', { p: [x, 0.57, z], wob: 0.03 })
+    for (const sgn of [-1, 1]) {
+      for (let d = 17; d < 84; d += 6) {
+        const [ax, az] = pt(sgn * d), [bx, bz] = pt(sgn * (d + 6))
+        staticParts.push(post(ax, az), beam(ax, az, bx, bz, 0.95, 0.07, 0.12, '#d9a566'), beam(ax, az, bx, bz, 0.55, 0.07, 0.12, '#c48e52'))
+        if ((d - 17) % 12 === 0) staticParts.push(part(new THREE.IcosahedronGeometry(0.55, 1), '#2cae52', { p: [(ax + bx) / 2, 0.4, (az + bz) / 2 - 0.5], s: [1.3, 0.8, 1], wob: 0.14, seed: d, top: '#8be85a', y0: 0, y1: 0.9, sway: 2 }))
+      }
+      const [ex, ez] = pt(sgn * 83)
+      staticParts.push(post(ex, ez))
+    }
+  }
+
+  // ---- closed-gate rope barrier with a ladder sign: bluffs (gone once the ladder is funded)
+  {
+    const z = -80.6, xa = -5.2, xb = 3.4, mid = (xa + xb) / 2
+    const ps: THREE.BufferGeometry[] = []
+    for (const x of [xa, xb, mid]) {
+      ps.push(part(new THREE.CylinderGeometry(0.1, 0.14, x === mid ? 3.3 : 1.5, 6), '#8a5a3a', { p: [x, x === mid ? 1.65 : 0.75, z], wob: 0.03, top: '#c28a52', y0: 0, y1: 2 }))
+      if (x !== mid) ps.push(part(new THREE.SphereGeometry(0.2, 6, 4), '#ff5a4a', { p: [x, 1.55, z] }))
+    }
+    for (const y of [1.25, 0.7]) {
+      ps.push(...ropeBetween(new THREE.Vector3(xa, y, z), new THREE.Vector3(mid, y, z), 0.25, '#f4e2b0', 0.1))
+      ps.push(...ropeBetween(new THREE.Vector3(mid, y, z), new THREE.Vector3(xb, y, z), 0.25, '#f4e2b0', 0.1))
+    }
+    // sign board with a painted ladder
+    ps.push(part(new THREE.BoxGeometry(2.0, 1.5, 0.1), '#fff0c8', { p: [mid, 2.3, z + 0.02], wob: 0.01 }))
+    ps.push(part(new THREE.BoxGeometry(2.1, 0.12, 0.14), '#e8433a', { p: [mid, 3.05, z + 0.02] }), part(new THREE.BoxGeometry(2.1, 0.12, 0.14), '#e8433a', { p: [mid, 1.55, z + 0.02] }))
+    for (const s of [-0.38, 0.38]) ps.push(part(new THREE.BoxGeometry(0.12, 1.2, 0.06), '#7a4a3a', { p: [mid + s, 2.3, z + 0.09] }))
+    for (let i = 0; i < 4; i++) ps.push(part(new THREE.BoxGeometry(0.76, 0.09, 0.06), '#a06a44', { p: [mid, 1.85 + i * 0.3, z + 0.09] }))
+    gates.push({ project: 'ladder', closed: mk(ps, mid, z, 0.02), opened: null, at: new THREE.Vector3(mid, 1, z), burst: 'dust', isOpen: false, t: 0 })
+  }
+
   for (const g of gates) {
     addMesh(g.closed)
     if (g.opened) addMesh(g.opened)

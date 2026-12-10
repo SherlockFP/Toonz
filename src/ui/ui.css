@@ -65,7 +65,7 @@ button.chip:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 /* ---------- top-center ---------- */
 .tc { position: absolute; left: 50%; top: calc(var(--safe-top) + 8px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: calc(100vw - 420px); min-width: 0; }
 .bubble { background: #fff; border: 3px solid var(--ink); border-radius: 18px; padding: 6px 14px; font-size: 16px; text-align: center; box-shadow: 0 4px 0 var(--ink); animation: pop 0.4s cubic-bezier(.3, 2, .5, 1); }
-.hint .step { font-size: 11px; color: #8a7a9a; display: block; letter-spacing: 1px; }
+.hint .step { font-size: 16px; font-weight: 900; color: var(--ink); display: block; letter-spacing: 1px; }
 .carry { display: flex; align-items: center; gap: 8px; background: var(--sun); animation: pop 0.4s cubic-bezier(.3, 2, .5, 1), wiggle 1.4s ease-in-out 0.4s infinite; }
 .egg { display: inline-block; width: 26px; height: 32px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; border: 3px solid var(--ink); background: linear-gradient(135deg, var(--a), var(--b)); flex: none; box-shadow: inset -3px -4px 0 rgba(43, 29, 58, 0.15); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 99px; border: 2px solid var(--ink); font-size: 12px; font-weight: 800; background: var(--tint, #fff); }
@@ -385,3 +385,12 @@ h4.sec { margin: 6px 2px 8px; font-size: 16px; color: #6a5a7a; }
 .fw-c { border-radius: 18px; }
 .fw-lines { animation: fw-out 0.8s forwards; animation-delay: 6.2s; }
 @keyframes fw-out { to { opacity: 0; } }
+
+/* ---------- tutorial guide ---------- */
+.tut-mark, .tut-lbl { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; pointer-events: none; will-change: transform; }
+.tut-mark.on, .tut-lbl.on { opacity: 1; }
+.tut-bob { position: absolute; left: 0; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; animation: tutbob 0.6s ease-in-out infinite alternate; }
+.tut-bob b { background: var(--sun); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; padding: 2px 12px; font-size: 18px; white-space: nowrap; box-shadow: 0 3px 0 var(--ink); }
+.tut-bob i { font-style: normal; font-size: 40px; line-height: 0.8; color: var(--sun); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 3px 0 var(--ink)); }
+.tut-lbl { translate: -50% -50%; width: auto; height: auto; background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 12px; padding: 1px 8px; font-size: 16px; font-weight: 900; white-space: nowrap; box-shadow: 0 3px 0 var(--ink); }
+@keyframes tutbob { from { translate: 0 -10px; } to { translate: 0 4px; } }
