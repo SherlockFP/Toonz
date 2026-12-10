@@ -83,3 +83,7 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
 - 2026-12-10 — GPT review #1 (scores: hook 4, run 6, retention 5, visuals 5, UI 4). Adopted: retire payout 300→30 s of income (was an exploit), offline cap 8→4 h,
   biome gates marsh 2 hatches+120, woods 6+1800, bluffs 12+18000; HUD declutter; compact card for duplicate hatches; next-biome project as default goal;
   signpost fast-travel to visited forks (empty-handed only); guaranteed easy first egg. Rejected for now: splitting earning vs cosmetic pens, teleporting the first run.
+- 2026-12-10 — Round 3: balance sim (tests/balance.test.ts) found guardians could never catch a straight runner (catch range 1.0 < keeper gap + one
+  frame). Catch range → 1.3; speeds Clover 8.0, Pondmaw 10.0 (water forces it onto the boardwalk), Grumbleram 12.5 (committed charge). Hushwing unchanged.
+  Target: exposed straight run from 3–5 m usually caught, from 8 m usually escapes, berry thrown early saves a 5 m grab.
+  Added story intro (first launch), biome postcards on project cards, PWA offline cache, world perf pass (≤78 calls / ≤116k tris per view).

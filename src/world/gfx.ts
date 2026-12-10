@@ -112,11 +112,13 @@ export interface WMatOpts {
   side?: THREE.Side
   transparent?: boolean
   opacity?: number
+  /** geometry is baked in world space (see Baker): wind phase from vertex position, amplitude lives in the `sway` attribute */
+  baked?: boolean
 }
 
 /** Toon material with vertex colours, colourful ambient lift (no grey shadows) and optional wind sway. */
 export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
-  const key = `${o.sway ?? 0}|${o.lift ?? 0.2}|${o.map?.uuid ?? ''}|${o.side ?? 0}|${o.opacity ?? 1}`
+  const key = `${o.sway ?? 0}|${o.lift ?? 0.2}|${o.map?.uuid ?? ''}|${o.side ?? 0}|${o.opacity ?? 1}|${o.baked ? 'b' : ''}`
   let m = matCache.get(key)
   if (m) return m
   m = new THREE.MeshToonMaterial({
@@ -143,7 +145,7 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
         #ifdef USE_INSTANCING
           vec2 wp = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
         #else
-          vec2 wp = vec2(modelMatrix[3].x, modelMatrix[3].z);
+          vec2 wp = ${o.baked ? 'position.xz' : 'vec2(modelMatrix[3].x, modelMatrix[3].z)'};
         #endif
         float ph = uTime * 1.8 + wp.x * 0.31 + wp.y * 0.27;
         float sw = sway * uAmp;
@@ -154,7 +156,7 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
       .replace('#include <common>', '#include <common>\nuniform float uLift;\nuniform float uLiftG;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * (uLift + uLiftG);')
   }
-  m.customProgramCacheKey = () => 'wm'
+  m.customProgramCacheKey = () => (o.baked ? 'wmb' : 'wm')
   matCache.set(key, m)
   return m
 }
@@ -165,13 +167,13 @@ const _scl = new THREE.Vector3()
 const _quat = new THREE.Quaternion()
 const _eul = new THREE.Euler()
 
-const CHUNK = 80
-
 export class Inst {
   private m: THREE.Matrix4[] = []
   private c: THREE.Color[] = []
   private pos: [number, number][] = []
   get count() { return this.m.length }
+  private cell: number
+  constructor(cell = 80) { this.cell = cell }
   add(x: number, y: number, z: number, ry = 0, sx = 1, sy = sx, sz = sx, color: THREE.ColorRepresentation = 0xffffff, tilt = 0, tiltZ = 0): void {
     _pos.set(x, y, z)
     _eul.set(tilt, ry, tiltZ, 'YXZ')
@@ -181,11 +183,14 @@ export class Inst {
     this.c.push(new THREE.Color(color))
     this.pos.push([x, z])
   }
-  /** One InstancedMesh per 64 m chunk so frustum culling can skip far plants. */
+  each(fn: (m: THREE.Matrix4, c: THREE.Color, x: number, z: number) => void): void {
+    this.m.forEach((m, i) => fn(m, this.c[i], this.pos[i][0], this.pos[i][1]))
+  }
+  /** One InstancedMesh per cell so frustum culling can skip far plants. */
   build(geo: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.InstancedMesh[] {
     const chunks = new Map<string, number[]>()
     this.pos.forEach(([x, z], i) => {
-      const k = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`
+      const k = `${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`
       let l = chunks.get(k)
       if (!l) chunks.set(k, (l = []))
       l.push(i)
@@ -200,8 +205,57 @@ export class Inst {
       im.instanceMatrix.needsUpdate = true
       im.frustumCulled = false // chunk culling is done by makeChunkCuller (bounding spheres are too fat for a flat world)
       im.userData.cell = k
+      im.userData.size = this.cell
       im.name = `${name}@${k}`
       out.push(im)
+    }
+    return out
+  }
+}
+
+const _nm = new THREE.Matrix3()
+const _v = new THREE.Vector3()
+
+/** Bakes instances into one static world-space mesh per grid cell: far fewer draw calls than per-type InstancedMesh chunks. */
+export class Baker {
+  private cells = new Map<string, { geo: THREE.BufferGeometry; amp: number; m: THREE.Matrix4; c: THREE.Color }[]>()
+  private cell: number
+  constructor(cell = 32) { this.cell = cell }
+  add(inst: Inst, geo: THREE.BufferGeometry, amp = 0): void {
+    inst.each((m, c, x, z) => {
+      const k = `${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`
+      let l = this.cells.get(k)
+      if (!l) this.cells.set(k, (l = []))
+      l.push({ geo, amp, m, c })
+    })
+  }
+  build(mat: THREE.Material, name: string): THREE.Mesh[] {
+    const out: THREE.Mesh[] = []
+    for (const [k, list] of this.cells) {
+      let n = 0
+      for (const e of list) n += e.geo.attributes.position.count
+      const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n)
+      let o = 0
+      for (const e of list) {
+        const gp = e.geo.attributes.position, gn = e.geo.attributes.normal, gc = e.geo.attributes.color, gs = e.geo.attributes.sway
+        _nm.getNormalMatrix(e.m)
+        for (let i = 0; i < gp.count; i++, o++) {
+          _v.fromBufferAttribute(gp, i).applyMatrix4(e.m)
+          P[o * 3] = _v.x; P[o * 3 + 1] = _v.y; P[o * 3 + 2] = _v.z
+          _v.fromBufferAttribute(gn, i).applyMatrix3(_nm).normalize()
+          N[o * 3] = _v.x; N[o * 3 + 1] = _v.y; N[o * 3 + 2] = _v.z
+          C[o * 3] = gc.getX(i) * e.c.r; C[o * 3 + 1] = gc.getY(i) * e.c.g; C[o * 3 + 2] = gc.getZ(i) * e.c.b
+          S[o] = gs.getX(i) * e.amp
+        }
+      }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
+      g.setAttribute('color', new THREE.BufferAttribute(C, 3))
+      g.setAttribute('sway', new THREE.BufferAttribute(S, 1))
+      const mesh = new THREE.Mesh(g, mat)
+      mesh.name = `${name}@${k}`
+      out.push(mesh)
     }
     return out
   }
@@ -211,12 +265,14 @@ export class Inst {
 export function makeChunkCuller(meshes: THREE.Object3D[]): (camera: THREE.Camera) => void {
   const cells = new Map<string, { box: THREE.Box3; list: THREE.Object3D[] }>()
   for (const m of meshes) {
-    const k = m.userData.cell as string | undefined
-    if (!k) continue
+    const cell = m.userData.cell as string | undefined
+    if (!cell) continue
+    const sz = m.userData.size as number
+    const k = `${sz}:${cell}`
     let c = cells.get(k)
     if (!c) {
-      const [cx, cz] = k.split(',').map(Number)
-      c = { box: new THREE.Box3(new THREE.Vector3(cx * CHUNK - 5, -1, cz * CHUNK - 5), new THREE.Vector3((cx + 1) * CHUNK + 5, 11, (cz + 1) * CHUNK + 5)), list: [] }
+      const [cx, cz] = cell.split(',').map(Number)
+      c = { box: new THREE.Box3(new THREE.Vector3(cx * sz - 5, -1, cz * sz - 5), new THREE.Vector3((cx + 1) * sz + 5, 11, (cz + 1) * sz + 5)), list: [] }
       cells.set(k, c)
     }
     c.list.push(m)

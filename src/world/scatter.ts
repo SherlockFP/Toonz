@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { Rng } from '../core/rng'
 import type { ProjectId } from '../data/types'
 import { ALL_COVERS, ALL_ROUTES, ALL_WATER, BIOME_LAYOUT, PLAZA, YARDS, biomeAt, segDist, walkable, type Circle, type CoverDef } from '../game/layout'
-import { Inst, merge, paintByNormal, part, wmat } from './gfx'
+import { Baker, Inst, merge, paintByNormal, part, wmat } from './gfx'
 import { CONNECTORS, X0, X1, Z0, Z1, allPathSegs } from './terrain'
 
 const ALL_P: { projects: ProjectId[] } = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap', 'porchSwing', 'bigBell'] }
@@ -67,9 +67,9 @@ function leaf(ax: number, ay: number, az: number, d: V3, len: number, wid: numbe
 function grassTuft(c1: string, c2: string, seed: number): THREE.BufferGeometry {
   const r = new Rng(seed)
   const parts: THREE.BufferGeometry[] = []
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 5; i++) {
     const a = r.range(0, 6.28), d = r.range(0, 0.28)
-    parts.push(blade(Math.cos(a) * d, Math.sin(a) * d, r.range(0.8, 1.45), r.range(0.1, 0.17), a + r.range(-0.6, 0.6), r.range(0.1, 0.42), c1, c2, 1.4))
+    parts.push(blade(Math.cos(a) * d, Math.sin(a) * d, r.range(0.8, 1.45), r.range(0.12, 0.2), a + r.range(-0.6, 0.6), r.range(0.1, 0.42), c1, c2, 1.4))
   }
   return merge(parts)
 }
@@ -77,31 +77,31 @@ function grassTuft(c1: string, c2: string, seed: number): THREE.BufferGeometry {
 function reedClump(): THREE.BufferGeometry {
   const r = new Rng(5)
   const parts: THREE.BufferGeometry[] = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 5; i++) {
     const a = r.range(0, 6.28), d = r.range(0.02, 0.22)
     const h = r.range(1.7, 2.3)
     const x = Math.cos(a) * d, z = Math.sin(a) * d
     const lx = Math.cos(a) * 0.12, lz = Math.sin(a) * 0.12
-    parts.push(part(new THREE.CylinderGeometry(0.025, 0.04, h, 4), '#3fbf88', { p: [x + lx / 2, h / 2, z + lz / 2], r: [lz * 0.5, 0, -lx * 0.5], top: '#b8f08a', y0: 0.2, y1: h, sway: 2.2 }))
-    if (i % 2 === 0) parts.push(part(new THREE.CylinderGeometry(0.075, 0.075, 0.38, 6), '#a0522d', { p: [x + lx, h - 0.28, z + lz], top: '#d0763a', y0: h - 0.5, y1: h - 0.1, sway: 2.2 }))
+    parts.push(part(new THREE.CylinderGeometry(0.025, 0.04, h, 3, 1, true), '#3fbf88', { p: [x + lx / 2, h / 2, z + lz / 2], r: [lz * 0.5, 0, -lx * 0.5], top: '#b8f08a', y0: 0.2, y1: h, sway: 2.2 }))
+    if (i % 2 === 0) parts.push(part(new THREE.CylinderGeometry(0.075, 0.075, 0.38, 5, 1, true), '#a0522d', { p: [x + lx, h - 0.28, z + lz], top: '#d0763a', y0: h - 0.5, y1: h - 0.1, sway: 2.2 }))
   }
-  for (let i = 0; i < 4; i++) parts.push(blade(0, 0, r.range(1.2, 1.8), 0.16, (i / 4) * 6.28 + r.range(-0.4, 0.4), r.range(0.3, 0.6), '#1e9c7c', '#8fe8a0', 2.2))
+  for (let i = 0; i < 3; i++) parts.push(blade(0, 0, r.range(1.2, 1.8), 0.16, (i / 3) * 6.28 + r.range(-0.4, 0.4), r.range(0.3, 0.6), '#1e9c7c', '#8fe8a0', 2.2))
   return merge(parts)
 }
 
 function fernClump(): THREE.BufferGeometry {
   const r = new Rng(9)
   const parts: THREE.BufferGeometry[] = []
-  const n = 10
+  const n = 8
   for (let i = 0; i < n; i++) {
     const yaw = (i / n) * 6.28 + r.range(-0.2, 0.2)
     const lift = r.range(0.55, 1.05)
     let x = 0, y = 0.05, z = 0
-    for (let k = 0; k < 4; k++) {
-      const pitch = lift - k * 0.38
+    for (let k = 0; k < 3; k++) {
+      const pitch = lift - k * 0.5
       const dir: V3 = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)]
-      const len = 0.5 - k * 0.06
-      parts.push(leaf(x, y, z, dir, len, 0.5 - k * 0.07, k % 2 ? '#1f8a55' : '#1a7a50', k % 2 ? '#9ff0a8' : '#7fe098', 1.4))
+      const len = 0.6 - k * 0.08
+      parts.push(leaf(x, y, z, dir, len, 0.55 - k * 0.1, k % 2 ? '#1f8a55' : '#1a7a50', k % 2 ? '#9ff0a8' : '#7fe098', 1.4))
       x += dir[0] * len; y += dir[1] * len; z += dir[2] * len
     }
   }
@@ -110,37 +110,35 @@ function fernClump(): THREE.BufferGeometry {
 
 export function oakGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = [
-    part(new THREE.CylinderGeometry(0.2, 0.36, 2.4, 6), '#8a5a3a', { p: [0, 1.2, 0], wob: 0.04, top: '#b0794a', y0: 0, y1: 2.4 }),
-    part(new THREE.ConeGeometry(0.5, 0.5, 6), '#8a5a3a', { p: [0, 0.2, 0] }),
+    part(new THREE.CylinderGeometry(0.2, 0.36, 2.4, 5, 1, true), '#8a5a3a', { p: [0, 1.2, 0], wob: 0.04, top: '#b0794a', y0: 0, y1: 2.4 }),
   ]
   const blobs: [number, number, number, number][] = [[0, 3.5, 0, 1.55], [-1.0, 3.0, 0.3, 1.2], [1.05, 3.1, -0.2, 1.25], [0.2, 4.3, 0.1, 1.15], [0.1, 3.1, 1.0, 1.1], [-0.2, 3.3, -1.0, 1.1]]
   blobs.forEach(([x, y, z, r], i) =>
-    ps.push(part(new THREE.IcosahedronGeometry(r, i < 2 ? 1 : 0), '#2fa84a', { p: [x, y, z], wob: 0.22, seed: i + 1, top: '#a4ee5c', y0: y - r * 0.7, y1: y + r, sway: 5 })),
+    ps.push(part(new THREE.IcosahedronGeometry(r * 1.06, 0), '#2fa84a', { p: [x, y, z], wob: 0.22, seed: i + 1, top: '#a4ee5c', y0: y - r * 0.7, y1: y + r, sway: 5 })),
   )
   return merge(ps)
 }
 
 function pineGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = [
-    part(new THREE.CylinderGeometry(0.28, 0.5, 2.2, 6), '#6b4a6a', { p: [0, 1.1, 0], wob: 0.04 }),
-    part(new THREE.ConeGeometry(0.9, 0.5, 6), '#6b4a6a', { p: [0, 0.15, 0] }),
+    part(new THREE.CylinderGeometry(0.28, 0.5, 2.2, 5, 1, true), '#6b4a6a', { p: [0, 1.1, 0], wob: 0.04 }),
   ]
   const tiers = [[1.9, 2.2, 1.9], [3.1, 1.75, 1.6], [4.3, 1.4, 1.35], [5.4, 1.05, 1.1], [6.4, 0.7, 0.9]]
   tiers.forEach(([y, r, h], i) =>
-    ps.push(part(new THREE.ConeGeometry(r, h, 7), i % 2 ? '#2a9a8c' : '#4f6fd0', { p: [0, y + h / 2, 0], wob: 0.12, seed: i, top: i % 2 ? '#8ff0c8' : '#b0a0ff', y0: y, y1: y + h, sway: 7 })),
+    ps.push(part(new THREE.ConeGeometry(r, h, 7, 1, true), i % 2 ? '#2a9a8c' : '#4f6fd0', { p: [0, y + h / 2, 0], wob: 0.12, seed: i, top: i % 2 ? '#8ff0c8' : '#b0a0ff', y0: y, y1: y + h, sway: 7 })),
   )
-  ps.push(part(new THREE.OctahedronGeometry(0.22), '#ffe26b', { p: [0, 7.2, 0] }))
+  ps.push(part(new THREE.TetrahedronGeometry(0.28), '#ffe26b', { p: [0, 7.2, 0] }))
   return merge(ps)
 }
 
 function willowGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = [
-    part(new THREE.CylinderGeometry(0.3, 0.5, 2.6, 6), '#7a5a48', { p: [0, 1.3, 0], r: [0, 0, 0.12], wob: 0.06 }),
+    part(new THREE.CylinderGeometry(0.3, 0.5, 2.6, 5, 1, true), '#7a5a48', { p: [0, 1.3, 0], r: [0, 0, 0.12], wob: 0.06 }),
     part(new THREE.IcosahedronGeometry(2.0, 1), '#4fc47a', { p: [0, 3.4, 0], s: [1, 0.62, 1], wob: 0.2, top: '#a8f0a0', y0: 2.8, y1: 4.5, sway: 5 }),
   ]
   const r = new Rng(21)
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * 6.28 + r.range(-0.1, 0.1)
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * 6.28 + r.range(-0.1, 0.1)
     const rad = r.range(1.5, 2.1)
     ps.push(leaf(Math.cos(a) * rad, 3.2, Math.sin(a) * rad, [Math.cos(a) * 0.15, -1, Math.sin(a) * 0.15], r.range(2.2, 3.0), 0.34, '#9be8a8', '#3fb882', 3.4))
   }
@@ -149,27 +147,26 @@ function willowGeo(): THREE.BufferGeometry {
 
 function bentShrubGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = [
-    part(new THREE.CylinderGeometry(0.1, 0.2, 1.5, 5), '#8a4a3a', { p: [0.35, 0.7, 0], r: [0, 0, -0.5], wob: 0.05 }),
-    part(new THREE.CylinderGeometry(0.06, 0.1, 0.9, 5), '#8a4a3a', { p: [0.95, 1.4, 0.1], r: [0, 0, -1.1] }),
+    part(new THREE.CylinderGeometry(0.1, 0.2, 1.5, 4, 1, true), '#8a4a3a', { p: [0.35, 0.7, 0], r: [0, 0, -0.5], wob: 0.05 }),
   ]
-  const bl: [number, number, number, number, string][] = [[1.0, 1.4, 0, 0.62, '#ffb02e'], [1.5, 1.35, 0.2, 0.5, '#ff7f3f'], [0.6, 1.1, -0.25, 0.45, '#ffd04a'], [1.3, 1.15, -0.2, 0.42, '#ff9a3a']]
+  const bl: [number, number, number, number, string][] = [[1.0, 1.4, 0, 0.7, '#ffb02e'], [1.55, 1.3, 0.2, 0.52, '#ff7f3f'], [0.6, 1.1, -0.25, 0.5, '#ffd04a']]
   bl.forEach(([x, y, z, r, c], i) => ps.push(part(new THREE.IcosahedronGeometry(r, 0), c, { p: [x, y, z], wob: 0.1, seed: i, top: '#ffe27a', y0: y - r, y1: y + r, sway: 1.8 })))
   return merge(ps)
 }
 
 function bushGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = []
-  const bl: [number, number, number, number][] = [[0, 0.55, 0, 0.75], [-0.6, 0.4, 0.2, 0.55], [0.6, 0.42, -0.1, 0.58], [0.1, 0.45, 0.55, 0.5]]
+  const bl: [number, number, number, number][] = [[0, 0.55, 0, 0.8], [-0.6, 0.4, 0.2, 0.58], [0.6, 0.42, -0.1, 0.6]]
   bl.forEach(([x, y, z, r], i) => ps.push(part(new THREE.IcosahedronGeometry(r, 0), '#2aa05a', { p: [x, y, z], wob: 0.14, seed: i + 3, top: '#9bec62', y0: y - r * 0.6, y1: y + r, sway: 1.4 })))
-  for (const [x, y, z] of [[0.2, 0.95, 0.5], [-0.5, 0.75, 0.55], [0.7, 0.8, 0.3], [0, 1.15, -0.2]]) ps.push(part(new THREE.OctahedronGeometry(0.085), '#ff4d6d', { p: [x, y, z] }))
+  for (const [x, y, z] of [[0.2, 0.95, 0.5], [-0.5, 0.75, 0.55], [0.7, 0.8, 0.3]]) ps.push(part(new THREE.TetrahedronGeometry(0.11), '#ff4d6d', { p: [x, y, z] }))
   return merge(ps)
 }
 
-function rockGeo(mossy: boolean): THREE.BufferGeometry {
-  const g = part(new THREE.IcosahedronGeometry(1, 1), mossy ? '#a7a3cc' : '#e0785a', { s: [1, 0.82, 0.95], p: [0, 0.35, 0], wob: 0.22, seed: mossy ? 2 : 6, top: mossy ? '#cfcbe8' : '#ffb48a', y0: 0, y1: 1.1 })
+function rockGeo(mossy: boolean, detail: number): THREE.BufferGeometry {
+  const g = part(new THREE.IcosahedronGeometry(1, detail), mossy ? '#a7a3cc' : '#a05f84', { s: [1, 0.82, 0.95], p: [0, 0.35, 0], wob: 0.22, seed: mossy ? 2 : 6, top: mossy ? '#cfcbe8' : '#e8a69c', y0: 0, y1: 1.1 })
   paintByNormal(g, (ny, _y, base) => {
-    if (ny > 0.55) return mossy ? new THREE.Color('#79d85f') : new THREE.Color('#ffd9a8')
-    if (ny < 0.15) return base.multiplyScalar(0.82).lerp(new THREE.Color(mossy ? '#6a58b8' : '#a8483a'), 0.25)
+    if (ny > 0.55) return mossy ? new THREE.Color('#79d85f') : new THREE.Color('#f6c6a8')
+    if (ny < 0.15) return base.multiplyScalar(0.82).lerp(new THREE.Color(mossy ? '#6a58b8' : '#43307a'), mossy ? 0.25 : 0.5)
     return null
   })
   return g
@@ -177,8 +174,8 @@ function rockGeo(mossy: boolean): THREE.BufferGeometry {
 
 function stumpGeo(): THREE.BufferGeometry {
   return merge([
-    part(new THREE.CylinderGeometry(0.85, 1.0, 0.8, 9), '#8a5a3a', { p: [0, 0.4, 0], wob: 0.06, top: '#b98552', y0: 0, y1: 0.8 }),
-    part(new THREE.CylinderGeometry(0.78, 0.78, 0.06, 9), '#f0cf90', { p: [0, 0.82, 0] }),
+    part(new THREE.CylinderGeometry(0.85, 1.0, 0.8, 7), '#8a5a3a', { p: [0, 0.4, 0], wob: 0.06, top: '#b98552', y0: 0, y1: 0.8 }),
+    part(new THREE.CylinderGeometry(0.78, 0.78, 0.06, 7), '#f0cf90', { p: [0, 0.82, 0] }),
     part(new THREE.TorusGeometry(0.5, 0.03, 4, 12), '#c99a5a', { p: [0, 0.86, 0], r: [Math.PI / 2, 0, 0] }),
     part(new THREE.TorusGeometry(0.25, 0.03, 4, 10), '#c99a5a', { p: [0, 0.86, 0], r: [Math.PI / 2, 0, 0] }),
     part(new THREE.SphereGeometry(0.2, 6, 4, 0, 6.28, 0, 1.6), '#ff7a3a', { p: [0.8, 0.45, 0.4], s: [1, 0.6, 1] }),
@@ -190,25 +187,25 @@ function crystalGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = []
   const spec: [number, number, number, number, number, number][] = [[0, 0, 0.3, 1.5, 0, 0], [0.4, 0.1, 0.2, 1.0, 0.3, 0.4], [-0.35, 0.1, 0.22, 0.9, -0.3, -0.5], [0.1, -0.3, 0.17, 0.7, 0.5, 0.1]]
   spec.forEach(([x, z, r, h, rx, rz], i) => {
-    ps.push(part(new THREE.CylinderGeometry(r * 0.55, r, h * 0.7, 6), '#ffffff', { p: [x, h * 0.35, z], r: [rx, 0, rz], top: '#ffffff', y0: 0, y1: 1 }))
-    ps.push(part(new THREE.ConeGeometry(r * 0.55, h * 0.45, 6), '#ffffff', { p: [x - Math.sin(rz) * h * 0.55, h * 0.7 + h * 0.2 * Math.cos(rx), z + Math.sin(rx) * h * 0.55], r: [rx, 0, rz], seed: i }))
+    ps.push(part(new THREE.CylinderGeometry(r * 0.55, r, h * 0.7, 5, 1, true), '#ffffff', { p: [x, h * 0.35, z], r: [rx, 0, rz], top: '#ffffff', y0: 0, y1: 1 }))
+    ps.push(part(new THREE.ConeGeometry(r * 0.55, h * 0.45, 5, 1, true), '#ffffff', { p: [x - Math.sin(rz) * h * 0.55, h * 0.7 + h * 0.2 * Math.cos(rx), z + Math.sin(rx) * h * 0.55], r: [rx, 0, rz], seed: i }))
   })
   return merge(ps)
 }
 
 function flowerGeo(): THREE.BufferGeometry {
   return merge([
-    part(new THREE.CylinderGeometry(0.02, 0.025, 0.5, 3, 1, true), '#3fb04a', { p: [0, 0.25, 0], sway: 0.55 }),
-    part(new THREE.CircleGeometry(0.17, 6), '#ffffff', { p: [0, 0.52, 0], r: [-Math.PI / 2 + 0.55, 0, 0], sway: 0.55 }),
-    part(new THREE.CircleGeometry(0.075, 4), '#ffd23f', { p: [0, 0.525, 0.015], r: [-Math.PI / 2 + 0.55, 0, 0], sway: 0.55 }),
+    part(new THREE.PlaneGeometry(0.04, 0.5), '#3fb04a', { p: [0, 0.25, 0], sway: 0.55 }),
+    part(new THREE.CircleGeometry(0.17, 5), '#ffffff', { p: [0, 0.52, 0], r: [-Math.PI / 2 + 0.55, 0, 0], sway: 0.55 }),
+    part(new THREE.CircleGeometry(0.075, 3), '#ffd23f', { p: [0, 0.525, 0.015], r: [-Math.PI / 2 + 0.55, 0, 0], sway: 0.55 }),
   ])
 }
 
 function cloverGeo(): THREE.BufferGeometry {
-  const ps: THREE.BufferGeometry[] = [part(new THREE.CylinderGeometry(0.015, 0.02, 0.4, 3, 1, true), '#3fb04a', { p: [0, 0.2, 0], sway: 0.5 })]
+  const ps: THREE.BufferGeometry[] = [part(new THREE.PlaneGeometry(0.03, 0.4), '#3fb04a', { p: [0, 0.2, 0], sway: 0.5 })]
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * 6.28
-    ps.push(part(new THREE.CircleGeometry(0.27, 6), '#3fd85a', {
+    ps.push(part(new THREE.CircleGeometry(0.27, 4), '#3fd85a', {
       p: [Math.sin(a) * 0.26, 0.38, Math.cos(a) * 0.26], r: [-Math.PI / 2 + Math.cos(a) * 0.3, a, -Math.sin(a) * 0.3], top: '#8dfc7a', y0: 0.3, y1: 0.5, sway: 0.5,
     }))
   }
@@ -217,10 +214,10 @@ function cloverGeo(): THREE.BufferGeometry {
 
 function mushroomGeo(cap: string, capTop: string, spot: string): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = [
-    part(new THREE.CylinderGeometry(0.06, 0.09, 0.26, 6), '#fff0d0', { p: [0, 0.13, 0] }),
-    part(new THREE.SphereGeometry(0.22, 7, 3, 0, 6.28, 0, Math.PI / 2), cap, { p: [0, 0.24, 0], s: [1, 0.8, 1], top: capTop, y0: 0.24, y1: 0.42 }),
+    part(new THREE.CylinderGeometry(0.06, 0.09, 0.26, 5, 1, true), '#fff0d0', { p: [0, 0.13, 0] }),
+    part(new THREE.SphereGeometry(0.22, 6, 2, 0, 6.28, 0, Math.PI / 2), cap, { p: [0, 0.24, 0], s: [1, 0.8, 1], top: capTop, y0: 0.24, y1: 0.42 }),
   ]
-  for (const [x, z] of [[0.08, 0.1], [-0.1, 0.05], [0.0, -0.12], [0.12, -0.04]]) ps.push(part(new THREE.OctahedronGeometry(0.045), spot, { p: [x, 0.38 - (x * x + z * z) * 1.6, z] }))
+  for (const [x, z] of [[0.08, 0.1], [-0.1, 0.05], [0.02, -0.12]]) ps.push(part(new THREE.TetrahedronGeometry(0.06), spot, { p: [x, 0.38 - (x * x + z * z) * 1.6, z] }))
   return merge(ps)
 }
 
@@ -273,14 +270,14 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
   }
 
   // ---- geometry + materials
-  const swayMat = (amp: number, side = THREE.FrontSide as THREE.Side, lift = 0.2) => wmat({ sway: amp, side, lift })
-  const grassMat = swayMat(0.16, THREE.DoubleSide, 0.28)
   const tuftG = grassTuft('#2c9a45', '#a6f25c', 11)
   const tuftGold = grassTuft('#b3922f', '#ffe27a', 12)
   const reedG = reedClump()
   const fernG = fernClump()
-  const oak = new Inst(), pine = new Inst(), willow = new Inst(), shrub = new Inst(), bush = new Inst()
-  const rockA = new Inst(), rockB = new Inst(), stump = new Inst(), crystal = new Inst()
+  // big canopies stay instanced (finer cells = tighter culling); everything small is baked per cell
+  const oak = new Inst(40), pine = new Inst(40), willow = new Inst(40), shrub = new Inst(), bush = new Inst()
+  const rockAh = new Inst(), rockAl = new Inst(), rockBh = new Inst(), rockBl = new Inst(), stump = new Inst(), crystal = new Inst()
+  const rock = (dry: boolean, s: number) => (dry ? (s >= 1 ? rockBh : rockBl) : s >= 1 ? rockAh : rockAl)
   const tuft = new Inst(), tuftD = new Inst(), reed = new Inst(), fern = new Inst()
   const flower = new Inst(), clover = new Inst(), mushR = new Inst(), mushV = new Inst()
 
@@ -296,7 +293,7 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
     if (c.hides) {
       const area = Math.PI * c.r * c.r
       if (c.kind === 'grass') {
-        const n = Math.round(area * 2.6 * dens)
+        const n = Math.round(area * 2.0 * dens)
         const into = b === 'bluffs' ? tuftD : tuft
         for (let i = 0; i < n; i++) {
           const a = rng.range(0, 6.28), d = Math.sqrt(rng.next()) * c.r * 1.02
@@ -323,7 +320,7 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
     switch (c.kind) {
       case 'rock': {
         const dry = b === 'bluffs'
-        ;(dry ? rockB : rockA).add(c.x, -0.15 * c.r, c.z, rng.range(0, 6.28), c.r * 1.02, c.r * 1.05, c.r * 0.98, tint('#ffffff', 0.05))
+        rock(dry, c.r).add(c.x, -0.15 * c.r, c.z, rng.range(0, 6.28), c.r * 1.02, c.r * 1.05, c.r * 0.98, tint('#ffffff', 0.05))
         break
       }
       case 'tree': {
@@ -377,12 +374,12 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
       if (rng.next() > 0.5) return
       if (!solidClear(x, z, 2.4)) return
       const s = rng.range(1.0, 2.4)
-      rockB.add(x, -0.2 * s, z, rng.range(0, 6.28), s * rng.range(0.9, 1.4), s * rng.range(0.9, 1.5), s, tint('#ffffff', 0.1))
+      rockBh.add(x, -0.2 * s, z, rng.range(0, 6.28), s * rng.range(0.9, 1.4), s * rng.range(0.9, 1.5), s, tint('#ffffff', 0.1))
     }
   })
   // bluffs shrubs + crystals, woods crystals
   grid(7.0, (x, z, _n, b) => {
-    if (b !== 'bluffs' || rng.next() > 0.6) return
+    if (b !== 'bluffs' || rng.next() > 0.5) return
     if (!solidClear(x, z, 1.4)) return
     const s = rng.range(0.9, 1.5)
     shrub.add(x, 0, z, rng.range(0, 6.28), s, s, s, tint('#ffffff', 0.1))
@@ -396,16 +393,16 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
   // bushes, rocks, ferns, mushrooms
   grid(4.6, (x, z, n, b) => {
     if (b === 'bluffs') return
-    if (rng.next() > 0.32 + 0.12 * n) return
+    if (rng.next() > 0.26 + 0.1 * n) return
     if (!solidClear(x, z, 1.1)) return
     const s = rng.range(0.7, 1.4)
     bush.add(x, 0, z, rng.range(0, 6.28), s, s * rng.range(0.85, 1.2), s, tint(b === 'woods' ? '#b8f0d8' : '#ffffff', 0.12))
   })
   grid(6.0, (x, z, _n, b) => {
-    if (rng.next() > (b === 'bluffs' ? 0.55 : 0.28)) return
+    if (rng.next() > (b === 'bluffs' ? 0.5 : 0.26)) return
     if (!solidClear(x, z, 0.9)) return
     const s = rng.range(0.3, b === 'bluffs' ? 1.1 : 0.8)
-    ;(b === 'bluffs' ? rockB : rockA).add(x, -0.12 * s, z, rng.range(0, 6.28), s * rng.range(1, 1.5), s, s, tint('#ffffff', 0.1))
+    rock(b === 'bluffs', s).add(x, -0.12 * s, z, rng.range(0, 6.28), s * rng.range(1, 1.5), s, s, tint('#ffffff', 0.1))
   })
   grid(3.6, (x, z, n, b) => {
     if (b !== 'woods' || rng.next() > 0.5 + 0.2 * n) return
@@ -454,7 +451,7 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
     woods: ['#d9b3ff', '#8fd0ff', '#ffffff', '#ff8fd0'],
     bluffs: ['#ff8a5c', '#ffd23f', '#ff6fae'],
   }
-  grid(3.2, (x, z, n, b) => {
+  grid(3.8, (x, z, n, b) => {
     const p = b === 'bluffs' ? 0.15 : b === 'woods' ? 0.3 : 0.5 + 0.2 * n
     if (rng.next() > p || !lowClear(x, z, 0.35)) return
     const k = rng.int(2, 4)
@@ -465,7 +462,7 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
     }
   })
   grid(4.2, (x, z, _n, b) => {
-    if (b === 'bluffs' || b === 'woods' || rng.next() > 0.4 || !lowClear(x, z, 0.4)) return
+    if (b === 'bluffs' || b === 'woods' || rng.next() > 0.3 || !lowClear(x, z, 0.4)) return
     const k = rng.int(1, 3)
     for (let i = 0; i < k; i++) {
       const s = rng.range(0.9, 1.7)
@@ -478,20 +475,25 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
   add(oak.build(oakGeo(), wmat({ sway: 0.07, lift: 0.22 }), 'oaks'))
   add(pine.build(pineGeo(), wmat({ sway: 0.05, lift: 0.26 }), 'pines'))
   add(willow.build(willowGeo(), wmat({ sway: 0.14, side: THREE.DoubleSide, lift: 0.22 }), 'willows'))
-  add(shrub.build(bentShrubGeo(), wmat({ sway: 0.08, lift: 0.26 }), 'shrubs'))
-  add(bush.build(bushGeo(), wmat({ sway: 0.05, lift: 0.22 }), 'bushes'))
-  add(rockA.build(rockGeo(true), wmat({ lift: 0.2 }), 'rocksA'))
-  add(rockB.build(rockGeo(false), wmat({ lift: 0.22 }), 'rocksB'))
-  add(stump.build(stumpGeo(), wmat({ lift: 0.2 }), 'stumps'))
-  add(crystal.build(crystalGeo(), wmat({ lift: 0.55 }), 'crystals'))
-  add(tuft.build(tuftG, grassMat, 'grass'))
-  add(tuftD.build(tuftGold, grassMat, 'grassDry'))
-  add(reed.build(reedG, swayMat(0.1, THREE.DoubleSide, 0.28), 'reeds'))
-  add(fern.build(fernG, swayMat(0.1, THREE.DoubleSide, 0.28), 'ferns'))
-  add(flower.build(flowerGeo(), swayMat(0.08, THREE.DoubleSide, 0.32), 'flowers'))
-  add(clover.build(cloverGeo(), swayMat(0.06, THREE.DoubleSide, 0.28), 'clovers'))
-  add(mushR.build(mushroomGeo('#ff4d4d', '#ff8a5c', '#fff6e0'), wmat({ lift: 0.3 }), 'mushrooms'))
-  add(mushV.build(mushroomGeo('#a45bff', '#ff8fe0', '#d6fbff'), wmat({ lift: 0.7 }), 'glowshrooms'))
+  const plain = new Baker(), glow = new Baker()
+  plain.add(shrub, bentShrubGeo(), 0.08)
+  plain.add(bush, bushGeo(), 0.05)
+  plain.add(rockAh, rockGeo(true, 1))
+  plain.add(rockAl, rockGeo(true, 0))
+  plain.add(rockBh, rockGeo(false, 1))
+  plain.add(rockBl, rockGeo(false, 0))
+  plain.add(stump, stumpGeo())
+  plain.add(tuft, tuftG, 0.16)
+  plain.add(tuftD, tuftGold, 0.16)
+  plain.add(reed, reedG, 0.1)
+  plain.add(fern, fernG, 0.1)
+  plain.add(flower, flowerGeo(), 0.08)
+  plain.add(clover, cloverGeo(), 0.06)
+  plain.add(mushR, mushroomGeo('#ff4d4d', '#ff8a5c', '#fff6e0'))
+  glow.add(crystal, crystalGeo())
+  glow.add(mushV, mushroomGeo('#a45bff', '#ff8fe0', '#d6fbff'))
+  add(plain.build(wmat({ sway: 1, side: THREE.DoubleSide, lift: 0.27, baked: true }), 'plants'))
+  add(glow.build(wmat({ sway: 1, side: THREE.DoubleSide, lift: 0.6, baked: true }), 'glowy'))
   void ALL_ROUTES
   return out
 }

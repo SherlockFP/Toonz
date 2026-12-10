@@ -1,0 +1,206 @@
+// Chase fairness: a deterministic headless re-run of the guardian chase maths (see src/entities/guardian.ts, player.ts).
+// Prints a table; asserts only sanity, so retuning data never makes it brittle.
+import { describe, expect, it } from 'vitest'
+import { GUARDIANS } from '../src/data/creatures'
+import { MOVE } from '../src/data/economy'
+import type { GuardianDef } from '../src/data/types'
+import { effectiveRange, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
+import { BIOME_LAYOUT, lineOfSight, moveWithin, type Access, type Pt } from '../src/game/layout'
+
+const DT = 1 / 60
+const KEEPER_GAP = 0.9
+const BODY_RAD = 0.9
+const CHASED_CARRY = 0.9 // player.ts
+const ACCESS: Access = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap'], rival: true }
+const ANGLES = 13 // guardian starts in the rear half-plane (-90..90 deg step 15) relative to the flee direction; a guardian ahead is a sidestep, not a race
+const MAX_T = 45
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
+
+type Route = 'exposed' | 'covered'
+interface Scenario { route: Route; berry: boolean }
+interface Result { caught: boolean; t: number }
+
+/** nest -> straight to the route's field end -> back along the route to the fork */
+function pathFor(def: GuardianDef, route: Route): Pt[] {
+  const b = BIOME_LAYOUT[def.biome]
+  const r = b.routes.find((x) => x.exposed === (route === 'exposed') && !x.requires)!
+  return [b.nest, ...[...r.points].reverse()]
+}
+
+function pointAt(path: Pt[], s: number): { p: Pt; dir: Pt } {
+  let left = s
+  for (let i = 0; i < path.length - 1; i++) {
+    const l = dist(path[i], path[i + 1])
+    const dx = (path[i + 1].x - path[i].x) / l
+    const dz = (path[i + 1].z - path[i].z) / l
+    if (left <= l || i === path.length - 2) return { p: { x: path[i].x + dx * left, z: path[i].z + dz * left }, dir: { x: dx, z: dz } }
+    left -= l
+  }
+  throw new Error('unreachable')
+}
+
+function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, catchR: number): Result | null {
+  const b = BIOME_LAYOUT[def.biome]
+  const nest = b.nest
+  const path = pathFor(def, sc.route)
+  const behind = Math.atan2(path[0].z - path[1].z, path[0].x - path[1].x) + offset
+  const g = { x: nest.x + Math.cos(behind) * d0, z: nest.z + Math.sin(behind) * d0, facing: 0 }
+  const range = effectiveRange(def, 'day')
+  g.facing = yawOf(nest.x - g.x, nest.z - g.z)
+  let state: 'notice' | 'chase' | 'distracted' | 'return' = 'notice'
+  let notice = 0
+  let s = 0
+  let noLos = 0
+  let wind = 0
+  let recover = 0
+  let dash = 0
+  let dashing = false
+  let eat = 0
+  let travel = 0
+  let eatAt: Pt = nest
+  let berryLands = -1
+  let berryAt: Pt = nest
+  let berryThrown = false
+  let player: Pt = { x: nest.x, z: nest.z }
+  let chased = false
+
+  for (let t = 0; t < MAX_T; t += DT) {
+    // ---- player: runs the route at a fixed speed (a seen runner never gets to sneak)
+    const spd = MOVE.run * (chased ? CHASED_CARRY : MOVE.carryFactor)
+    s += spd * DT
+    const pa = pointAt(path, s)
+    player = pa.p
+    if (sc.berry && !berryThrown && t >= 1) {
+      berryThrown = true
+      let at: Pt = { x: player.x + pa.dir.x * 6, z: player.z + pa.dir.z * 6 }
+      if (dist(nest, at) < MOVE.berryThrowRange) at = nest
+      berryAt = at
+      berryLands = t + 0.6
+    }
+    if (berryLands >= 0 && t >= berryLands) {
+      berryLands = -1
+      if (dist(g, berryAt) <= 10) {
+        const dn = dist(berryAt, nest)
+        const lim = def.leash * 0.8
+        eatAt = dn > lim ? { x: nest.x + ((berryAt.x - nest.x) / dn) * lim, z: nest.z + ((berryAt.z - nest.z) / dn) * lim } : berryAt
+        state = 'distracted'
+        notice = 0
+        travel = 3.5
+        eat = MOVE.berryDistractSeconds
+        dashing = false
+        chased = false
+      }
+    }
+    const pd = dist(g, player)
+    const walkTo = (tx: number, tz: number, v: number, turn: number) => {
+      const dx = tx - g.x
+      const dz = tz - g.z
+      const d = Math.hypot(dx, dz)
+      if (d < 0.05) return d
+      g.facing = turnToward(g.facing, yawOf(dx, dz), turn * DT)
+      const step = Math.min(v * DT, d)
+      const p = moveWithin(g, (dx / d) * step, (dz / d) * step, ACCESS, BODY_RAD)
+      const moved = Math.hypot(p.x - g.x, p.z - g.z)
+      g.x = p.x
+      g.z = p.z
+      const kd = dist(g, player)
+      if (kd < KEEPER_GAP) {
+        const ux = kd > 0.001 ? (g.x - player.x) / kd : 1
+        const uz = kd > 0.001 ? (g.z - player.z) / kd : 0
+        g.x = player.x + ux * KEEPER_GAP
+        g.z = player.z + uz * KEEPER_GAP
+      }
+      return d - moved
+    }
+
+    // ---- guardian
+    if (state === 'notice' || state === 'return') {
+      const seen = dist(player, nest) <= def.leash && visibleGeom(g, g.facing, player, range, def.viewAngleDeg, false) && lineOfSight(g.x, g.z, player.x, player.z)
+      if (seen) {
+        state = 'notice'
+        notice = stepNotice(notice, DT, true, noticeRate(def.noticeSeconds, 0, true, pd, range))
+        g.facing = turnToward(g.facing, yawOf(player.x - g.x, player.z - g.z), 6 * DT)
+        if (notice >= 1) {
+          state = 'chase'
+          chased = true
+          noLos = 0
+          wind = def.trait === 'charger' ? 0.4 : 0
+        }
+      } else {
+        notice = stepNotice(notice, DT, false, 0)
+        if (notice <= 0 && (state === 'notice' || dist(player, nest) > def.leash)) return { caught: false, t } // never noticed / re-notice impossible
+      }
+    } else if (state === 'chase') {
+      if (pd < catchR) return { caught: true, t }
+      if (dist(player, nest) > def.leash || dist(g, nest) > def.leash * 1.15) return { caught: false, t }
+      if (lineOfSight(g.x, g.z, player.x, player.z)) noLos = 0
+      else if ((noLos += DT) > 1.5) return { caught: false, t }
+      if (def.trait !== 'charger') walkTo(player.x, player.z, def.speed, 7)
+      else if (recover > 0) { if ((recover -= DT) <= 0) wind = 0.4 }
+      else if (wind > 0) {
+        g.facing = turnToward(g.facing, yawOf(player.x - g.x, player.z - g.z), 8 * DT)
+        if ((wind -= DT) <= 0) { dashing = true; dash = Math.min(pd + 5, 16) }
+      } else if (dashing) {
+        g.facing = turnToward(g.facing, yawOf(player.x - g.x, player.z - g.z), 0.9 * DT)
+        const step = def.speed * DT
+        const p = moveWithin(g, -Math.sin(g.facing) * step, -Math.cos(g.facing) * step, ACCESS, BODY_RAD)
+        const moved = Math.hypot(p.x - g.x, p.z - g.z)
+        g.x = p.x
+        g.z = p.z
+        dash -= moved
+        if (dash <= 0 || moved < step * 0.3) { dashing = false; recover = 0.9 }
+      } else wind = 0.4
+    } else if (state === 'distracted') {
+      if (travel > 0) {
+        travel -= DT
+        if (walkTo(eatAt.x, eatAt.z, Math.max(4, def.speed * 0.8), 6) < 1.4) travel = 0
+      } else if ((eat -= DT) <= 0) { state = 'return'; notice = 0 }
+    }
+    if (dist(player, nest) > def.leash + 3 && state !== 'chase') return { caught: false, t }
+  }
+  return { caught: false, t: MAX_T }
+}
+
+const SCENARIOS: Record<string, Scenario> = {
+  'exposed run': { route: 'exposed', berry: false },
+  'covered run': { route: 'covered', berry: false },
+  'exposed+berry': { route: 'exposed', berry: true },
+  'covered+berry': { route: 'covered', berry: true },
+}
+
+/** shipped values from src/entities/guardian.ts, and the recommended pair (see the report for why) */
+const SHIPPED = { catchR: 1.0, speed: {} as Record<string, number> }
+const RECOMMENDED = { catchR: 1.3, speed: { motherClover: 8.0, oldPondmaw: 10.0, hushwing: 7.9, grumbleram: 12.5 } as Record<string, number> }
+
+function table(title: string, cfg: { catchR: number; speed: Record<string, number> }): string[] {
+  const lines = [`${title}: catch radius ${cfg.catchR}, carry ${(MOVE.run * MOVE.carryFactor).toFixed(2)} m/s (chased ${(MOVE.run * CHASED_CARRY).toFixed(2)}), ${ANGLES} rear-half bearings, catch% / mean seconds to resolution`]
+  lines.push('guardian        spd leash | D | ' + Object.keys(SCENARIOS).join(' | '))
+  for (const base of GUARDIANS) {
+    const def = { ...base, speed: cfg.speed[base.id] ?? base.speed }
+    for (const d0 of [3, 5, 8]) {
+      const cells = Object.values(SCENARIOS).map((sc) => {
+        let caught = 0
+        let n = 0
+        let tt = 0
+        for (let i = 0; i < ANGLES; i++) {
+          const r = simulate(def, d0, ((i - (ANGLES - 1) / 2) * Math.PI) / 12, sc, cfg.catchR)
+          if (!r) continue
+          n++
+          if (r.caught) caught++
+          tt += r.t
+        }
+        return `${String(Math.round((100 * caught) / Math.max(1, n))).padStart(3)}% ${(tt / Math.max(1, n)).toFixed(1).padStart(4)}s`
+      })
+      lines.push(`${def.id.padEnd(14)} ${def.speed.toFixed(1).padStart(4)} ${String(def.leash).padStart(4)}  | ${d0} | ${cells.join(' | ')}`)
+    }
+  }
+  return lines
+}
+
+describe('chase fairness', () => {
+  it('prints catch rates per guardian, start distance and route', () => {
+    const out = [...table('SHIPPED', SHIPPED), '', ...table('RECOMMENDED', RECOMMENDED)]
+    console.log(['', ...out].join(String.fromCharCode(10)))
+    expect(out.length).toBeGreaterThan(20)
+  }, 60000)
+})

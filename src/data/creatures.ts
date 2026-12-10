@@ -71,12 +71,12 @@ export const CREATURES: CreatureDef[] = [
 export const CREATURE_BY_ID: Record<string, CreatureDef> = Object.fromEntries(CREATURES.map((c) => [c.id, c]))
 
 export const GUARDIANS: GuardianDef[] = [
-  { id: 'motherClover', name: 'Mother Clover', biome: 'meadow', speed: 7.3, viewRange: 11, viewAngleDeg: 100,
+  { id: 'motherClover', name: 'Mother Clover', biome: 'meadow', speed: 8.0, viewRange: 11, viewAngleDeg: 100,
     noticeSeconds: 0.8, napSeconds: [5, 9], napEvery: [8, 14], leash: 25, trait: 'drowsy',
     quirk: 'Counts her eggs out loud. Loses count at four, starts again.',
     look: { body: 'blob', size: 3.2, colors: { main: '#ffffff', belly: '#ffe3ec', accent: '#ff8a3d' }, eyes: 'sleepy', legs: 2,
       extras: ['beak', 'wool', 'cloverSprig'], gait: 'waddle' } },
-  { id: 'oldPondmaw', name: 'Old Pondmaw', biome: 'marsh', speed: 7.6, viewRange: 16, viewAngleDeg: 80,
+  { id: 'oldPondmaw', name: 'Old Pondmaw', biome: 'marsh', speed: 10.0, viewRange: 16, viewAngleDeg: 80,
     noticeSeconds: 0.75, napSeconds: [4, 7], napEvery: [12, 18], leash: 24, trait: 'farsighted',
     quirk: 'Has worn the same lily pad hat for eleven summers. It has a name. He will not say it.',
     look: { body: 'blob', size: 3.4, colors: { main: '#2bb5a0', belly: '#e9ffd1', accent: '#ff6fae' }, eyes: 'sleepy', legs: 4,
@@ -86,7 +86,7 @@ export const GUARDIANS: GuardianDef[] = [
     quirk: 'Sleeps all day and still says she was "resting her eyes".',
     look: { body: 'egg', size: 3.4, colors: { main: '#8e44ec', belly: '#f3e1ff', accent: '#1fbf6a' }, eyes: 'big', legs: 2,
       extras: ['featherTufts', 'needleCape', 'beak'], gait: 'waddle' } },
-  { id: 'grumbleram', name: 'Grumbleram', biome: 'bluffs', speed: 9.5, viewRange: 14, viewAngleDeg: 90,
+  { id: 'grumbleram', name: 'Grumbleram', biome: 'bluffs', speed: 12.5, viewRange: 14, viewAngleDeg: 90,
     noticeSeconds: 0.75, napSeconds: [3, 6], napEvery: [14, 20], leash: 26, trait: 'charger',
     quirk: 'Charges in perfectly straight lines and apologises to every rock he meets.',
     look: { body: 'blob', size: 3.4, colors: { main: '#6b7fa8', belly: '#e8ecf7', accent: '#ff6b35' }, ears: 'floppy', eyes: 'sleepy', legs: 4,

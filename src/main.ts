@@ -1,5 +1,8 @@
 import './style.css'
 import { startGame } from './game/Game'
+import { registerSW } from './pwa'
+
+registerSW()
 
 // Block pinch-zoom / double-tap zoom / pull-to-refresh on mobile browsers.
 document.addEventListener('gesturestart', (e) => e.preventDefault())

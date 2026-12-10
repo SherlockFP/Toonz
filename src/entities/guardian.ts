@@ -17,7 +17,7 @@ export interface Guardians extends System { agents: GuardianAgent[] }
 
 const TAU = Math.PI * 2
 const PATROL_SPEED = 1.7
-const CATCH_RANGE = 1.0
+const CATCH_RANGE = 1.3 // > KEEPER_GAP + one frame of carry run, else a guardian right behind never catches
 const BODY_RAD = 0.9
 const KEEPER_GAP = 0.9 // < CATCH_RANGE so a chasing guardian can still catch
 const SENSING: readonly GuardianState[] = ['patrol', 'return', 'search', 'notice']

@@ -26,7 +26,7 @@ const PATH_COL: Record<BiomeId | 'village', { sand: string; edge: string }> = {
   meadow: { sand: '#fae8b4', edge: '#e6bb80' },
   marsh: { sand: '#efcfa2', edge: '#c88f6c' },
   woods: { sand: '#e0b07d', edge: '#a86f55' },
-  bluffs: { sand: '#fff2d6', edge: '#d0704c' },
+  bluffs: { sand: '#fff1d2', edge: '#ffffff' },
 }
 
 export function allPathSegs(): PathSeg[] {

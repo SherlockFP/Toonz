@@ -414,18 +414,29 @@ export function createUI(ctx: Ctx, home: Home): UI {
     }
     return g
   }
+  const PROJECT_BIOME: Partial<Record<ProjectId, string>> = { boardwalk: 'marsh', lanterns: 'woods', ladder: 'bluffs' }
   function viewProjects() {
     const g = h('div', 'grid')
+    const meadow = h('div', 'card done biome')
+    meadow.append(img('biomes/meadow.webp', 'Meadow'), h('h3', '', 'Sunny Meadow'), h('p', 'grow', 'Home. Where every nest starts.'), h('span', 'stamp', 'Open'))
+    g.append(meadow)
     for (const p of Object.values(PROJECTS)) {
       const done = st.projects.includes(p.id)
       const locked = !done && !!p.requires && !st.projects.includes(p.requires)
       const can = home.canFund(p.id)
       const card = h('div', `card${done ? ' done' : ''}${locked ? ' locked' : ''}`)
+      const biome = PROJECT_BIOME[p.id]
+      if (biome) {
+        card.classList.add('biome')
+        card.append(img(`biomes/${biome}.webp`, biome))
+        if (done) card.append(h('span', 'stamp', 'Open'))
+        else if (locked) card.append(h('span', 'lock', '🔒'))
+      }
       card.append(h('h3', '', p.name), h('div', 'who', avatar(p.by), h('span', '', p.by)), h('p', 'grow', p.blurb))
-      if (done) card.append(h('span', 'ribbon', T.done))
+      if (done) { if (!biome) card.append(h('span', 'ribbon', T.done)) }
       else {
         card.append(h('div', 'small', `Hatched ${Math.min(st.stats.hatches, p.needsHatches)} / ${p.needsHatches}`))
-        if (locked) card.append(h('div', 'small', `After: ${PROJECTS[p.requires!].name}`))
+        if (locked) card.append(h('div', 'small', `🔒 Needs: ${PROJECTS[p.requires!].name}`))
         const b = h('button', `btn pink sm${can.ok ? '' : ' off'}`, T.fund + ' ', icon('coin'), ` ${fmt(p.cost)}`)
         b.addEventListener('click', () => {
           if (!home.canFund(p.id).ok) return
@@ -735,11 +746,49 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const el = h('div', 'title', img('key_art.webp'), logo, play, h('div', 'credit', T.credit))
       root.append(el)
       play.addEventListener('click', () => {
-        el.classList.add('out')
-        root.classList.remove('pre')
-        setTimeout(() => el.remove(), 600)
-        resolve()
+        const finish = () => {
+          el.classList.add('out')
+          root.classList.remove('pre')
+          setTimeout(() => el.remove(), 600)
+          resolve()
+        }
+        if (ctx.state.tutorial === 0 && ctx.state.stats.hatches === 0) intro().then(finish)
+        else finish()
       }, { once: true })
+    })
+
+  const STORY = [
+    'Every egg in the valley ends up in a Guardian nest. Nobody asked them to. They just do, and they glare very well.',
+    'The village kids have a plan: tiptoe past the big ones, borrow one egg, and be home before the porch light comes on.',
+    'And when it hatches? Someone small and warm and button-shaped says hello. That is the whole heist. Be kind.',
+  ]
+  const intro = (): Promise<void> =>
+    new Promise((resolve) => {
+      let i = 0
+      const pic = img('story/story_1.webp')
+      const cap = h('p', 'cap')
+      const skip = h('button', 'btn cream sm skip', 'Skip')
+      const el = h('div', 'story', pic, cap, skip)
+      root.append(el)
+      const show = () => {
+        pic.src = `${import.meta.env.BASE_URL}img/story/story_${i + 1}.webp`
+        pic.style.animation = 'none'
+        void pic.offsetWidth
+        pic.style.animation = ''
+        cap.textContent = STORY[i]
+      }
+      const end = () => {
+        window.removeEventListener('keydown', onKey)
+        el.classList.add('out')
+        setTimeout(() => el.remove(), 400)
+        resolve()
+      }
+      const next = () => { if (++i >= STORY.length) end(); else show() }
+      const onKey = (e: KeyboardEvent) => { if (e.code === 'Space') { e.preventDefault(); next() } }
+      window.addEventListener('keydown', onKey)
+      el.addEventListener('click', next)
+      skip.addEventListener('click', (e) => { e.stopPropagation(); end() })
+      show()
     })
 
   const welcomeBack = (r: OfflineReport) => {
