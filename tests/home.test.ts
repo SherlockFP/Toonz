@@ -104,6 +104,7 @@ describe('banking and incubators', () => {
   })
   it('clean run pays a bonus from creature income and stamps it', () => {
     const { state, events } = setup()
+    state.requests.length = 0 // a open cleanRun request would add its reward
     bank(events, egg('tasselhop', 'plain'), true)
     expect(state.coins).toBe(Math.round(3 * 60 * BASE.cleanRunBonus))
     expect(state.stats.cleanRuns).toBe(1)
@@ -394,6 +395,24 @@ describe('requests', () => {
     // the replacement did not receive the 50 coin reward as progress
     expect(state.requests.filter((r) => r.kind === 'earnCoins').every((r) => r.have === 0)).toBe(true)
   })
+  it('never generates earnCoins; one delivery, skill, collection; distinct villagers; tiered rewards', () => {
+    const { state, home } = setup((s) => { s.tutorial = -1; s.projects.push('boardwalk') })
+    const cat: Record<string, string> = { bringBiome: 'd', bringMutation: 'd', cleanRun: 's', tagRival: 's', hatchSpecies: 'c', patTimes: 'c' }
+    const reward = (biome: string) => {
+      let c = 0
+      for (let i = 0; i < 300; i++) {
+        state.requests.length = 0
+        home.requests['refill']()
+        expect(state.requests.some((r) => r.kind === 'earnCoins')).toBe(false)
+        expect(state.requests.map((r) => cat[r.kind]).sort().join('')).toBe('cds')
+        expect(new Set(state.requests.map((r) => r.by)).size).toBe(3)
+        const r = state.requests.find((x) => x.kind === 'bringBiome' && x.target === biome && x.need === 1)
+        if (r) c = r.reward.coins!
+      }
+      return c
+    }
+    expect(reward('marsh')).toBeGreaterThan(reward('meadow'))
+  })
   it('unlocks tag requests after the tutorial grabs, and biome requests after projects', () => {
     const { state, home } = setup((s) => { s.projects.push('boardwalk'); s.stats.hatches = 3 })
     const kinds = new Set<string>()
@@ -413,12 +432,18 @@ describe('nextGoal', () => {
   it('prefers the nearest project, then requests, then upgrades', () => {
     const { home, state } = setup()
     state.stats.hatches = 0
-    expect(home.nextGoal().text).toContain(PROJECTS.hedgeGap.name)
+    expect(home.nextGoal().text).toContain(PROJECTS.boardwalk.name)
     expect(home.nextGoal().text).toContain('0/2')
     state.stats.hatches = 3
     state.coins = 60
     const g = home.nextGoal()
     expect(g.progress).toBeCloseTo(0.5)
+    state.projects.push('boardwalk')
+    expect(home.nextGoal().text).toContain(PROJECTS.lanterns.name)
+    state.projects.push('lanterns')
+    expect(home.nextGoal().text).toContain(PROJECTS.ladder.name)
+    state.projects.push('ladder')
+    expect(home.nextGoal().text).toContain(PROJECTS.hedgeGap.name)
     for (const p of Object.keys(PROJECTS)) state.projects.push(p as never)
     expect(home.nextGoal().text).toBe(state.requests[0].text)
     state.requests.length = 0

@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import type { CreatureLook, CreaturePart, MutationId } from '../data/types'
 import { blobShadow } from '../render/toon'
-import { B, hullMat, mix, rng, shade, vcMat, vcUnlit, type AddOpts, type V3 } from './parts/build'
+import { B, mix, rng, shade, vcMat, vcUnlit, type AddOpts, type V3 } from './parts/build'
 
 export type Mood = 'idle' | 'happy' | 'alert' | 'sleep' | 'chase' | 'search' | 'confused' | 'eat'
 export interface CreatureRig {
@@ -61,17 +61,19 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   flip.add(mover)
   root.scale.setScalar(size)
 
-  const bb = new B(0, 0, 0, T)
+  const LOD = 0.1 / size
+  const mkB = (x: number, y: number, z: number): B => { const b = new B(x, y, z, T, LOD); b.hi = guardian; return b }
+  const bb = mkB(0, 0, 0)
   const pend: Pend[] = []
   const part = (name: string, pivot: V3, parent: ParentName, unlit = false): B => {
-    const b = new B(pivot[0], pivot[1], pivot[2], T)
+    const b = mkB(pivot[0], pivot[1], pivot[2])
     pend.push({ name, pivot, parent, b, unlit })
     return b
   }
   const legs: B[] = [part('legA', [0, 0, 0], 'body'), part('legB', [0, 0, 0], 'body')]
   let hp: V3 = [0, 0, 0]
-  let hb: B = new B(0, 0, 0, T)
-  const setHead = (p: V3) => { hp = p; hb = new B(p[0], p[1], p[2], T) }
+  let hb: B = mkB(0, 0, 0)
+  const setHead = (p: V3) => { hp = p; hb = mkB(p[0], p[1], p[2]) }
 
   // ---------- helpers
   const patch = (b: B, c: THREE.ColorRepresentation, ctr: V3, rad: V3, dir: V3, sz: number, thick = sz * 0.4, o: AddOpts = {}) => {
@@ -103,7 +105,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
       const k = 0.9
       const p: V3 = [c[0] + r[0] * s * Math.cos(az) * k, c[1] + r[1] * y * k, c[2] + r[2] * s * Math.sin(az) * k]
       const rr = rad * (0.85 + R() * 0.3)
-      bb.add('sphLo', mix(col, '#ffffff', R() * 0.16), p, [rr, rr * 0.92, rr], [R() * 3, R() * 3, 0], { ao: 0.28, t: T * 0.8 })
+      bb.add('sphLo', mix(col, '#ffffff', R() * 0.16), p, [rr, rr * 0.92, rr], [R() * 3, R() * 3, 0], { ao: 0.28, t: T * 0.8, ol: i % 2 === 0 })
     }
   }
   const chain = (b: B, col: THREE.Color, pts: V3[], r0: number, r1: number, tip?: THREE.Color) => {
@@ -149,7 +151,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
         e.add('sphLo', '#ffffff', [x - r * 0.28, ctr[1] - r * 0.3, ctr[2] + r * 0.46], [r * 0.11, r * 0.11, r * 0.1], undefined, { ol: false, ao: 0 })
         if (lidded) {
           // heavy slanted lid: grumpy / sleepy
-          e.add('sph', lidCol ?? M, [x, ctr[1] + r * 0.62, ctr[2] + r * 0.1], [r * 1.1, r * 0.5, r * 0.72], [0, 0, -s * 0.3], { ol: false, ao: 0 })
+          e.add('sph', lidCol ?? M, [x, ctr[1] + r * (guardian ? 0.8 : 0.62), ctr[2] + r * 0.1], [r * 1.1, r * (guardian ? 0.34 : 0.5), r * 0.72], [0, 0, -s * 0.3], { ol: false, ao: 0 })
         }
       }
     }
@@ -296,10 +298,10 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
       hb.sph(INK, [0.06, 0.75, 0.66], [0.016, 0.016, 0.01], { ol: false })
       smile([0, 0.6, 0.66], 0.3, big)
       if (has('lilyHat')) {
-        hb.add('cyl', '#4fc04a', [0, 0.96, 0.1], [0.72, 0.045, 0.64], [-0.1, 0, 0.04], { taper: 0.96, ao: 0.2 })
-        hb.sph('#6fd85a', [0, 1.02, 0.1], [0.3, 0.1, 0.27], { ao: 0.2 }, [-0.1, 0, 0.04])
-        for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; hb.cone('#ff6fae', [Math.sin(a) * 0.1, 1.2, 0.1 + Math.cos(a) * 0.1], [0.05, 0.1, 0.03], [Math.cos(a) * 0.7, 0, -Math.sin(a) * 0.7], { ol: false }) }
-        hb.sph('#ffd23f', [0, 1.14, 0.1], [0.05, 0.05, 0.05], { ol: false })
+        hb.add('cyl', '#4fc04a', [0, 0.95, -0.14], [0.5, 0.04, 0.42], [-0.28, 0, 0.04], { taper: 0.96, ao: 0.2 })
+        hb.sph('#6fd85a', [0, 1.01, -0.14], [0.2, 0.08, 0.18], { ao: 0.2 }, [-0.28, 0, 0.04])
+        for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283; hb.cone('#ff6fae', [Math.sin(a) * 0.09, 1.17, -0.14 + Math.cos(a) * 0.09], [0.05, 0.1, 0.03], [Math.cos(a) * 0.7, 0, -Math.sin(a) * 0.7], { ol: false }) }
+        hb.sph('#ffd23f', [0, 1.1, -0.14], [0.05, 0.05, 0.05], { ol: false })
         for (const s of [-1, 1]) for (let i = 0; i < 4; i++) bb.sph(i % 2 ? '#7fb82a' : '#9acd32', [s * (0.3 + i * 0.05), 0.82 - i * 0.04, -0.05 - i * 0.07], [0.13, 0.11, 0.13], { ao: 0.2, t: T * 0.8 })
       }
       for (const s of [-1, 1]) {
@@ -507,18 +509,21 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     }
     case 'sheep': {
       const ram = has('curlHorns')
-      lay = { bc: [0, 0.66, 0], br: [0.5, 0.42, 0.52], hc: [0, 0.7, 0.62], hr: [0.24, 0.23, 0.27], L: 0.28, floatH: 0, top: 1.4 }
+      // ram (guardian): head raised and enlarged so the face clears the wool when seen from above
+      const hy = ram ? 0.16 : 0
+      const hz = ram ? 0.06 : 0
+      lay = { bc: [0, 0.66, 0], br: [0.5, 0.42, 0.52], hc: [0, 0.7 + hy, 0.62 + hz], hr: ram ? [0.3, 0.28, 0.31] : [0.24, 0.23, 0.27], L: 0.28, floatH: 0, top: 1.4 }
       bb.sph(D, lay.bc, lay.br)
-      wool(lay.bc, lay.br, guardian ? 38 : 30, 0.2, -0.2, M)
-      setHead([0, 0.62, 0.45])
+      wool(lay.bc, lay.br, guardian ? 38 : 26, 0.2, -0.2, M)
+      setHead([0, 0.62 + hy, 0.45 + hz])
       hb.sph(Bl, lay.hc, lay.hr)
-      hb.sph(mix(Bl, '#ffb0b8', 0.5), [0, 0.64, 0.86], [0.1, 0.08, 0.07], { ol: false })
-      hb.sph(INK, [0, 0.68, 0.92], [0.035, 0.03, 0.02], { ol: false })
-      eyes([0, 0.76, 0.8], 0.13, ram ? 0.1 : 0.085, Bl)
-      if (ram) { hb.add('box', INK, [-0.13, 0.7, 0.9], [0.1, 0.012, 0.012], [0, 0, 0.15], { ol: false }); hb.add('box', INK, [0.13, 0.7, 0.9], [0.1, 0.012, 0.012], [0, 0, -0.15], { ol: false }) }
+      hb.sph(mix(Bl, '#ffb0b8', 0.5), [0, 0.64 + hy, 0.86 + hz + (ram ? 0.1 : 0)], [0.1, 0.08, 0.07].map((v) => v * (ram ? 1.3 : 1)) as unknown as V3, { ol: false })
+      hb.sph(INK, [0, 0.68 + hy, 0.92 + hz + (ram ? 0.14 : 0)], [0.035, 0.03, 0.02], { ol: false })
+      eyes([0, 0.76 + hy + (ram ? 0.04 : 0), 0.8 + hz + (ram ? 0.1 : 0)], ram ? 0.15 : 0.13, ram ? 0.135 : 0.085, Bl)
+      if (ram) { hb.add('box', INK, [-0.15, 1.0, 1.0], [0.13, 0.016, 0.016], [0, 0, 0.3], { ol: false }); hb.add('box', INK, [0.15, 1.0, 1.0], [0.13, 0.016, 0.016], [0, 0, -0.3], { ol: false }) }
       else smile([0, 0.58, 0.88], 0.06)
       ears('floppy', lay.hc, lay.hr, Bl, earInner)
-      for (let i = 0; i < 3; i++) hb.add('sphLo', mix(M, '#ffffff', 0.15), [(i - 1) * 0.12, 0.93, 0.52], [0.13, 0.11, 0.13], [0, 0, 0], { ao: 0.2, t: T * 0.8 })
+      for (let i = 0; i < 3; i++) hb.add('sphLo', mix(M, '#ffffff', 0.15), [(i - 1) * 0.12, 0.93 + hy, 0.52 + hz], [0.13, 0.11, 0.13], [0, 0, 0], { ao: 0.2, t: T * 0.8 })
       if (has('fanHorns')) {
         for (const s of [-1, 1]) {
           const hh = '#ffc83d'
@@ -532,7 +537,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
             const a = 0.15 + i * 0.3
             const Rr = 0.42 - i * 0.022
             const r = 0.12 - i * 0.0055
-            hb.add('sphLo', mix(hornC, '#ffe27a', i / 14), [s * (0.2 + 0.18 * Math.sin(i * 0.22) + i * 0.02), 0.82 + Math.sin(a) * Rr * 0.8 - 0.0, 0.46 - Math.cos(a) * Rr * 0.9 + 0.2], [r, r, r * 1.05], undefined, { ao: 0.25, t: T * 0.9 })
+            hb.add('sphLo', mix(hornC, '#ffe27a', i / 14), [s * (0.2 + 0.18 * Math.sin(i * 0.22) + i * 0.02), 0.82 + hy + Math.sin(a) * Rr * 0.8, 0.46 + hz - Math.cos(a) * Rr * 0.9 + 0.2], [r, r, r * 1.05], undefined, { ao: 0.25, t: T * 0.9 })
           }
         }
       }
@@ -555,28 +560,32 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
       break
     }
     case 'hen': {
-      lay = { bc: [0, 0.76, 0], br: [0.58, 0.6, 0.52], hc: [0, 0.86, 0.44], hr: [0.36, 0.3, 0.3], L: 0.16, floatH: 0, top: 1.5 }
-      bb.sph(D, lay.bc, lay.br)
-      wool(lay.bc, lay.br, 40, 0.21, -0.25, M)
-      setHead([0, 0.8, 0.3])
-      hb.sph(shade(M, -0.02), lay.hc, lay.hr)
-      for (let i = 0; i < 4; i++) hb.add('sphLo', mix(M, '#ffffff', 0.12), [(i - 1.5) * 0.17, 1.1, 0.42 - Math.abs(i - 1.5) * 0.06], [0.14, 0.12, 0.14], [0, 0, 0], { ao: 0.2, t: T * 0.8 })
-      eyes([0, 0.9, 0.7], 0.19, 0.1, shade(M, -0.02))
-      beak([0, 0.78, 0.76], 1.2, '#ff9a1f', 1.6)
-      for (const s of [-1, 1]) hb.sph('#ff8fa6', [s * 0.27, 0.78, 0.66], [0.1, 0.09, 0.04], { ol: false, ao: 0 })
-      // comb + wattle
-      for (let i = 0; i < 3; i++) hb.sph('#ee4a3a', [0, 1.14 + (i === 1 ? 0.06 : 0), 0.56 - i * 0.12], [0.07, 0.09 + (i === 1 ? 0.03 : 0), 0.08])
-      hb.sph('#ee4a3a', [0, 0.62, 0.74], [0.05, 0.1, 0.045])
+      // Mother Clover: cream wool ball, head perched high and forward so the camera above sees the face
+      const W = mix(M, '#fff0d2', 0.85)
+      const WD = shade(W, -0.1)
+      const face = mix(W, '#ffffff', 0.45)
+      lay = { bc: [0, 0.72, -0.05], br: [0.56, 0.56, 0.5], hc: [0, 1.04, 0.52], hr: [0.4, 0.35, 0.34], L: 0.16, floatH: 0, top: 1.9 }
+      bb.sph(WD, lay.bc, lay.br)
+      wool(lay.bc, lay.br, 40, 0.21, -0.25, W)
+      setHead([0, 0.95, 0.4])
+      hb.sph(face, lay.hc, lay.hr)
+      for (let i = 0; i < 3; i++) hb.add('sphLo', W, [(i - 1) * 0.2, 1.3, 0.28], [0.13, 0.11, 0.13], [0, 0, 0], { ao: 0.2, t: T * 0.8 })
+      eyes([0, 1.1, 0.8], 0.19, 0.14, shade(W, -0.04))
+      beak([0, 0.95, 0.9], 1.75, '#ff9a1f', 1.55)
+      for (const s of [-1, 1]) hb.sph('#ff8fa6', [s * 0.3, 0.97, 0.72], [0.13, 0.12, 0.05], { ol: false, ao: 0 })
+      // comb (visible from above) + wattle
+      for (let i = 0; i < 4; i++) hb.sph('#ee4a3a', [0, 1.37 + (i === 1 || i === 2 ? 0.05 : 0), 0.7 - i * 0.14], [0.09, 0.1 + (i === 1 || i === 2 ? 0.04 : 0), 0.1])
+      hb.sph('#ee4a3a', [0, 0.74, 0.82], [0.065, 0.13, 0.055])
       if (has('cloverSprig')) {
-        hb.tube('#4f9e3a', [0.08, 1.12, 0.36], [0.2, 1.4, 0.34], 0.025, 0.02)
-        clover(hb, [0.22, 1.48, 0.34], 0.22, '#3fbf4a', 'up')
+        hb.tube('#4f9e3a', [0.12, 1.32, 0.4], [0.3, 1.7, 0.36], 0.03, 0.025)
+        clover(hb, [0.32, 1.78, 0.36], 0.3, '#3fbf4a')
       }
       for (const s of [-1, 1]) {
-        bb.sph(Bl, [s * 0.58, 0.7, -0.02], [0.1, 0.38, 0.4], undefined, [0, 0, -s * 0.08])
-        for (let i = 0; i < 3; i++) bb.cone(Bl, [s * 0.6, 0.38, 0.12 - i * 0.18], [0.08, 0.14, 0.05], [Math.PI, 0, 0], { ao: 0.2 })
+        bb.sph(W, [s * 0.58, 0.74, -0.04], [0.11, 0.38, 0.4], undefined, [0, 0, -s * 0.08])
+        for (let i = 0; i < 3; i++) bb.cone(W, [s * 0.6, 0.42, 0.1 - i * 0.18], [0.08, 0.14, 0.05], [Math.PI, 0, 0], { ao: 0.2 })
       }
       for (const s of [-1, 1]) {
-        legs[s > 0 ? 0 : 1].tube('#ff9a1f', [s * 0.17, 0.2, 0.05], [s * 0.17, 0.04, 0.08], 0.05, 0.045)
+        legs[s > 0 ? 0 : 1].tube('#ff9a1f', [s * 0.17, 0.22, 0.05], [s * 0.17, 0.04, 0.08], 0.05, 0.045)
         for (const dx of [-1, 0, 1]) legs[s > 0 ? 0 : 1].sph('#ff9a1f', [s * 0.17 + dx * 0.07, 0.03, 0.2], [0.035, 0.03, 0.1], { ol: false })
       }
       break
@@ -639,7 +648,23 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   // =================================================================== assemble
   const bodyMat = mut === 'golden' ? vcMat(0.3, 0x4a3000) : vcMat(0.17)
   const outline = opts.outline !== false
-  const hm = outline ? hullMat() : null
+  // draw-call budget: fold the least visible animated parts into their parent until it fits
+  const live = pend.filter((p) => p.b.geos.length && (p.name !== 'glint' || hasGlint))
+  const cap = guardian ? 12 : 6
+  let calls = 2 + live.length
+  for (const name of ['tail', 'ears', 'ant', 'pouch', 'sail', 'wings']) {
+    if (calls <= cap) break
+    const f = live.find((p) => p.name === name)
+    if (!f) continue
+    const dst = f.parent === 'head' ? hb : bb
+    const o: V3 = f.parent === 'head' ? [f.pivot[0] - hp[0], f.pivot[1] - hp[1], f.pivot[2] - hp[2]] : f.pivot
+    for (const g of f.b.geos) dst.geos.push(g.translate(o[0], o[1], o[2]))
+    for (const g of f.b.hulls) dst.hulls.push(g.translate(o[0], o[1], o[2]))
+    f.b.geos = []
+    live.splice(live.indexOf(f), 1)
+    calls--
+  }
+  const hm = outline
   const bodyMesh = bb.build(bodyMat, hm)
   if (bodyMesh) mover.add(bodyMesh)
   const headG = new THREE.Group()
@@ -673,6 +698,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   const antG = P.ant
   const glintG = P.glint
   const gait = look.gait
+  const faceUp = guardian ? -0.26 : 0 // guardians tip their faces up a little so the high camera reads them
   const baseEyeY = eyesG ? eyesG.scale.y : 1
 
   let mood: Mood = 'idle'
@@ -813,7 +839,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     if (legA) { legA.position.set(0, lAy + f.tap, lAz); legA.scale.set(1, legSq, 1) }
     if (legB) { legB.position.set(0, lBy, lBz); legB.scale.set(1, legSq, 1) }
 
-    headG.rotation.set(st.hp + f.hp + hpM + Math.sin(t * 1.3) * 0.025, st.hy + f.hy + hyM, st.hr + f.hr + hrM)
+    headG.rotation.set(faceUp + st.hp + f.hp + hpM + Math.sin(t * 1.3) * 0.025, st.hy + f.hy + hyM, st.hr + f.hr + hrM)
     if (eyesG) {
       const w = st.wide
       eyesG.scale.set(w, baseEyeY * w * clamp(st.open * (1 - blink * 0.92), 0.06, 1.3), w)

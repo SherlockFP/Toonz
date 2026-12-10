@@ -9,7 +9,7 @@ import type { Ctx, System } from '../game/context'
 import { YARDS } from '../game/layout'
 import { addOutline, blobShadow, flat, toon } from '../render/toon'
 import type { Home } from '../systems/home'
-import { BULB, buildNestBox, dashedTexture, haloTexture, matTexture, PenSet, signTexture } from './yardProps'
+import { BULB, buildNestBox, buildYardDecor, dashedTexture, haloTexture, matTexture, PenSet, signTexture } from './yardProps'
 
 const PEN_R = 0.9
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
@@ -197,6 +197,46 @@ export function createYardView(ctx: Ctx, home: Home): System {
   arrow.position.set(Y.mat.x, 2, Y.mat.z)
   root.add(mat, glow, arrow)
 
+  root.add(buildYardDecor())
+
+  // ---- price tags for the next pen / incubator on sale
+  const makeTag = () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 128
+    canvas.height = 64
+    const tex = new THREE.CanvasTexture(canvas)
+    tex.colorSpace = THREE.SRGBColorSpace
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }))
+    spr.scale.set(1.1, 0.55, 1)
+    spr.visible = false
+    root.add(spr)
+    let shown = -1
+    return {
+      spr,
+      show(cost: number, x: number, z: number) {
+        spr.visible = Number.isFinite(cost)
+        if (!spr.visible) return
+        spr.position.set(x, 0.55, z)
+        if (cost === shown) return
+        shown = cost
+        const g = canvas.getContext('2d')!
+        g.clearRect(0, 0, 128, 64)
+        g.fillStyle = 'rgba(43,29,58,0.86)'
+        g.beginPath(); g.roundRect(4, 8, 120, 48, 22); g.fill()
+        g.fillStyle = '#ffc233'
+        g.beginPath(); g.arc(30, 32, 13, 0, Math.PI * 2); g.fill()
+        g.font = 'bold 30px sans-serif'
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillStyle = '#fff'
+        g.fillText(String(cost), 80, 34)
+        tex.needsUpdate = true
+      },
+    }
+  }
+  const penTag = makeTag()
+  const incTag = makeTag()
+
   // ---- pens (player + rival yards share one instanced set)
   const offsets: Record<OwnerId, number> = { player: 0, tansy: 0, bram: 0, nell: 0 }
   const allSpots = [...Y.pens]
@@ -250,7 +290,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.4, 6), toon('#7a4a2a'))
   pole.position.y = 0.7
   sign.add(board, pole)
-  sign.position.set(-4.6, 0, 35.3)
+  sign.position.set(-9.2, 0, 25.6)
   sign.visible = false
   root.add(sign)
 
@@ -261,7 +301,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
   let firstSync = true
 
   const penSpot = (i: number) => Y.pens[i % Y.pens.length]
-  const porchSpot = (i: number) => ({ x: -3 + 1.35 * (i % 8), z: 35.4 + Math.floor(i / 8) * 0.5 })
+  // porch: a strip just inside the fence, in front of the west cottage's east-facing door (door at about x -11, z 30)
+  const porchSpot = (i: number) => ({ x: -9.5 + Math.floor(i / 6) * 1.1, z: 27.4 + (i % 6) * 1.0 })
 
   const syncPets = (list: CreatureInstance[], porch: boolean) => {
     for (let i = 0; i < list.length; i++) {
@@ -438,7 +479,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   // ---- per frame
   const slotUpdate = (s: Slot, dt: number, now: number, owned: boolean) => {
     s.group.visible = owned
-    s.sale.visible = !owned
+    s.sale.visible = !owned && s.i === home.incubatorCount()
     if (!owned) { s.label.visible = false; if (s.egg) s.egg.visible = false; return }
     const inc = state.incubators[s.i]
     const egg = inc?.egg ?? null
@@ -520,11 +561,18 @@ export function createYardView(ctx: Ctx, home: Home): System {
       const cap = home.penCapacity()
       if (cap !== capKey) {
         capKey = cap
-        for (let i = 0; i < Y.pens.length; i++) pensSet.set(i, i < cap ? 1 : 2)
+        for (let i = 0; i < Y.pens.length; i++) pensSet.set(i, i < cap ? 1 : i === cap ? 2 : 0)
       }
 
-      // incubators
+      const pensNext = Y.pens[cap]
+      if (pensNext) penTag.show(home.upgradeCost('pens'), pensNext.x, pensNext.z + 1.2)
+      else penTag.spr.visible = false
+
+      // incubators (only the next one is shown for sale)
       const count = home.incubatorCount()
+      const incNext = Y.incubators[count]
+      if (incNext) incTag.show(home.upgradeCost('nursery'), incNext.x, incNext.z + 0.9)
+      else incTag.spr.visible = false
       for (const s of slots) slotUpdate(s, dt, now, s.i < count)
 
       // creatures

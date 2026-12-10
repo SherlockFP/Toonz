@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { GUARDIANS } from '../src/data/creatures'
 import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
+import { rivalMayTag } from '../src/entities/rival'
 
 const O = { x: 0, z: 0 }
 const nocturnal = GUARDIANS.find((g) => g.trait === 'nocturnal')!
@@ -65,5 +66,14 @@ describe('naps', () => {
   it('nocturnal naps more by day than at night', () => {
     expect(napScale(nocturnal, 'day').every).toBeLessThan(napScale(nocturnal, 'night').every)
     expect(napScale(nocturnal, 'day').len).toBeGreaterThan(napScale(nocturnal, 'night').len)
+  })
+})
+
+describe('rival tagging gate', () => {
+  it('needs empty hands, no grace and no stun', () => {
+    expect(rivalMayTag({ carrying: null, grace: 0, stunned: 0 })).toBe(true)
+    expect(rivalMayTag({ carrying: null, grace: 1, stunned: 0 })).toBe(false)
+    expect(rivalMayTag({ carrying: null, grace: 0, stunned: 0.4 })).toBe(false)
+    expect(rivalMayTag({ carrying: {} as never, grace: 0, stunned: 0 })).toBe(false)
   })
 })

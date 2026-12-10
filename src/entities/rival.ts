@@ -5,7 +5,7 @@ import { RIVAL_LINES, type RivalLineKey } from '../data/text'
 import type { BiomeId, RivalId } from '../data/types'
 import { BIOMES, RIVALS } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
-import { ALL_COVERS, ALL_ROUTES, BIOME_LAYOUT, inHidingCover, moveWithin, routeOpen, routeWaypoints, segDist, YARDS, type Pt, type RouteDef } from '../game/layout'
+import { ALL_COVERS, ALL_ROUTES, BIOME_LAYOUT, biomeAt, inHidingCover, moveWithin, routeOpen, routeWaypoints, segDist, YARDS, type Pt, type RouteDef } from '../game/layout'
 import type { EggSystem } from '../systems/eggs'
 import { forward, guardianOf, turnToward, yawOf } from './aiCore'
 import { buildKeeper, KEEPER_STYLES, type KeeperRig } from './keeperModel'
@@ -30,6 +30,11 @@ interface Brain {
   watch: number
   looseId: string | null
   stuck: number
+  /** progress watchdog: anchor, seconds since last real progress, escalation stage */
+  pg: Pt
+  pgT: number
+  pgStage: number
+  dareAt: number
   tagAt: number
   sayAt: number
   greetAt: number
@@ -53,6 +58,8 @@ const PREF_W: Record<RivalId, Partial<Record<BiomeId, number>>> = {
 const WHISTLE = 'Fweet-fweeo!'
 const TAG_COOLDOWN = 20
 const routeLen = (r: RouteDef) => r.points.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r.points[i - 1].x, p.z - r.points[i - 1].z) : 0), 0)
+/** A rival may only start a tag when it is empty-handed, out of grace and not stunned. */
+export const rivalMayTag = (k: Pick<Keeper, 'carrying' | 'grace' | 'stunned'>) => !k.carrying && k.grace <= 0 && k.stunned <= 0
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
 
 export function createRivals(ctx: Ctx, eggs: EggSystem): System {
@@ -65,7 +72,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     k.object.add(rig.root)
     return {
       id, k, rig, state: 'yard', t: rng.range(5, 15), path: [], pi: 0, biome: null, route: null, forkIdx: -1, forkDone: false,
-      cover: null, wander: null, wait: rng.range(0, 2), watch: 0, looseId: null, stuck: 0, tagAt: -99, sayAt: -99, greetAt: -99,
+      cover: null, wander: null, wait: rng.range(0, 2), watch: 0, looseId: null, stuck: 0, pg: { x: k.pos.x, z: k.pos.z }, pgT: 0, pgStage: 0, dareAt: -999, tagAt: -99, sayAt: -99, greetAt: -99,
       noGrab: 0, hop: 0, moving: false, scan: 0, carriedId: null, hist: {}, lastEscape: null,
     }
   })
@@ -98,8 +105,20 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     if (d < 0.02) return d
     k.facing = turnToward(k.facing, yawOf(dx, dz), 9 * dt)
     const step = Math.min(spd * dt, d)
-    const p = moveWithin(k.pos, (dx / d) * step, (dz / d) * step, ctx.access(b.id), 0.4)
-    const moved = Math.hypot(p.x - k.pos.x, p.z - k.pos.z)
+    const acc = ctx.access(b.id)
+    let p = moveWithin(k.pos, (dx / d) * step, (dz / d) * step, acc, 0.4)
+    let moved = Math.hypot(p.x - k.pos.x, p.z - k.pos.z)
+    if (moved < step * 0.3) {
+      // wedged on a corner or a diagonal path edge: try angled steps, alternating sides
+      for (const a of [0.6, -0.6, 1.2, -1.2]) {
+        const c = Math.cos(a)
+        const sn = Math.sin(a)
+        const q = moveWithin(k.pos, ((dx * c - dz * sn) / d) * step, ((dx * sn + dz * c) / d) * step, acc, 0.4)
+        const m = Math.hypot(q.x - k.pos.x, q.z - k.pos.z)
+        if (m > moved) { p = q; moved = m }
+        if (moved >= step * 0.6) break
+      }
+    }
     k.pos.x = p.x
     k.pos.z = p.z
     k.speed += (moved / dt - k.speed) * Math.min(1, dt * 10)
@@ -113,8 +132,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     if (b.pi >= b.path.length) return true
     const p = b.path[b.pi]
     const left = stepTo(b, p.x, p.z, spd, dt)
-    if (left < 1 || b.stuck > 0.8) {
-      b.stuck = 0
+    if (left < 1) {
       b.pi++
       if (b.state === 'travel' && b.pi - 1 === b.forkIdx && !b.forkDone) atFork(b)
     }
@@ -175,9 +193,10 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     return rng.pick(open)
   }
 
-  const planTrip = (b: Brain) => {
+  const planTrip = (b: Brain, only?: BiomeId) => {
     const w: Partial<Record<BiomeId, number>> = {}
     for (const bi of BIOMES) {
+      if (only && bi !== only) continue
       const n = eggs.nests.find((x) => x.id === bi)
       if (n && n.eggs.length === 0) continue
       if (!ALL_ROUTES.some((r) => r.biome === bi && routeOpen(r, ctx.access(b.id)))) continue
@@ -235,7 +254,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
 
   const nearPlayerYard = (p: Pt) => dist(p, YARDS.player.mat) < 12
   const canTag = (b: Brain) =>
-    !b.k.carrying && !!player.carrying && player.stunned <= 0 && ctx.time - b.tagAt >= TAG_COOLDOWN &&
+    rivalMayTag(b.k) && !!player.carrying && player.stunned <= 0 && ctx.time - b.tagAt >= TAG_COOLDOWN &&
     dist(b.k.pos, player.pos) < 6 && !nearPlayerYard(player.pos) && !nearPlayerYard(b.k.pos) &&
     (b.state === 'yard' || b.state === 'travel' || b.state === 'home' || b.state === 'cover' || b.state === 'watch' || b.state === 'approach')
 
@@ -313,6 +332,44 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     return { g, onMe: !!g && g.target === b.id }
   }
 
+  const PATHED: RState[] = ['travel', 'home', 'flee']
+  const MOVING: RState[] = ['travel', 'home', 'flee', 'cover', 'approach', 'tag', 'loose']
+
+  /** No real progress for 1.5 s: next waypoint, then re-plan home, then (6 s) snap to the waypoint ahead. */
+  const watchdog = (b: Brain, dt: number) => {
+    const k = b.k
+    if (!MOVING.includes(b.state) || k.stunned > 0 || dist(k.pos, b.pg) > 0.8) {
+      b.pg.x = k.pos.x
+      b.pg.z = k.pos.z
+      b.pgT = 0
+      b.pgStage = 0
+      return
+    }
+    b.pgT += dt
+    if (b.pgT < 1.5) return
+    b.pgT = 0
+    b.pgStage++
+    const pathed = PATHED.includes(b.state)
+    if (b.pgStage === 1 && pathed && b.pi < b.path.length - 1) b.pi++
+    else if (b.pgStage < 4) goHome(b, !!k.carrying)
+    else {
+      if (!pathed || b.pi >= b.path.length) goHome(b, !!k.carrying)
+      const p = b.path[Math.min(b.pi, b.path.length - 1)]
+      k.pos.set(p.x, 0, p.z)
+      b.pi = Math.min(b.pi + 1, b.path.length)
+      b.pgStage = 0
+    }
+  }
+
+  /** Tansy dares an empty-handed player standing near her in the village, then bolts for the meadow. */
+  const tansyDare = (b: Brain) => {
+    if (b.id !== 'tansy' || state.tutorial !== -1 || b.state !== 'yard' || b.k.carrying || player.carrying) return
+    if (ctx.time - b.dareAt < 180 || dist(b.k.pos, player.pos) > 8 || biomeAt(b.k.pos.x, b.k.pos.z) !== 'village') return
+    b.dareAt = ctx.time
+    say(b, 'dare', true)
+    planTrip(b, 'meadow')
+  }
+
   const update = (b: Brain, dt: number) => {
     const k = b.k
     b.moving = false
@@ -356,7 +413,9 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
         }
         if (best) { b.state = 'loose'; b.looseId = best.id; b.t = 8 }
       }
+      if (active) tansyDare(b)
       fsm(b, dt, active)
+      watchdog(b, dt)
     }
 
     if (!b.moving) { k.speed *= Math.max(0, 1 - dt * 12); k.running = false }
@@ -369,6 +428,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     const k = b.k
     switch (b.state) {
       case 'yard': {
+        if (k.carrying && dist(k.pos, YARDS[b.id].mat) > 4) { goHome(b, true); break }
         if (active && !k.carrying && (b.t -= dt) <= 0) planTrip(b)
         if (b.state !== 'yard') break
         if (b.wait > 0) { b.wait -= dt; break }
@@ -430,7 +490,11 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       case 'flee':
       case 'home': {
         if (b.state === 'flee' && !k.carrying) return goHome(b)
-        if (follow(b, b.state === 'flee' ? runV(b) : RUN[b.id], dt)) goYard(b)
+        if (follow(b, b.state === 'flee' ? runV(b) : RUN[b.id], dt)) {
+          // never idle in the yard while still holding an egg away from the mat: re-plan from here
+          if (k.carrying && dist(k.pos, YARDS[b.id].mat) > 4) goHome(b, true)
+          else goYard(b)
+        }
         break
       }
       case 'tag': {
@@ -465,10 +529,12 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     }
   }
 
-  return {
+  const sys: System = {
     update(dt) {
       trackEscape(dt)
       for (const b of brains) update(b, dt)
     },
   }
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__rivalSys = sys
+  return sys
 }

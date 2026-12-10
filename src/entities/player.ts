@@ -7,8 +7,10 @@ import type { Ctx, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, biomeAt, inHidingCover, moveWithin } from '../game/layout'
 import { flat } from '../render/toon'
 import type { EggSystem } from '../systems/eggs'
+import { installSignposts } from '../systems/runSignposts'
 import { buildKeeper, KEEPER_STYLES } from './keeperModel'
 
+const CHASED_CARRY = 0.9 // vs MOVE.carryFactor 0.82
 const TAU = Math.PI * 2
 const RESPAWN_AT = 0.45 // stun seconds left when the teleport happens
 const berryGeo = new THREE.SphereGeometry(0.16, 8, 6)
@@ -84,6 +86,20 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     }
   })
 
+  const posts = installSignposts(ctx, (x, z) => {
+    k.pos.set(x, 0, z)
+    vx = vz = 0
+    input.reset()
+  })
+
+  // adrenaline: a guardian on your heels lends the carry speed a little extra, so the faster guardians stay beatable
+  const chasers = new Set<string>()
+  events.on('guardian:chase', (e) => { if (e.target === 'player') chasers.add(e.guardianId) })
+  events.on('guardian:lost', (e) => chasers.delete(e.guardianId))
+  events.on('guardian:catch', () => chasers.clear())
+  events.on('egg:drop', (e) => { if (e.who === 'player') chasers.clear() })
+  events.on('egg:bank', (e) => { if (e.who === 'player') chasers.clear() })
+
   let runMode = false
 
   const throwBerry = () => {
@@ -136,7 +152,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     if (mag >= RUN_THRESHOLD + 0.02) runMode = true
     else if (mag < RUN_THRESHOLD - 0.05) runMode = false
     let target = runMode ? MOVE.run : MOVE.walk * Math.min(1, mag / RUN_THRESHOLD)
-    if (k.carrying) target *= MOVE.carryFactor
+    if (k.carrying) target *= chasers.size ? CHASED_CARRY : MOVE.carryFactor
     const tx = mag > 0 ? (input.move.x / mag) * target : 0
     const tz = mag > 0 ? (input.move.z / mag) * target : 0
     const dx = tx - vx
@@ -211,6 +227,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
       }
     }
 
+    posts.update()
     rig.update(dt, { speed: k.speed, running: k.running, carrying: !!k.carrying, stunned: !free, hidden: k.hidden })
   }
 

@@ -151,7 +151,7 @@ export function buildNestBox(): THREE.Mesh {
 const POSTS = 9
 const GATE = 0.62 // half-angle of the front opening (rad)
 
-/** All pen pads across every yard: 8 instanced draws total. Per spot state: 0 off, 1 built, 2 locked outline. */
+/** All pen pads across every yard: 8 instanced draws total. Per spot state: 0 off, 1 built, 2 for-sale outline. */
 export class PenSet {
   readonly group = new THREE.Group()
   private spots: Pt[]
@@ -188,7 +188,7 @@ export class PenSet {
     this.rail = mk(railGeo, toon('#d98a4e'), n)
     this.bowl = mk(new THREE.CylinderGeometry(0.24, 0.17, 0.15, 10), toon('#e2603c'), n)
     this.water = mk(new THREE.CircleGeometry(0.19, 10).rotateX(-Math.PI / 2), toon('#57b8ff'), n)
-    this.straw = mk(new THREE.ConeGeometry(0.13, 0.26, 5), toon('#e9b43f'), n * 4)
+    this.straw = mk(new THREE.ConeGeometry(0.13, 0.26, 5), toon('#e9b43f'), n * 7)
     const dash = new THREE.MeshBasicMaterial({ map: dashedTexture('circle'), transparent: true, depthWrite: false })
     this.dashed = mk(new THREE.PlaneGeometry(3.1, 3.1).rotateX(-Math.PI / 2), dash, n)
     this.jitter = spots.map(() => Array.from({ length: 12 }, () => Math.random()))
@@ -229,12 +229,41 @@ export class PenSet {
       }
       put(this.bowl, sp.x - 0.75, 0.16, sp.z - 0.72)
       put(this.water, sp.x - 0.75, 0.245, sp.z - 0.72)
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < 7; k++) {
         const a = j[k] * Math.PI * 2
-        const r = 0.35 + j[k + 4] * 0.65
-        put(this.straw, sp.x + Math.cos(a) * r * 0.9, 0.2, sp.z + Math.sin(a) * r * 0.9, a, (j[k + 8] - 0.5) * 0.9)
+        const r = 0.3 + j[(k + 4) % 12] * 0.7
+        put(this.straw, sp.x + Math.cos(a) * r * 0.9, 0.2, sp.z + Math.sin(a) * r * 0.9, a, (j[(k + 8) % 12] - 0.5) * 0.9)
       }
     })
     for (const mesh of [this.pad2, this.pad, this.post, this.rail, this.bowl, this.water, this.straw, this.dashed]) mesh.instanceMatrix.needsUpdate = true
   }
+}
+
+/** Cosy dressing for the empty parts of the player yard: veg patch (SW), washing line (NW), bench (NE). One merged draw call. */
+export function buildYardDecor(): THREE.Mesh {
+  const parts: Part[] = []
+  const box = (w: number, h: number, d: number, color: string, x: number, y: number, z: number, ry = 0) =>
+    parts.push({ geo: new THREE.BoxGeometry(w, h, d), color, p: [x, y, z], r: [0, ry, 0] })
+  // vegetable patch: two raised beds, cabbages + carrots
+  for (const [bz, crop] of [[34.1, 0], [35.4, 1]] as const) {
+    box(3.1, 0.22, 1.0, '#b9743c', -7.2, 0.11, bz)
+    box(2.85, 0.24, 0.78, '#5b3d2a', -7.2, 0.12, bz)
+    for (let k = 0; k < 5; k++) {
+      const x = -8.3 + k * 0.55
+      if (crop === 0) parts.push({ geo: new THREE.SphereGeometry(0.21, 7, 5), color: k % 2 ? '#7ccf4a' : '#4fb56a', p: [x, 0.38, bz], s: [1, 0.85, 1] })
+      else {
+        parts.push({ geo: new THREE.ConeGeometry(0.11, 0.3, 5), color: '#4fb56a', p: [x, 0.42, bz] })
+        parts.push({ geo: new THREE.ConeGeometry(0.06, 0.2, 5), color: '#ff8a2a', p: [x, 0.3, bz + 0.12], r: [Math.PI, 0, 0] })
+      }
+    }
+  }
+  // washing line
+  for (const x of [-9.3, -4.7]) parts.push({ geo: new THREE.CylinderGeometry(0.05, 0.06, 1.7, 6), color: '#8a5a32', p: [x, 0.85, 21.7] })
+  parts.push({ geo: new THREE.CylinderGeometry(0.014, 0.014, 4.6, 4), color: '#fff7e6', p: [-7, 1.6, 21.7], r: [0, 0, Math.PI / 2] })
+  ;['#ff5d73', '#ffd23f', '#2ec4b6', '#fff4dc', '#9b6bff'].forEach((c, i) => box(0.42, 0.5 - (i % 2) * 0.12, 0.03, c, -8.6 + i * 0.95, 1.33 - (i % 2) * 0.06, 21.7))
+  // bench
+  box(1.7, 0.1, 0.5, '#d98a4e', 6.8, 0.5, 21.9)
+  box(1.7, 0.4, 0.07, '#d98a4e', 6.8, 0.82, 21.66)
+  for (const x of [6.1, 7.5]) box(0.1, 0.46, 0.4, '#8a5a32', x, 0.23, 21.9)
+  return mergeParts(parts)
 }

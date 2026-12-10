@@ -8,7 +8,14 @@ import type { Home } from './home'
 
 export const OPEN_REQUESTS = 3
 
-interface Pick { kind: RequestKind; target: string; need: number; weight: number }
+type Kind = Exclude<RequestKind, 'earnCoins'>
+type Cat = 'delivery' | 'skill' | 'collection'
+const CAT: Record<Kind, Cat> = { bringBiome: 'delivery', bringMutation: 'delivery', cleanRun: 'skill', tagRival: 'skill', hatchSpecies: 'collection', patTimes: 'collection' }
+const CATS: Cat[] = ['delivery', 'skill', 'collection']
+/** coin value of one errand step by biome tier (meadow..bluffs), tied to the world not to income */
+const TIER_COINS = [30, 100, 350, 1100]
+
+interface Pick { kind: Kind; target: string; need: number; weight: number }
 
 export class Requests {
   private home: Home
@@ -88,17 +95,17 @@ export class Requests {
     for (const c of CREATURES) if (open.includes(c.biome) && c.rarity !== 'rare') out.push({ kind: 'hatchSpecies', target: c.id, need: rng.int(1, 2), weight: 1 })
     if (state.tutorial >= 2 || state.tutorial === -1) out.push({ kind: 'tagRival', target: 'tansy', need: rng.int(1, 2), weight: 1.5 })
     out.push({ kind: 'patTimes', target: '', need: rng.int(5, 12), weight: 1.5 })
-    // about 1.5-3 minutes of current income, rounded to a friendly number
-    const inc = this.home.incomePerSecond()
-    const earn = Math.max(30, Math.round((inc * rng.range(90, 180)) / 10) * 10)
-    out.push({ kind: 'earnCoins', target: '', need: earn, weight: 1.5 })
     return out
   }
 
   private make(): RequestState {
     const s = this.home.state
     const { rng } = this.home
-    const all = this.candidates()
+    // one delivery, one skill, one collection: fill whichever category is missing
+    const have = new Set(s.requests.map((r) => CAT[r.kind as Kind]))
+    const missing = CATS.filter((c) => !have.has(c))
+    const cat = missing.length ? rng.pick(missing) : rng.pick(CATS)
+    const all = this.candidates().filter((c) => CAT[c.kind] === cat)
     const fresh = all.filter((c) => !s.requests.some((r) => r.kind === c.kind && r.target === c.target))
     const pool = fresh.length ? fresh : all
     let roll = rng.next() * pool.reduce((a, c) => a + c.weight, 0)
@@ -108,14 +115,14 @@ export class Requests {
       if (roll < 0) { pick = c; break }
     }
 
-    const inc = this.home.incomePerSecond()
-    const base = Math.max(25, inc * 40)
-    const reward: RequestState['reward'] = {}
-    if (pick.kind === 'earnCoins') reward.coins = Math.round(pick.need * 0.3)
-    else {
-      const w: Record<RequestKind, number> = { bringBiome: 1, bringMutation: 2.5, cleanRun: 1.3, hatchSpecies: 1.2, tagRival: 1.3, patTimes: 0.6, earnCoins: 0 }
-      reward.coins = Math.round((base * w[pick.kind] * (0.7 + 0.3 * pick.need)) / 5) * 5
-    }
+    // reward scales with the biome tier of the target (highest unlocked tier when the target has none)
+    const tierOf = (b: string): number => BIOMES.indexOf(b as (typeof BIOMES)[number])
+    const unlocked = Math.max(...BIOMES.filter((b) => { const q = BIOME_DEFS[b].requires; return !q || s.projects.includes(q) }).map(tierOf))
+    const tier = pick.kind === 'bringBiome' ? tierOf(pick.target)
+      : pick.kind === 'hatchSpecies' ? tierOf(CREATURES.find((c) => c.id === pick.target)!.biome)
+      : unlocked
+    const w: Record<Kind, number> = { bringBiome: 1, bringMutation: 2.5, cleanRun: 1.3, hatchSpecies: 1.2, tagRival: 1.3, patTimes: 0.6 }
+    const reward: RequestState['reward'] = { coins: Math.round((TIER_COINS[tier] * w[pick.kind] * (0.7 + 0.3 * pick.need)) / 5) * 5 }
     if (pick.kind === 'cleanRun' || pick.kind === 'tagRival' || pick.kind === 'bringMutation') reward.berries = 1
     if (pick.kind === 'bringMutation') reward.stamp = `errand:${pick.target}`
 
@@ -128,7 +135,7 @@ export class Requests {
     return {
       id: `r${s.requestSeq++}`,
       kind: pick.kind,
-      by: rng.pick(VILLAGERS).name,
+      by: rng.pick(VILLAGERS.filter((v) => !s.requests.some((r) => r.by === v.name))).name,
       text: REQUEST_TEXT[pick.kind](label, pick.need),
       target: pick.target,
       need: pick.need,

@@ -377,6 +377,11 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.shooCd -= dt
       if (g.hold > 0) g.hold -= dt
       if (g.state !== 'notice' && g.state !== 'chase') g.notice = stepNotice(g.notice, dt, false, 0)
+      // tutorial fairness: Mother Clover dozes until the first egg is banked
+      if (g.def.id === 'motherClover' && ctx.state.tutorial >= 0 && ctx.state.tutorial <= 1) {
+        if (g.state !== 'nap') startNap(g)
+        g.napT = Math.max(g.napT, 3)
+      }
 
       if (SENSING.includes(g.state)) sense(g, dt)
       switch (g.state) {

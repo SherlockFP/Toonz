@@ -101,9 +101,6 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const coinNum = h('span', '', '0')
   const incSpan = h('small', '')
   coinPill.append(icon('coin'), coinNum, incSpan)
-  const berryPill = h('div', 'pill')
-  const berryNum = h('span', '', '0')
-  berryPill.append(icon('berry'), berryNum)
   const dayChip = h('div', 'chip')
   const dayIcon = h('span', 'em')
   const dayText = h('span')
@@ -111,9 +108,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const goalChip = h('button', 'chip goal hit')
   const goalText = h('span')
   const goalBar = h('i')
-  goalChip.append(h('div', 'gt', h('span', 'em', '⭐'), goalText), h('div', 'bar', goalBar))
+  const fundPill = h('span', 'fundpill', T.fund)
+  fundPill.hidden = true
+  goalChip.append(h('div', 'gt', h('span', 'em', '⭐'), goalText, fundPill), h('div', 'bar', goalBar))
   const topRow = h('div', 'row')
-  topRow.append(coinPill, berryPill)
+  topRow.append(coinPill)
   tl.append(topRow, dayChip, goalChip)
 
   const tr = h('div', 'tr hud-part')
@@ -160,9 +159,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
     ctx.input.trigger('berry')
     berryBtn.classList.remove('press'); void berryBtn.offsetWidth; berryBtn.classList.add('press')
   })
+  let goalFund: 'projects' | 'shop' | null = null
   goalChip.addEventListener('click', () => {
     const t = goalText.textContent ?? ''
-    if (/fund|project|mend|hang|light|trim|build/i.test(t)) openPanel('board', 'projects')
+    if (goalFund) openPanel('board', goalFund)
+    else if (/fund|project|mend|hang|light|trim|build/i.test(t)) openPanel('board', 'projects')
     else if (/upgrade|pen|lamp|incubator|pocket|paws|buy/i.test(t)) openPanel('board', 'shop')
     else if (/book|creature|hatch|pat|bond/i.test(t)) openPanel('book', 'book')
     else openPanel('board', 'requests')
@@ -173,9 +174,10 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const worldLayer = layer('world')
   worldLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
   const toasts = layer('toasts')
+  const notes = layer('notes') // small bottom-centre banners (biome entry, duplicate hatch)
   root.append(tl, tr, tc, br, arrow)
   // keep banners above hud parts but below panels
-  root.append(worldLayer, toasts)
+  root.append(worldLayer, toasts, notes)
 
   // ---------- HUD update
   let shownCoins = st.coins
@@ -183,8 +185,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
   let lastKey = ''
   const setText = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s }
 
+  /** set by the welcome letter: point at the incubators until the player gets there */
+  let pointAt: { x: number; z: number } | null = null
   const goalTarget = (): { x: number; z: number } | null => {
     if (ctx.player.carrying) return YARDS.player.mat
+    if (pointAt) return pointAt
     switch (st.tutorial) {
       case 0: case 1: return BIOME_LAYOUT.meadow.nest
       case 2: return YARDS.player.mat
@@ -199,7 +204,6 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const diff = st.coins - shownCoins
     shownCoins = Math.abs(diff) < 0.5 ? st.coins : shownCoins + diff * Math.min(1, dt * 7)
     setText(coinNum, fmt(shownCoins))
-    setText(berryNum, `${st.berries}/${home.berriesMax()}`)
     setText(berryCount, String(st.berries))
     berryBtn.classList.toggle('off', st.berries <= 0)
 
@@ -209,7 +213,10 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const inc = home.incomePerSecond()
       setText(incSpan, inc > 0 ? `+${rate(inc)}/s` : '')
       const g = home.nextGoal()
-      setText(goalText, g.text)
+      goalFund = g.fund ? (Object.values(PROJECTS).some((p) => g.text.startsWith(p.name)) ? 'projects' : 'shop') : null
+      fundPill.hidden = !goalFund
+      goalChip.classList.toggle('fundable', !!goalFund)
+      setText(goalText, g.fund ? g.text.replace(/ - open the Board to fund$/, '') : g.text)
       goalChip.hidden = !g.text || ctx.state.tutorial >= 0
       goalBar.style.width = `${Math.round(Math.max(0, Math.min(1, g.progress)) * 100)}%`
       // day chip + forecast
@@ -256,7 +263,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const updateArrow = () => {
     const t = goalTarget()
     const p = ctx.player.pos
-    if (!t || ctx.modal || Math.hypot(t.x - p.x, t.z - p.z) < 3.5) { arrow.classList.remove('on'); return }
+    if (!t || ctx.modal || Math.hypot(t.x - p.x, t.z - p.z) < 3.5) {
+      if (t && !ctx.modal) pointAt = null
+      arrow.classList.remove('on')
+      return
+    }
     const s = toScreen(t.x, 1.6, t.z)
     const mx = 40, mt = 78, mb = 60
     const inside = !s.behind && s.x > mx && s.x < W - mx && s.y > mt && s.y < H - mb
@@ -269,6 +280,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const k = Math.min((W / 2 - mx) / Math.abs(dx || 1e-6), (H / 2 - Math.max(mt, mb)) / Math.abs(dy || 1e-6))
       x = cx + dx * k; y = cy + dy * k
       rot = (Math.atan2(dy, dx) * 180) / Math.PI
+      // keep the edge arrow off the bubble / top-left stack: slide it just past their far side
+      for (const el of [tc, tl]) {
+        const r = el.getBoundingClientRect()
+        if (r.width > 0 && x > r.left - 30 && x < r.right + 30 && y > r.top - 30 && y < r.bottom + 30) y = r.top < H / 2 ? r.bottom + 32 : r.top - 32
+      }
     }
     arrow.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${rot.toFixed(0)}deg)`
     arrow.classList.add('on')
@@ -582,7 +598,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const d = Math.hypot(pl.pos.x - BOARD.x, pl.pos.z - BOARD.z)
     return d < 2.5 ? { label: 'Board', priority: 2, dist: d, run: () => openPanel('board') } : null
   })
-  window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && panel) panel.close() })
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape' && panel) panel.close()
+    // keyboard players confirm the hatch reveal with the same key they hatch with
+    if (e.code === 'Space' || e.code === 'Enter') document.querySelector<HTMLElement>('.reveal .btn')?.click()
+  })
 
   // ================= event feedback =================
   const confetti = (parent: HTMLElement, n = 26) => {
@@ -628,8 +648,15 @@ export function createUI(ctx: Ctx, home: Home): UI {
     ok.addEventListener('click', close)
     setTimeout(() => confetti(card, 34), 250)
   }
-  ev.on('hatch', (r) => { reveals.push(r); if (!revealing) nextReveal() })
-
+  ev.on('hatch', (r) => {
+    if (r.first) { reveals.push(r); if (!revealing) nextReveal(); return }
+    // duplicate: compact card, never blocks play
+    const def = CREATURE_BY_ID[r.creature.defId]
+    if (!def) return
+    const m = r.creature.mutation
+    const where = st.porch.some((x) => x.uid === r.creature.uid) ? 'porch' : 'pen'
+    transient(h('div', 'note dup', img(`creatures/${def.id}.webp`, def.name), h('span', '', `Another ${m === 'plain' ? '' : MUTATION_DEFS[m].name + ' '}${def.name}! → ${where}`)), notes, 2500)
+  })
   ev.on('toast', ({ text, tone }) => {
     while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
     transient(h('div', `toast ${tone ?? 'info'}`, text), toasts, 2900)
@@ -686,7 +713,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   })
   ev.on('player:enterBiome', ({ biome }) => {
     const def = biome === 'village' ? null : BIOME_DEFS[biome]
-    transient(h('div', 'biome-card', h('b', '', def?.name ?? T.village), def && h('span', '', def.welcome)), root, 3500)
+    transient(h('div', 'note biome', h('b', '', def?.name ?? T.village), def && h('span', '', def.welcome.replace(def.name + '. ', ''))), notes, 2500)
   })
   ev.on('day:phase', ({ phase }) => {
     const m = PHASE_MUT[phase]
@@ -722,11 +749,14 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const chips = h('div', 'chips', h('span', 'pill', '⏰ ' + away))
     if (r.coins > 0) chips.append(h('span', 'pill', icon('coin'), ` +${fmt(r.coins)}`))
     if (r.readyEggs > 0) chips.append(h('span', 'pill', '🥚 ' + r.readyEggs + ' ready'))
-    const ok = h('button', 'btn leaf', T.thanks)
+    const ok = h('button', 'btn leaf', r.readyEggs > 0 ? 'Hatch ready eggs' : "Let's go")
     const card = h('div', 'panel narrow', h('div', 'ph', h('h2', '', '✉️ ' + T.away)), h('div', 'letter', h('div', 'from', letter.from), h('div', '', letter.body), chips, ok))
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal() })
-    ok.addEventListener('click', close)
+    ok.addEventListener('click', () => {
+      if (r.readyEggs > 0) pointAt = YARDS.player.incubators[0]
+      close()
+    })
   }
 
   // ================= per frame =================

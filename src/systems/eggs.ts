@@ -101,10 +101,10 @@ export function createEggSystem(ctx: Ctx): EggSystem {
 
   const freeSlot = (n: NestRt) => n.slots.indexOf(null)
 
-  const spawnInNest = (n: NestRt) => {
-    const i = freeSlot(n)
+  const spawnInNest = (n: NestRt, forced?: EggData, slot = freeSlot(n)) => {
+    const i = slot
     if (i < 0) return
-    const egg = rollEgg(rng, n.info.biome, ctx.day.phase)
+    const egg = forced ?? rollEgg(rng, n.info.biome, ctx.day.phase)
     n.slots[i] = egg.id
     n.info.eggs.push(egg)
     mk(egg, 'nest', n.info.id, i, n.spots[i])
@@ -417,8 +417,30 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     m.scale.set(pop * (1 + 0.18 * q), pop * (1 - 0.3 * q), pop * (1 + 0.18 * q))
   }
 
+  // first-run guarantee: until the first hatch, an empty-handed player always has a plain Buttonback to grab
+  let starterT = 0
+  const ensureStarter = () => {
+    const s = ctx.state
+    if (s.stats.hatches > 0 || s.basket.length || s.incubators.some((x) => x.egg) || ctx.player.carrying) return
+    for (const r of recs.values()) if (r.nestId === 'meadow' && r.egg.creatureId === 'buttonback' && r.egg.mutation === 'plain' && r.slot >= 0) return
+    const n = nestById('meadow')!
+    const slot = 1 // spots 1 and 2 face the fork (south); 1 is the pick
+    const old = n.slots[slot]
+    const oldRec = old ? recs.get(old) : null
+    if (oldRec && oldRec.state !== 'nest') return // mid flight home; retry next tick
+    if (oldRec) {
+      n.info.eggs.splice(n.info.eggs.indexOf(oldRec.egg), 1)
+      vanish(oldRec)
+    }
+    spawnInNest(n, { id: uid('egg'), creatureId: 'buttonback', biome: 'meadow', rarity: 'common', mutation: 'plain' }, slot)
+  }
+
   const update = (dt: number) => {
     const time = ctx.time
+    if ((starterT -= dt) <= 0) {
+      starterT = 0.5
+      ensureStarter()
+    }
     guardianScan -= dt
     if (guardianScan <= 0) {
       guardianScan = 0.25

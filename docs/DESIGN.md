@@ -27,7 +27,7 @@ exploitative parts (pay-to-win speed, AFK treadmill, permanent base theft, rewar
 - Caught while carrying → bonk, egg rolls back to its nest, you respawn at the biome fork (not home).
 - Escape unseen → **Clean Run** bonus (+50% hatch coins bonus & a stamp). Near-miss (< 1.5 m) → "phew" stamp.
 - Hide: tall grass/reeds hide you if you are walking (stick < 70%). Rocks/trees block sight.
-- **Berries** (consumable, 3 max): throw to distract a Guardian for 4 s.
+- **Berries** (consumable, 2 max, +1 per Deeper Pockets level): throw to distract a Guardian for 4 s.
 - Rivals (bots) run the same rules: Guardians chase them too. Tag (Action near a carrying rival) knocks their egg loose.
   Tagged keeper gets 2 s grace. Loose eggs roll back to their nest after 20 s.
 - Deposit: crossing your hatchery mat banks the egg. Banked eggs are permanently safe.

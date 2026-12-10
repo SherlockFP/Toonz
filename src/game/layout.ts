@@ -304,7 +304,7 @@ export function biomeAt(x: number, z: number): BiomeId | 'village' {
   if (z <= -78) return 'bluffs'
   if (x > 17 && z < -6) return 'marsh'
   if (x < -17 && z < -6) return 'woods'
-  if (z < -24) return 'meadow'
+  if (z < -18) return 'meadow' // the fork counts as meadow (signpost travel unlocks there)
   return 'village'
 }
 

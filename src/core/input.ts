@@ -41,7 +41,12 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return
       this.keys.add(e.code)
-      if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') this.trigger('action')
+      if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') {
+        // a focused HUD button would otherwise get Space as a click and reopen its panel
+        if (e.code !== 'KeyE') e.preventDefault()
+        ;(document.activeElement as HTMLElement | null)?.blur?.()
+        this.trigger('action')
+      }
       if (e.code === 'KeyQ') this.trigger('berry')
     })
     window.addEventListener('keyup', (e) => this.keys.delete(e.code))

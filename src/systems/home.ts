@@ -296,13 +296,11 @@ export class Home {
     const s = this.state
     if (s.tutorial >= 0) return { text: TUTORIAL[s.tutorial] ?? '', progress: s.tutorial / TUTORIAL.length }
 
-    let best: { id: ProjectId; cost: number } | null = null
-    for (const p of Object.values(PROJECTS)) {
-      if (s.projects.includes(p.id) || (p.requires && !s.projects.includes(p.requires))) continue
-      if (!best || p.cost < best.cost) best = { id: p.id, cost: p.cost }
-    }
-    if (best) {
-      const p = PROJECTS[best.id]
+    // biome projects first (in unlock order), then the cosmetic/utility ones
+    const order: ProjectId[] = ['boardwalk', 'lanterns', 'ladder', 'hedgeGap', 'porchSwing', 'bigBell']
+    const id = order.find((i) => !s.projects.includes(i) && (!PROJECTS[i].requires || s.projects.includes(PROJECTS[i].requires)))
+    if (id) {
+      const p = PROJECTS[id]
       if (s.stats.hatches < p.needsHatches) {
         return { text: `${p.name}: hatch ${p.needsHatches} creatures (${s.stats.hatches}/${p.needsHatches})`, progress: s.stats.hatches / p.needsHatches }
       }

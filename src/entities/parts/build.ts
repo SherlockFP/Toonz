@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { gradientMap } from '../../render/toon'
 
 export type V3 = readonly [number, number, number]
-export type Kind = 'sph' | 'sphLo' | 'cone' | 'cyl' | 'oct' | 'box' | 'fan'
+export type Kind = 'sph' | 'sphLo' | 'sphHi' | 'sphLoHi' | 'hullSph' | 'hullSphHi' | 'cone' | 'cyl' | 'oct' | 'box' | 'fan'
 
 const unit = new Map<string, THREE.BufferGeometry>()
 function strip(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -17,15 +17,19 @@ function unitGeo(kind: Kind, taper = 1): THREE.BufferGeometry {
   let g = unit.get(key)
   if (g) return g
   switch (kind) {
-    case 'sph': g = new THREE.SphereGeometry(1, 12, 8); break
-    case 'sphLo': g = new THREE.SphereGeometry(1, 8, 6); break
-    case 'cone': g = new THREE.ConeGeometry(1, 2, 8, 1); break
-    case 'cyl': g = new THREE.CylinderGeometry(taper, 1, 2, 8, 1); break
+    case 'sph': g = new THREE.SphereGeometry(1, 9, 6); break
+    case 'sphHi': g = new THREE.SphereGeometry(1, 12, 8); break
+    case 'sphLoHi': g = new THREE.SphereGeometry(1, 8, 6); break
+    case 'hullSphHi': g = new THREE.SphereGeometry(1, 9, 6); break
+    case 'hullSph': g = new THREE.SphereGeometry(1, 7, 5); break
+    case 'sphLo': g = new THREE.SphereGeometry(1, 6, 4); break
+    case 'cone': g = new THREE.ConeGeometry(1, 2, 6, 1); break
+    case 'cyl': g = new THREE.CylinderGeometry(taper, 1, 2, 6, 1); break
     case 'oct': g = new THREE.OctahedronGeometry(1, 0); break
     case 'box': g = new THREE.BoxGeometry(2, 2, 2); break
     case 'fan': {
       // half disc in the xy plane (y >= 0), thin along z
-      const h = new THREE.CylinderGeometry(1, 1, 2, 18, 1, false, Math.PI / 2, Math.PI)
+      const h = new THREE.CylinderGeometry(1, 1, 2, 9, 1, false, Math.PI / 2, Math.PI)
       h.rotateX(Math.PI / 2)
       g = h
       break
@@ -42,6 +46,17 @@ const tmpE = new THREE.Euler()
 const tmpP = new THREE.Vector3()
 const tmpS = new THREE.Vector3()
 const shadeC = new THREE.Color()
+const inkC = new THREE.Color(0x2b1d3a)
+
+function flipWinding(g: THREE.BufferGeometry) {
+  for (const a of [g.attributes.position, g.attributes.normal] as THREE.BufferAttribute[]) {
+    for (let i = 0; i < a.count; i += 3) {
+      const x = a.getX(i + 1), y = a.getY(i + 1), z = a.getZ(i + 1)
+      a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2))
+      a.setXYZ(i + 2, x, y, z)
+    }
+  }
+}
 
 export interface AddOpts {
   /** outline hull (default true) */
@@ -60,11 +75,18 @@ export class B {
   oy: number
   oz: number
   thick: number
-  constructor(ox = 0, oy = 0, oz = 0, thick = 0.05) {
-    this.ox = ox; this.oy = oy; this.oz = oz; this.thick = thick
+  /** spheres whose largest radius is below this (local units) use the low-poly sphere; 0 = off */
+  lodR: number
+  /** smoother spheres (big characters seen up close) */
+  hi = false
+  constructor(ox = 0, oy = 0, oz = 0, thick = 0.05, lodR = 0) {
+    this.ox = ox; this.oy = oy; this.oz = oz; this.thick = thick; this.lodR = lodR
   }
 
   add(kind: Kind, color: THREE.ColorRepresentation, p: V3, s: V3, r: V3 = [0, 0, 0], o: AddOpts = {}): this {
+    if (kind === 'sph' && Math.max(s[0], s[1], s[2]) < this.lodR) kind = 'sphLo'
+    const big = kind === 'sph'
+    if (this.hi) { if (kind === 'sph') kind = 'sphHi'; else if (kind === 'sphLo') kind = 'sphLoHi' }
     const u = unitGeo(kind, o.taper ?? 1)
     const g = u.clone()
     const base = new THREE.Color(color)
@@ -85,10 +107,16 @@ export class B {
     g.applyMatrix4(tmpM.compose(tmpP, tmpQ, tmpS.set(s[0], s[1], s[2])))
     this.geos.push(g)
     if (o.ol !== false) {
+      // hull: cheaper unit shape (spheres inflated to stay circumscribed), inverted winding so it bakes into the same mesh
+      const h = (big ? unitGeo(this.hi ? 'hullSphHi' : 'hullSph') : u).clone()
+      const k = big ? (this.hi ? 1.05 : 1.07) : kind === 'sphLo' ? 1.12 : kind === 'sphLoHi' ? 1.08 : 1
       const t = o.t ?? this.thick
-      const h = new THREE.BufferGeometry()
-      h.setAttribute('position', u.attributes.position.clone())
-      h.applyMatrix4(tmpM.compose(tmpP, tmpQ, tmpS.set(s[0] + t, s[1] + t, s[2] + t)))
+      h.applyMatrix4(tmpM.compose(tmpP, tmpQ, tmpS.set(s[0] * k + t, s[1] * k + t, s[2] * k + t)))
+      flipWinding(h)
+      const n = h.attributes.position.count
+      const hc = new Float32Array(n * 3)
+      for (let i = 0; i < n; i++) { hc[i * 3] = inkC.r; hc[i * 3 + 1] = inkC.g; hc[i * 3 + 2] = inkC.b }
+      h.setAttribute('color', new THREE.BufferAttribute(hc, 3))
       this.hulls.push(h)
     }
     return this
@@ -113,17 +141,10 @@ export class B {
     return this
   }
 
-  /** merge into one mesh (with its hull as a child). Returns null when empty. */
-  build(mat: THREE.Material, hullMat: THREE.Material | null): THREE.Mesh | null {
+  /** merge into one mesh; a truthy `outline` bakes the ink hull into the same geometry (one draw call). Returns null when empty. */
+  build(mat: THREE.Material, outline: unknown): THREE.Mesh | null {
     if (!this.geos.length) return null
-    const mesh = new THREE.Mesh(mergeGeometries(this.geos, false), mat)
-    if (hullMat && this.hulls.length) {
-      const hull = new THREE.Mesh(mergeGeometries(this.hulls, false), hullMat)
-      hull.userData.isOutline = true
-      hull.userData.noOutline = true
-      hull.renderOrder = -1
-      mesh.add(hull)
-    }
+    const mesh = new THREE.Mesh(mergeGeometries(outline ? [...this.geos, ...this.hulls] : this.geos, false), mat)
     mesh.userData.noOutline = true
     return mesh
   }
