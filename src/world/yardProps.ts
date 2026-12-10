@@ -18,7 +18,7 @@ export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext
 const INK = '#2b1d3a'
 
 /** Bright woven doormat: concentric bands with weave ticks and a fringe. */
-export function matTexture(): THREE.CanvasTexture {
+export function matTexture(word: string): THREE.CanvasTexture {
   return canvasTex(256, 256, (g) => {
     const bands: [number, string][] = [[126, INK], [120, '#ff5d73'], [96, '#ffd23f'], [78, '#fff4dc'], [58, '#2ec4b6'], [34, '#ff5d73'], [16, '#ffd23f']]
     for (const [r, c] of bands) {
@@ -40,7 +40,7 @@ export function matTexture(): THREE.CanvasTexture {
     g.font = 'bold 30px sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    g.fillText('HOME', 128, 130)
+    g.fillText(word, 128, 130)
   })
 }
 
@@ -98,6 +98,13 @@ export function haloTexture(): THREE.CanvasTexture {
     g.fillStyle = r
     g.fillRect(0, 0, 64, 64)
   })
+}
+
+/** Break a sign line at the space nearest its middle so both halves fit the board. */
+export function twoLines(text: string): string {
+  let cut = -1
+  for (let i = 0; i < text.length; i++) if (text[i] === ' ' && (cut < 0 || Math.abs(i - text.length / 2) < Math.abs(cut - text.length / 2))) cut = i
+  return cut < 0 ? text : `${text.slice(0, cut)}\n${text.slice(cut + 1)}`
 }
 
 export function signTexture(text: string): THREE.CanvasTexture {

@@ -33,13 +33,14 @@ describe('daily date math', () => {
     refreshDaily(s, at(2027, 1, 2))
     expect(s.daily).toEqual({ last: '2027-01-02', stored: 2 })
   })
-  it('a clock set back does nothing, and coming forward again does not double pay', () => {
+  it('a clock set back pays nothing and moves the last date back, so a wrong future date never blocks the basket', () => {
     const s = freshState()
-    s.daily = { last: '2026-05-10', stored: 0 }
-    expect(refreshDaily(s, at(2026, 5, 1))).toBe(false)
-    expect(s.daily).toEqual({ last: '2026-05-10', stored: 0 })
-    expect(refreshDaily(s, at(2026, 5, 10))).toBe(false)
-    expect(s.daily.stored).toBe(0)
+    s.daily = { last: '2027-12-10', stored: 0 }
+    expect(refreshDaily(s, at(2026, 12, 11))).toBe(true)
+    expect(s.daily).toEqual({ last: '2026-12-11', stored: 0 })
+    expect(refreshDaily(s, at(2026, 12, 11, 20))).toBe(false)
+    expect(refreshDaily(s, at(2026, 12, 12))).toBe(true)
+    expect(s.daily).toEqual({ last: '2026-12-12', stored: 1 })
   })
   it('ignores a bad clock', () => {
     const s = freshState()

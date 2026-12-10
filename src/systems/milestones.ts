@@ -50,7 +50,7 @@ export function checkMilestones(s: GameState, events: Events<GameEvents>, grant:
     s.milestones.push(m.id)
     const r = milestoneReward(m)
     if ('coins' in r) grant(r.coins)
-    else s.berries = Math.min(berriesMax, s.berries + 1)
+    else s.berries = Math.max(s.berries, Math.min(berriesMax, s.berries + 1)) // never take one away when already over the cap
     const label = milestoneLabel(m)
     events.emit('milestone', { id: m.id, label })
     events.emit('toast', { text: SYS.milestoneToast(label), tone: 'good' })

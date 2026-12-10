@@ -3,11 +3,11 @@ import { Events } from '../src/core/events'
 import type { GameEvents } from '../src/core/events'
 import { Rng } from '../src/core/rng'
 import { BASE, PROJECTS, UPGRADES } from '../src/data/economy'
-import { TUTORIAL } from '../src/data/text'
+import { SYS, TUTORIAL } from '../src/data/text'
 import type { CreatureInstance, EggData, RequestState } from '../src/data/types'
 import { freshState } from '../src/game/state'
 import { bookSummary } from '../src/systems/book'
-import { Home, hatchBonus, streakMult, unseenBonus } from '../src/systems/home'
+import { Home, hatchBonus, stampLabel, streakMult, unseenBonus } from '../src/systems/home'
 
 const T0 = 1_700_000_000_000
 
@@ -75,6 +75,19 @@ describe('offline', () => {
     expect(r).toEqual({ seconds: 0, coins: 0, readyEggs: 0 })
     expect(state.coins).toBe(0)
     expect(state.lastSeen).toBe(T0 - 5000)
+  })
+  it('setting the clock forward, back (reload clamps lastSeen) and forward again pays the cap only once', () => {
+    const { state, home } = setup((s) => s.pens.push(mk('buttonback')))
+    const cap = BASE.offlineCapHours * 3600_000
+    expect(home.applyOffline(T0 + cap).seconds).toBe(cap / 1000)
+    const paid = state.coins
+    for (let i = 0; i < 3; i++) {
+      state.lastSeen = T0 // what migrate does with a future lastSeen after the clock goes back
+      expect(home.applyOffline(T0).seconds).toBe(0)
+      expect(home.applyOffline(T0 + cap).seconds).toBe(0)
+    }
+    expect(state.coins).toBe(paid)
+    expect(home.applyOffline(T0 + cap + 3600_000).seconds).toBe(3600) // real time after the high mark still pays
   })
   it('counts incubators that finished while away', () => {
     const { state, home } = setup()
@@ -187,6 +200,7 @@ describe('hatching', () => {
     const ids = ['mistlewick', 'puddlequill', 'lanterncub', 'starhoof']
     home.hatch(0, ready(home, state, { ...egg('mistlewick'), rarity: 'epic' }))
     expect(state.stamps).toContain('epic:mistlewick')
+    expect(stampLabel('epic:mistlewick')).toBe(SYS.milestoneEpic('Mistlewick')) // localized, not a hardcoded English 'Met'
     expect(state.stamps).not.toContain('allMeadow')
     expect(log.filter((l) => l.type === 'toast')).toHaveLength(1)
     home.hatch(0, ready(home, state, { ...egg('mistlewick'), rarity: 'epic' }))

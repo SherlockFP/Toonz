@@ -1,10 +1,12 @@
 // Yard decorations: 12 cosmetic lawn items, how each one unlocks, and pure state edits (buy / place / remove). No income.
-import type { ProjectId } from '../data/types'
+import type { BiomeId, ProjectId } from '../data/types'
 import type { GameState } from '../game/state'
+import { biomeComplete } from './finds'
 
 export type Unlock =
-  /** a stamp id, or any id found in decor.owned (so other systems can grant an unlock directly, e.g. 'finds:meadow') */
   | { kind: 'stamp'; id: string }
+  /** every pocket find of the biome */
+  | { kind: 'finds'; biome: BiomeId }
   | { kind: 'dares'; n: number }
   | { kind: 'milestone'; id: string }
   | { kind: 'project'; id: ProjectId }
@@ -19,9 +21,9 @@ export const decorDefs: DecorDef[] = [
   { id: 'miniPond', unlock: stamp('allMarsh') },
   { id: 'toadstoolStool', unlock: stamp('allWoods') },
   { id: 'rockGarden', unlock: stamp('allBluffs') },
-  { id: 'windchime', unlock: stamp('finds:meadow') },
-  { id: 'birdBath', unlock: stamp('finds:marsh') },
-  { id: 'lanternPost', unlock: stamp('finds:woods') },
+  { id: 'windchime', unlock: { kind: 'finds', biome: 'meadow' } },
+  { id: 'birdBath', unlock: { kind: 'finds', biome: 'marsh' } },
+  { id: 'lanternPost', unlock: { kind: 'finds', biome: 'woods' } },
   { id: 'scarecrow', unlock: { kind: 'dares', n: 1 } },
   { id: 'banner', unlock: { kind: 'milestone', id: 'clean5' } },
   { id: 'porchSwing', unlock: { kind: 'project', id: 'porchSwing' } },
@@ -46,7 +48,8 @@ export const priceOf = (id: string): number | null => {
 export function unlockMet(s: GameState, d: DecorDef): boolean {
   const u = d.unlock
   switch (u.kind) {
-    case 'stamp': return s.stamps.includes(u.id) || s.decor.owned.includes(u.id)
+    case 'stamp': return s.stamps.includes(u.id)
+    case 'finds': return biomeComplete(s, u.biome)
     case 'dares': return Object.values(s.rivals).reduce((a, r) => a + r.daresWon, 0) >= u.n
     case 'milestone': return s.milestones.includes(u.id)
     case 'project': return s.projects.includes(u.id)
@@ -56,6 +59,8 @@ export function unlockMet(s: GameState, d: DecorDef): boolean {
 
 /** add every newly unlocked item to decor.owned; returns the new ids */
 export function syncDecor(s: GameState): string[] {
+  // old saves carry 'finds:<biome>' unlock markers in owned; they are not items
+  s.decor.owned = s.decor.owned.filter((id) => DECOR_BY_ID[id])
   const added: string[] = []
   for (const d of decorDefs) {
     if (s.decor.owned.includes(d.id) || !unlockMet(s, d)) continue

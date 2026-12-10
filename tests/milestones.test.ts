@@ -34,6 +34,15 @@ describe('milestones', () => {
     expect(run(s).got).toEqual([])
   })
 
+  it('a berry reward never lowers berries already over the cap', () => {
+    const s = freshState()
+    s.counters.nearMisses = 1
+    s.berries = 4 // run() passes a cap of 3
+    run(s)
+    expect(s.milestones).toContain('near1')
+    expect(s.berries).toBe(4)
+  })
+
   it('reads counters, stamps and season', () => {
     const s = freshState()
     s.counters.photos = 10

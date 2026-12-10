@@ -12,6 +12,9 @@ import { S } from './i18n'
 
 type Any = Record<string, any>
 
+/** decor rot is radians (the yard Action places items a little off square): snap to the next quarter turn */
+export const quarterTurn = (rot: number) => ((Math.round(rot / (Math.PI / 2)) + 1) % 4) * (Math.PI / 2)
+
 type Kid = string | Node | null | false | undefined
 export type Kit = {
   h(tag: string, cls?: string, ...kids: Kid[]): HTMLElement
@@ -141,7 +144,7 @@ export function createWaveB(ctx: Ctx, k: Kit) {
       cell.addEventListener('click', () => {
         if (pick) {
           // tapping the item's own slot again turns it a quarter
-          placeDecor(st, pick, i, p?.item === pick ? (p.rot + 1) % 4 : 0)
+          placeDecor(st, pick, i, p?.item === pick ? quarterTurn(p.rot) : 0)
           pick = null
           done()
         } else if (p) { removeDecor(st, i); done() }

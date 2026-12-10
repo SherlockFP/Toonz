@@ -497,7 +497,9 @@ export class Home {
 
   applyOffline(now: number): OfflineReport {
     const s = this.state
-    const raw = (now - s.lastSeen) / 1000
+    // pay from the latest clock ever seen here (kept in counters, like statues): setting the clock back and forward again pays nothing twice
+    const seen = Math.max(s.lastSeen, s.counters.seenMax ?? 0)
+    const raw = (now - seen) / 1000
     const seconds = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), BASE.offlineCapHours * 3600) : 0
     const fm = this.featherMult()
     let total = 0
@@ -511,6 +513,7 @@ export class Home {
     this.addCoins(Math.floor(over))
     const readyEggs = s.incubators.filter((_, i) => this.isReady(i, now)).length
     s.lastSeen = now
+    if (Number.isFinite(now)) s.counters.seenMax = Math.max(seen, now)
     return { seconds, coins, readyEggs }
   }
 
@@ -557,7 +560,7 @@ const cap = (x: string): string => x[0].toLocaleUpperCase(LANG) + x.slice(1)
 export function stampLabel(id: string): string {
   if (STAMPS[id]) return STAMPS[id]
   if (id.startsWith('hatch:')) return `Hatched ${CREATURE_BY_ID[id.slice(6)]?.name ?? id.slice(6)}`
-  if (id.startsWith('epic:')) return `Met ${CREATURE_BY_ID[id.slice(5)]?.name ?? id.slice(5)}`
+  if (id.startsWith('epic:')) return SYS.milestoneEpic(CREATURE_BY_ID[id.slice(5)]?.name ?? id.slice(5))
   if (id === 'allEpics') return 'All the epics'
   const biome = BIOMES.find((b) => id === `all${cap(b)}`)
   if (biome) return `All of ${BIOME_DEFS[biome].name}`

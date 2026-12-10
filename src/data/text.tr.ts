@@ -364,7 +364,7 @@ export const TUTORIAL: string[] = [
   'Kuzeye, çayıra doğru yürü.',
   'Bir yuvadan yumurta al.',
   'Paspasına kadar eve getir.',
-  'Hazır olunca kuluçka makinesine dokun.',
+  "Hazır olunca kuluçka makinesine git, Çıkar'a bas.",
   'Yeni arkadaşını bir sev.',
 ]
 

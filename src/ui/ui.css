@@ -116,7 +116,7 @@ button.chip:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 .toasts { position: absolute; left: 50%; top: calc(var(--safe-top) + 90px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; width: min(420px, calc(100vw - 24px)); }
 .toast { background: var(--cream); border: 3px solid var(--ink); border-radius: 14px; padding: 5px 14px; font-size: calc(15px * var(--fs, 1)); text-align: center; box-shadow: 0 4px 0 var(--ink); animation: toastin 0.4s cubic-bezier(.3, 2, .5, 1), toastout 0.4s 2.4s forwards; }
 .toast.good { background: #d6ffc9; } .toast.warn { background: #ffd9c4; }
-.phase-banner { position: absolute; left: 50%; top: 36%; transform: translate(-50%, -50%); font-size: calc(22px * var(--fs, 1)); background: var(--sky); border: 3px solid var(--ink); border-radius: 99px; padding: 6px 22px; box-shadow: 0 5px 0 var(--ink); animation: banner 2.6s forwards; white-space: nowrap; }
+.phase-banner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: calc(22px * var(--fs, 1)); background: var(--sky); border: 3px solid var(--ink); border-radius: 99px; padding: 6px 22px; box-shadow: 0 5px 0 var(--ink); animation: banner 2.6s forwards; white-space: nowrap; }
 .notes { position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 12px); transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; max-width: calc(100vw - 360px); pointer-events: none; }
 .note { display: flex; align-items: center; gap: 8px; background: var(--cream); border: 3px solid var(--ink); border-radius: 99px; padding: 3px 14px; font-size: calc(15px * var(--fs, 1)); line-height: 1.1; box-shadow: 0 4px 0 var(--ink); white-space: nowrap; max-width: 100%; animation: noteio 2.5s forwards; }
 .note.biome { background: var(--sky); }
@@ -130,7 +130,9 @@ button.chip:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
 .caught { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: clamp(22px, 5vw, 34px); line-height: 1.05; text-align: center; width: min(92vw, 560px); color: #fff; -webkit-text-stroke: 7px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 5px 0 var(--ink)); animation: safe 2s forwards; }
 .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(255, 60, 110, 0.75) 100%); animation: vig 0.9s forwards; }
 .stampup { position: absolute; left: 50%; top: 62%; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; display: grid; place-items: center; text-align: center; padding: 14px; font-size: calc(16px * var(--fs, 1)); line-height: 1.05; background: var(--pink); color: #fff; border: 5px double var(--cream); outline: 4px solid var(--ink); box-shadow: 0 6px 0 4px var(--ink); animation: stamp 2.6s forwards; text-shadow: 0 2px 0 rgba(43, 29, 58, 0.5); }
-.celebrate { position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); width: min(400px, 92vw); text-align: center; background: var(--sun); border: 3px solid var(--ink); border-radius: 20px; padding: 10px 16px; box-shadow: 0 6px 0 var(--ink); animation: banner 3.2s forwards; }
+.celebrate { position: absolute; left: 50%; top: 33%; transform: translate(-50%, -50%); width: max-content; max-width: min(400px, 92vw); text-align: center; background: var(--sun); border: 3px solid var(--ink); border-radius: 20px; padding: 10px 16px; box-shadow: 0 6px 0 var(--ink); animation: banner 3.2s forwards; }
+/* toasts (quest reward) drop below the request card instead of hiding behind it */
+.ui:has(> .celebrate) > .toasts { top: calc(33% + 60px); }
 .celebrate b { display: block; font-size: calc(22px * var(--fs, 1)); } .celebrate span { font-size: calc(15px * var(--fs, 1)); font-weight: 700; }
 .confetti { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
 .confetti i { position: absolute; width: 10px; height: 14px; border-radius: 3px; border: 2px solid var(--ink); background: var(--c); animation: conf 1.2s cubic-bezier(.2, .8, .4, 1) forwards; }
@@ -325,7 +327,7 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 @media (max-aspect-ratio: 1/1) { .art > img { object-position: 30% 50%; } }
 /* Reduce motion: .rm is set by the Settings toggle and by prefers-reduced-motion (see ui.ts) */
 .rm .logo span, .rm .act, .rm .act::after, .rm .play, .rm .play::after, .rm .carry, .rm .art, .rm .cloud, .rm .tw, .rm .pfade span,
-.rm .story > img, .rm .tut-bob, .rm .keeper { animation: none !important; }
+.rm .story > img, .rm .tut-bob, .rm .ctlhint span, .rm .keeper { animation: none !important; }
 .rm .art, .rm .story > img { transform: none; }
 .setrow.choice { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
@@ -481,6 +483,10 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 @keyframes fw-out { to { opacity: 0; } }
 
 /* ---------- tutorial guide ---------- */
+.ctlhint { position: absolute; inset: 0; pointer-events: none; }
+.ctlhint span { position: absolute; bottom: calc(var(--safe-bottom) + 130px); max-width: 30vw; padding: 3px 12px; border-radius: 16px; background: rgba(255, 248, 236, 0.9); border: 3px dashed var(--ink); font-size: calc(14px * var(--fs, 1)); line-height: 1.15; text-align: center; animation: nudge 0.9s ease-in-out infinite alternate; }
+.ctlhint .move, .lefty .ctlhint .look { left: calc(var(--safe-left) + 24px); right: auto; }
+.ctlhint .look, .lefty .ctlhint .move { right: calc(var(--safe-right) + 24px); left: auto; }
 .tut-mark, .tut-lbl { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.2s; pointer-events: none; will-change: transform; }
 .tut-mark.on, .tut-lbl.on { opacity: 1; }
 .tut-bob { position: absolute; left: 0; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; animation: tutbob 0.6s ease-in-out infinite alternate; }
@@ -558,11 +564,12 @@ h4.sec { margin: 6px 2px 8px; font-size: calc(16px * var(--fs, 1)); color: #6a5a
 /* wave B: villager speech, daily basket, finds, decor, egg quirk chip */
 .vsay { white-space: normal; width: max-content; max-width: min(240px, 60vw); text-align: center; padding: 4px 12px 5px; line-height: 1.2; font-weight: 700; }
 .vsay .vname { display: block; margin: -2px auto 2px; width: max-content; padding: 0 8px; border-radius: 99px; border: 2px solid var(--ink); background: var(--sun); font-size: calc(11px * var(--fs, 1)); font-weight: 900; letter-spacing: 0.02em; }
-.carry { flex-wrap: wrap; justify-content: center; max-width: min(92vw, 340px); }
+/* one row (egg, text, chips, Unseen) in landscape; the quirk tip shows for a few seconds only (ui.ts) so the keeper stays visible */
+.carry { flex-wrap: wrap; justify-content: center; max-width: min(92vw, 480px); }
 .carryq { display: inline-flex; }
 .badge.quirk { background: #ffd9a0; } .badge.quirk.shiny { background: #fff3a0; } .badge.quirk.wobbly { background: #c9e4ff; }
 .carrytip { flex: 1 1 100%; text-align: center; font-weight: 700; color: #6a5a7a; font-size: calc(12px * var(--fs, 1)); }
-.carryunseen { color: var(--leaf); -webkit-text-stroke: 0.5px var(--ink); paint-order: stroke fill; font-size: calc(14px * var(--fs, 1)); }
+.carryunseen { color: #17662a; font-size: calc(14px * var(--fs, 1)); }
 .dailycard { text-align: center; padding: 16px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .dailycard h2, .dailycard p { margin: 0; }
 .baskets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; }

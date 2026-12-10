@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { freshState } from '../src/game/state'
+import { findsOf } from '../src/systems/finds'
 import { DECOR_SLOTS, buyDecor, decorDefs, placeDecor, priceOf, removeDecor, syncDecor } from '../src/systems/decor'
 
 describe('decor', () => {
@@ -9,16 +10,23 @@ describe('decor', () => {
     expect(DECOR_SLOTS).toHaveLength(8)
   })
 
-  it('unlocks from stamps, dares, milestones, projects and direct owned ids, once', () => {
+  it('unlocks from stamps, dares, milestones, projects and finds sets, once', () => {
     const s = freshState()
     expect(syncDecor(s)).toEqual([])
     s.stamps.push('allMeadow')
     s.rivals.tansy.daresWon = 1
     s.milestones.push('clean5')
     s.projects.push('porchSwing')
-    s.decor.owned.push('finds:marsh')
+    for (const f of findsOf('marsh')) s.finds[f.id] = 1
     expect(syncDecor(s).sort()).toEqual(['banner', 'birdBath', 'flowerBed', 'porchSwing', 'scarecrow'])
     expect(syncDecor(s)).toEqual([])
+  })
+
+  it('drops old finds:<biome> markers from owned', () => {
+    const s = freshState()
+    s.decor.owned.push('finds:meadow', 'rug')
+    syncDecor(s)
+    expect(s.decor.owned).toEqual(['rug'])
   })
 
   it('buys priced items only with enough coins, never twice, never unlock-only items', () => {

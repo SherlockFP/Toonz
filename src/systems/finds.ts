@@ -24,18 +24,31 @@ const TABLE: Record<BiomeId, [string, DayPhase?][]> = {
 export const FINDS: FindDef[] = BIOMES.flatMap((b) => TABLE[b].map(([k, phase]) => ({ id: `${b}:${k}`, biome: b, phase })))
 export const FIND_BY_ID: Record<string, FindDef> = Object.fromEntries(FINDS.map((f) => [f.id, f]))
 export const findsOf = (b: BiomeId): FindDef[] => FINDS.filter((f) => f.biome === b)
-export const decorId = (b: BiomeId): string => `finds:${b}`
 
 export const biomeComplete = (s: GameState, b: BiomeId): boolean => findsOf(b).every((f) => (s.finds[f.id] ?? 0) > 0)
 
-/** Count a pickup. Returns the biome whose set it just completed (and pushes its decor id), else null. Unknown ids are ignored. */
+/** Count a pickup. Returns the biome whose set it just completed, else null. Unknown ids are ignored. The decor reward comes from syncDecor. */
 export function collectFind(s: GameState, id: string): BiomeId | null {
   const f = FIND_BY_ID[id]
   if (!f) return null
+  const first = !s.finds[id]
   s.finds[id] = (s.finds[id] ?? 0) + 1
-  if (!biomeComplete(s, f.biome) || s.decor.owned.includes(decorId(f.biome))) return null
-  s.decor.owned.push(decorId(f.biome))
-  return f.biome
+  return first && biomeComplete(s, f.biome) ? f.biome : null
+}
+
+/** Ids already picked up on this in-game day. Kept in counters (like statues) so a reload does not put them back. */
+export function takenOn(s: GameState, day: number): Set<string> {
+  if (s.counters.findsDay !== day) {
+    s.counters.findsDay = day
+    s.counters.findsTaken = 0
+  }
+  const mask = s.counters.findsTaken ?? 0
+  return new Set(FINDS.filter((_, i) => mask & (1 << i)).map((f) => f.id))
+}
+
+export function markTaken(s: GameState, id: string): void {
+  const i = FINDS.findIndex((f) => f.id === id)
+  if (i >= 0) s.counters.findsTaken = (s.counters.findsTaken ?? 0) | (1 << i)
 }
 
 // ---------------------------------------------------------------- placement
@@ -120,7 +133,7 @@ export function createFinds(ctx: Ctx) {
   const dayLen = BASE.dayLengthSeconds
   let day = -1
   let placed: PlacedFind[] = []
-  const taken = new Set<string>()
+  let taken = new Set<string>()
   const chimed = new Set<string>()
   let live: PlacedFind[] = []
   let refresh = 0
@@ -138,15 +151,12 @@ export function createFinds(ctx: Ctx) {
 
   const pick = (f: PlacedFind) => {
     taken.add(f.id)
-    const done = collectFind(ctx.state, f.id)
+    markTaken(ctx.state, f.id)
+    collectFind(ctx.state, f.id)
     ctx.fx.burst('sparkle', ctx.player.pos, 6)
     const label = SYS.finds.names[f.id] ?? f.id
     ctx.events.emit('find', { id: f.id, label, at: { x: f.x, z: f.z } })
     ctx.events.emit('toast', { text: label, tone: 'good' })
-    if (done) {
-      ctx.events.emit('decor', { owned: ctx.state.decor.owned })
-      ctx.events.emit('unlock', { item: decorId(done), label: SYS.finds.decor[done] })
-    }
     ctx.events.emit('save', {})
     recompute()
   }
@@ -167,7 +177,7 @@ export function createFinds(ctx: Ctx) {
       if (d !== day) {
         day = d
         placed = BIOMES.flatMap((b) => seedFinds(d, b))
-        taken.clear()
+        taken = takenOn(ctx.state, d)
         chimed.clear()
         refresh = 0
       }

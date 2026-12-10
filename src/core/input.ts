@@ -1,11 +1,15 @@
 // Touch-first input: floating left stick + named buttons (wired by the HUD) + keyboard for desktop.
-// World mapping: camera yaw is fixed looking north (-z), so screen right = +x, screen down = +z.
+// World mapping: at camera yaw 0 the view looks north (-z); the stick is rotated by `camYaw`.
+// The camera recentres to north on a double tap of the look zone, the X key, and every respawn.
 
 export type ButtonId = 'action' | 'berry'
 
 const STICK_TRAVEL = 44 // CSS px
 const DEAD = 0.12
 export const RUN_THRESHOLD = 0.7
+
+/** Yaw wrapped to (-PI, PI]: the short way back to north. */
+export const wrapYaw = (yaw: number): number => yaw - Math.ceil((yaw - Math.PI) / (Math.PI * 2)) * Math.PI * 2
 
 export class Input {
   /** normalized move vector in world XZ, length 0..1 */
@@ -23,6 +27,9 @@ export class Input {
   private lookPts = new Map<number, { x: number; y: number }>()
   private lookYaw = 0
   private lookZoom = 0
+  private lastLookTap = 0
+  /** set by a double tap on the look zone or X; Game consumes it and eases the camera back north */
+  recentre = false
   /** camera yaw set by Game: the stick is camera-relative */
   camYaw = 0
   private base: HTMLDivElement
@@ -45,6 +52,10 @@ export class Input {
       if (!this.enabled) return
       this.lookZone.setPointerCapture(e.pointerId)
       this.lookPts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.lookPts.size === 1) {
+        if (e.timeStamp - this.lastLookTap < 300) this.recentre = true
+        this.lastLookTap = e.timeStamp
+      }
     })
     this.lookZone.addEventListener('pointermove', (e) => {
       const p = this.lookPts.get(e.pointerId)
@@ -84,6 +95,7 @@ export class Input {
         this.trigger('action')
       }
       if (e.code === 'KeyQ') this.trigger('berry')
+      if (e.code === 'KeyX' && this.enabled) this.recentre = true
     })
     window.addEventListener('keyup', (e) => this.keys.delete(e.code))
     window.addEventListener('blur', () => this.reset())

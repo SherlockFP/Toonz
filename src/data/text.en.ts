@@ -367,7 +367,7 @@ export const TUTORIAL: string[] = [
   'Head north to the meadow.',
   'Grab an egg from a nest.',
   'Bring it home to your mat.',
-  'Tap the incubator when it is ready.',
+  'When it is ready, walk to the incubator and press Hatch.',
   'Give your new friend a pat.',
 ]
 

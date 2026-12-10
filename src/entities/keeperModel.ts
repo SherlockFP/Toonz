@@ -195,10 +195,11 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     b.sph(skin, [s * 0.38, 0.5, 0.03], [0.075, 0.075, 0.075])
   }))
 
-  // big egg hugged high in front of the chest, tipped toward the camera, with a soft pale rim
+  // big egg hugged at the belly (its base is its origin), tipped toward the camera, with a soft pale rim;
+  // kept low so a keeper running toward the camera still shows the face over it
   const carry = new THREE.Group()
-  carry.position.set(0, 0.95, 0.72)
-  carry.scale.setScalar(1.65)
+  carry.position.set(0, 0.42, 0.55)
+  carry.scale.setScalar(1.35)
   carry.rotation.x = -0.2
   const rim = eggRim(1.1)
   rim.visible = false
@@ -355,9 +356,9 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     if (scarfTail) { scarfTail.rotation.x = 0.1 + 0.55 * am + Math.sin(t * 9) * 0.1 * am; scarfTail.rotation.z = Math.sin(ph * 0.5) * 0.15 * am }
     for (let i = 0; i < braids.length; i++) { braids[i].rotation.x = 0.12 + (-0.35 + sw * 0.6 * (i ? -1 : 1) * 0.5 + Math.abs(sw) * 0.3) * am + Math.sin(t * 2 + i) * 0.03; braids[i].rotation.z = (i ? -1 : 1) * (0.06 + Math.sin(ph * 0.5) * 0.25 * am) }
     // the egg bobs a little with each step
-    carry.position.y = 0.95 + Math.abs(sw) * 0.06 * am
+    carry.position.y = 0.42 + Math.abs(sw) * 0.06 * am
     carry.rotation.z = sw * 0.07 * am
-    carry.scale.setScalar(1.65 * (1 + Math.sin(t * 3) * 0.01))
+    carry.scale.setScalar(1.35 * (1 + Math.sin(t * 3) * 0.01))
   }
 
   root.userData.keeperRig = { setRank }

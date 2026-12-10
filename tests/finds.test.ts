@@ -4,7 +4,7 @@ import { GUARDIANS } from '../src/data/creatures'
 import { SYS } from '../src/data/text'
 import { BIOME_LAYOUT, walkable } from '../src/game/layout'
 import { freshState } from '../src/game/state'
-import { FINDS, biomeComplete, collectFind, decorId, findsOf, seedFinds } from '../src/systems/finds'
+import { FINDS, biomeComplete, collectFind, findsOf, markTaken, seedFinds, takenOn } from '../src/systems/finds'
 
 describe('find definitions', () => {
   it('six per biome with unique ids and a name each', () => {
@@ -46,7 +46,7 @@ describe('seedFinds', () => {
 })
 
 describe('set completion', () => {
-  it('counts pickups and unlocks the biome decor once, on the sixth distinct find', () => {
+  it('counts pickups and reports the set once, on the sixth distinct find, without fake decor ids', () => {
     const s = freshState()
     const ids = findsOf('marsh').map((f) => f.id)
     for (const id of ids.slice(0, 5)) expect(collectFind(s, id)).toBeNull()
@@ -54,10 +54,20 @@ describe('set completion', () => {
     expect(collectFind(s, ids[0])).toBeNull() // a repeat does not complete anything
     expect(s.finds[ids[0]]).toBe(2)
     expect(collectFind(s, ids[5])).toBe('marsh')
-    expect(s.decor.owned).toEqual([decorId('marsh')])
-    expect(collectFind(s, ids[5])).toBeNull() // already owned
-    expect(s.decor.owned).toHaveLength(1)
+    expect(s.decor.owned).toEqual([])
+    expect(collectFind(s, ids[5])).toBeNull() // already complete
     expect(biomeComplete(s, 'meadow')).toBe(false)
+  })
+  it('remembers what was taken today across a reload, and forgets it on a new day', () => {
+    const s = freshState()
+    expect(takenOn(s, 4).size).toBe(0)
+    markTaken(s, FINDS[0].id)
+    markTaken(s, FINDS[23].id)
+    markTaken(s, 'nope:nothing')
+    const saved = JSON.parse(JSON.stringify(s)) as typeof s
+    expect([...takenOn(saved, 4)].sort()).toEqual([FINDS[0].id, FINDS[23].id].sort())
+    expect(takenOn(saved, 5).size).toBe(0)
+    expect(takenOn(saved, 4).size).toBe(0)
   })
   it('ignores unknown ids', () => {
     const s = freshState()

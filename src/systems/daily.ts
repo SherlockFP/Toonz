@@ -42,7 +42,8 @@ const dayNumber = (date: string): number => {
   return Date.UTC(y, m - 1, d) / 864e5
 }
 
-/** A new local date adds one stored pick per day gone by (max 2). A date earlier than the last one does nothing. Returns true if the state changed. */
+/** A new local date adds one stored pick per day gone by (max 2). A date earlier than the last one only moves `last` back to today,
+ *  so one launch with a wrong future clock cannot block the basket until that date. Returns true if the state changed. */
 export function refreshDaily(state: GameState, now: number): boolean {
   if (!Number.isFinite(now)) return false
   const today = localDate(now)
@@ -52,6 +53,10 @@ export function refreshDaily(state: GameState, now: number): boolean {
     return true
   }
   const gap = dayNumber(today) - dayNumber(dy.last)
+  if (gap < 0) {
+    dy.last = today
+    return true
+  }
   if (!(gap > 0)) return false
   dy.stored = Math.min(DAILY_CAP, dy.stored + Math.min(gap, DAILY_CAP))
   dy.last = today

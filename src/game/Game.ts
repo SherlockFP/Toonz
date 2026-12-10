@@ -1,7 +1,7 @@
 // Boot + main loop + camera + lifecycle. Owns the Ctx. Gameplay lives in the modules it wires together.
 import * as THREE from 'three'
 import { Events, type GameEvents } from '../core/events'
-import { Input } from '../core/input'
+import { Input, wrapYaw } from '../core/input'
 import { Rng } from '../core/rng'
 import type { OwnerId } from '../data/types'
 import { RIVALS } from '../data/types'
@@ -115,6 +115,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const camOffset = new THREE.Vector3(0, 9.5, 10.5)
   const UP = new THREE.Vector3(0, 1, 0)
   let camYaw = 0
+  let recentring = false
   let camZoom = 1
   const lead = new THREE.Vector3()
   const camTarget = new THREE.Vector3().copy(player.pos)
@@ -178,6 +179,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     focus: (t, w = 0.5) => { focusAt = t; focusW = t ? w : 0 },
   }
   events.on('guardian:catch', (e) => { if (e.target === 'player') { ctx.cam.shake(1); ctx.cam.slowmo(220, 0.12) } })
+  events.on('player:respawn', () => { recentring = true })
   events.on('player:nearMiss', () => ctx.cam.slowmo(450, 0.4))
   events.on('keeper:tag', (e) => { if (e.target === 'player' || e.by === 'player') ctx.cam.shake(0.5) })
 
@@ -262,8 +264,15 @@ export async function startGame(root: HTMLElement): Promise<void> {
     if (!ctx.modal && !ctx.photo.on) {
       const look = input.consumeLook(raw)
       camYaw += look.yaw
+      if (input.recentre) recentring = true
+      if (look.yaw !== 0) recentring = false
+      if (recentring) {
+        camYaw = wrapYaw(camYaw) * Math.exp(-raw * 8)
+        if (Math.abs(camYaw) < 0.002) { camYaw = 0; recentring = false }
+      }
       camZoom = THREE.MathUtils.clamp(camZoom + look.zoom, 0.7, 1.4)
     } else input.consumeLook(raw)
+    input.recentre = false
     input.camYaw = camYaw
     input.update()
 

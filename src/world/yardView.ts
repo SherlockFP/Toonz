@@ -12,10 +12,11 @@ import { YARDS, insideYard } from '../game/layout'
 import { addOutline, blobShadow, flat, toon } from '../render/toon'
 import type { Home } from '../systems/home'
 import { wmat } from './gfx'
-import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroundRing, haloTexture, matTexture, mergeParts, PEN_R, PenSet, PLAYER_PENS, signTexture } from './yardProps'
+import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroundRing, haloTexture, matTexture, mergeParts, PEN_R, PenSet, PLAYER_PENS, signTexture, twoLines } from './yardProps'
 import { createYardDecor } from './yardDecor'
 import { DECOR_SLOTS } from '../systems/decor'
-import { SYS } from '../data/text'
+import { LANG, SYS } from '../data/text'
+import { S } from '../ui/i18n'
 
 const WANDER_R = PEN_R - 0.42
 /** bond level at which a creature is trusted off its pad */
@@ -193,7 +194,8 @@ interface Ceremony {
   glow: number
   burst2: boolean
   crack: () => void
-  cleanup: () => void
+  /** hatch=false cancels without hatching (the egg left the incubator, e.g. Migration) */
+  cleanup: (hatch?: boolean) => void
 }
 
 const PRE = 0.8
@@ -251,7 +253,8 @@ function drawLabel(c: HTMLCanvasElement, p: number, text: string, ready: boolean
   g.strokeText(text, m, m + 2)
   g.fillText(text, m, m + 2)
 }
-const fmt = (s: number) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`)
+const secFmt = new Intl.NumberFormat(LANG, { style: 'unit', unit: 'second', unitDisplay: 'narrow' })
+const fmt = (s: number) => (s < 60 ? secFmt.format(s) : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`)
 
 // ---------------------------------------------------------------- the view
 
@@ -264,7 +267,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   const state = ctx.state
 
   // ---- hatchery mat
-  const matTex = matTexture()
+  const matTex = matTexture(S.actions.Home.toLocaleUpperCase(LANG))
   const mat = new THREE.Mesh(new THREE.CircleGeometry(Y.mat.r, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: matTex }))
   mat.position.set(Y.mat.x, 0.035, Y.mat.z)
   const glow = new THREE.Mesh(new THREE.RingGeometry(Y.mat.r + 0.15, Y.mat.r + 0.65, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.6, depthWrite: false }))
@@ -394,7 +397,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   })
 
   // ---- porch sign
-  const signTex = signTexture('Waiting\nfor a pen')
+  const signTex = signTexture(twoLines(S.porch))
   const sign = new THREE.Group()
   const board = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), new THREE.MeshBasicMaterial({ map: signTex, transparent: true }))
   board.position.set(0, 1.45, 0.06)
@@ -674,12 +677,13 @@ export function createYardView(ctx: Ctx, home: Home): System {
         cer.pop.yaw = 0
       }
     }
-    cer.cleanup = () => {
+    cer.cleanup = (hatch = true) => {
       for (const s of shells) { root.remove(s.mesh); s.mesh.geometry.dispose() }
       if (cer.pop) drop(cer.pop)
       slot.cer = null
       slot.glow.material.color.set('#ffffff')
       if (!slots.some((x) => x.cer)) ctx.cam.focus(null)
+      if (!hatch) return
       const at = cer.pop?.holder.position
       if (at) pending.push({ x: at.x, z: at.z, at: ctx.time })
       const before = state.pens.length + state.porch.length
@@ -959,6 +963,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
   // ---- per frame
   const slotUpdate = (s: Slot, dt: number, now: number, owned: boolean) => {
+    // the egg can vanish mid-ceremony (Migration resets incubators): cancel, or focus and the slot stay stuck
+    if (s.cer && state.incubators[s.i]?.egg?.id !== s.cer.egg.id) s.cer.cleanup(false)
     s.group.visible = owned
     s.sale.visible = !owned && s.i === home.incubatorCount()
     if (s.sale.visible) s.sale.scale.setScalar(1 + Math.sin(ctx.time * 3) * 0.03)
@@ -999,7 +1005,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const key = ready ? 'r' : `${secs}:${Math.round(p * 80)}`
     if (key !== s.key) {
       s.key = key
-      drawLabel(s.canvas, p, ready ? 'HATCH!' : fmt(secs), ready)
+      drawLabel(s.canvas, p, ready ? `${S.actions.Hatch.toLocaleUpperCase(LANG)}!` : fmt(secs), ready)
       s.tex.needsUpdate = true
       drawGroundRing(s.ringCanvas, p, ready)
       s.ringTex.needsUpdate = true

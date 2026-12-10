@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { GUARDIANS } from '../src/data/creatures'
 import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
-import { dareReady, rivalMayTag } from '../src/entities/rival'
+import * as THREE from 'three'
+import { dareReady, inView, rivalMayTag } from '../src/entities/rival'
 
 const O = { x: 0, z: 0 }
 const nocturnal = GUARDIANS.find((g) => g.trait === 'nocturnal')!
@@ -89,5 +90,21 @@ describe('dare offer gate', () => {
   it('waits 4 minutes between dares', () => {
     expect(dareReady({ ...ok, last: 300 })).toBe(false)
     expect(dareReady({ ...ok, last: 260 })).toBe(true)
+  })
+})
+
+describe('tag view gate', () => {
+  // the game camera: fov 50, landscape phone, offset (0, 9.5, 10.5) from a target 2 m north of the keeper at the origin
+  const cam = new THREE.PerspectiveCamera(50, 844 / 390, 0.1, 200)
+  cam.position.set(0, 9.5, 10.5 - 2)
+  cam.lookAt(0, 0.6, -3.5)
+  cam.updateMatrixWorld()
+  it('lets a rival in front of the camera start a tag', () => {
+    expect(inView(cam, 0, -5)).toBe(true)
+    expect(inView(cam, 3, 0)).toBe(true)
+  })
+  it('never starts one from below the screen edge or behind the camera', () => {
+    expect(inView(cam, 0, 5.5)).toBe(false)
+    expect(inView(cam, 0, 20)).toBe(false)
   })
 })

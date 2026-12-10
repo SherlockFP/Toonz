@@ -1,5 +1,6 @@
 // Rival bots (Tansy, Bram, Nell): idle in their yards, sneak to a nest along a personal route, grab, flee home.
 // They also try to tag a carrying player and scoop loose eggs.
+import * as THREE from 'three'
 import { MOVE } from '../data/economy'
 import { LANG, RIVAL_LINES, type RivalLineKey } from '../data/text'
 import type { BiomeId, RivalId } from '../data/types'
@@ -119,6 +120,19 @@ const festSpot = (id: RivalId) => {
 }
 const WHISTLE = 'Fweet-fweeo!'
 const TAG_COOLDOWN = 20
+/** seconds a rival stands and shouts before a tag run: the player's warning */
+const TAG_WINDUP = 0.6
+const TAG_WARN: Record<RivalId, Record<'en' | 'tr', string>> = {
+  tansy: { en: 'Ooh, that egg! Tag time!', tr: 'Ooo, o yumurta! Ebeleme vakti!' },
+  bram: { en: 'Hold still. I am coming for that.', tr: 'Kıpırdama. Onu almaya geliyorum.' },
+  nell: { en: 'I see you. Run.', tr: 'Seni görüyorum. Koş.' },
+}
+const viewV = new THREE.Vector3()
+/** A tag may only start from where the player can see it: the rival's head sits inside the screen, with a margin. */
+export const inView = (cam: THREE.Camera, x: number, z: number) => {
+  viewV.set(x, 1.5, z).project(cam)
+  return viewV.z < 1 && Math.abs(viewV.x) < 0.85 && Math.abs(viewV.y) < 0.85
+}
 const routeLen = (r: RouteDef) => r.points.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r.points[i - 1].x, p.z - r.points[i - 1].z) : 0), 0)
 /** A rival may only start a tag when it is empty-handed, out of grace and not stunned. */
 export const rivalMayTag = (k: Pick<Keeper, 'carrying' | 'grace' | 'stunned'>) => !k.carrying && k.grace <= 0 && k.stunned <= 0
@@ -335,7 +349,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   const nearPlayerYard = (p: Pt) => dist(p, YARDS.player.mat) < 12
   const canTag = (b: Brain) =>
     rivalMayTag(b.k) && !!player.carrying && player.stunned <= 0 && ctx.time - b.tagAt >= TAG_COOLDOWN &&
-    dist(b.k.pos, player.pos) < 6 && !nearPlayerYard(player.pos) && !nearPlayerYard(b.k.pos) &&
+    dist(b.k.pos, player.pos) < 6 && inView(ctx.camera, b.k.pos.x, b.k.pos.z) && !nearPlayerYard(player.pos) && !nearPlayerYard(b.k.pos) &&
     (b.state === 'yard' || b.state === 'travel' || b.state === 'home' || b.state === 'cover' || b.state === 'watch' || b.state === 'approach')
 
   const afterGrab = (b: Brain) => {
@@ -493,7 +507,9 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       if (active && !eggs.festival && canTag(b)) {
         b.tagAt = ctx.time
         b.state = 'tag'
-        b.t = 5
+        b.t = 5 + TAG_WINDUP
+        say(b, 'tagYou', true, TAG_WARN[b.id][LANG])
+        b.rig.emote('whistle')
       }
       // loose eggs within 10 m
       if (active && b.scan <= 0 && !k.carrying && b.noGrab <= 0 && (b.state === 'yard' || b.state === 'travel' || b.state === 'home')) {
@@ -610,7 +626,11 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       case 'tag': {
         b.t -= dt
         if (b.t <= 0 || !player.carrying || k.carrying || nearPlayerYard(player.pos) || nearPlayerYard(k.pos)) return goHome(b)
-        if (stepTo(b, player.pos.x, player.pos.z, runV(b), dt) <= MOVE.tagRange * 0.95) tryTag(b)
+        if (b.t > 5) {
+          // wind-up: stand, face the player and shout before running
+          b.moving = false
+          k.facing = turnToward(k.facing, yawOf(player.pos.x - k.pos.x, player.pos.z - k.pos.z), 9 * dt)
+        } else if (stepTo(b, player.pos.x, player.pos.z, runV(b), dt) <= MOVE.tagRange * 0.95) tryTag(b)
         break
       }
       case 'loose': {

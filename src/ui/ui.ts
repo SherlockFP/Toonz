@@ -14,7 +14,8 @@ import { topPen } from '../world/statues'
 import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../systems/home'
 import { MILESTONES, createMilestones, milestoneLabel, milestoneProgress } from '../systems/milestones'
 import { S } from './i18n'
-import { createQuest } from './quest'
+import { fmt, initial, rate } from './format'
+import { createQuest, questTarget } from './quest'
 import { createWaveB } from './waveB'
 import './ui.css'
 
@@ -87,19 +88,11 @@ const keeperSvg = (kind: HatKind, col: string) => {
   s.innerHTML = `<svg viewBox="0 0 100 124" aria-hidden="true"><g stroke="${INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="50" cy="118" rx="26" ry="5" fill="rgba(43,29,58,.2)" stroke="none"/><path d="M26 118V92c0-12 10-18 24-18s24 6 24 18v26z" fill="#7a55c8"/><path d="M38 76v-4h24v4" fill="#fff0dc"/><rect x="40" y="96" width="20" height="14" rx="4" fill="#9a78e0"/><circle cx="50" cy="58" r="23" fill="#f6cba2"/><path d="M27 56c0-8 6-13 12-14l-3 10z" fill="#7a4a2a"/><path d="M73 56c0-8-6-13-12-14l3 10z" fill="#7a4a2a"/><circle cx="41" cy="60" r="2.6" fill="${INK}" stroke="none"/><circle cx="59" cy="60" r="2.6" fill="${INK}" stroke="none"/><path d="M44 68q6 5 12 0" fill="none"/><circle cx="35" cy="66" r="4" fill="#ff9aa8" stroke="none" opacity=".7"/><circle cx="65" cy="66" r="4" fill="#ff9aa8" stroke="none" opacity=".7"/></g>${hatShapes(kind, col)}</svg>`
   return s
 }
-const fmt = (n: number): string => {
-  if (n < 1000) return String(Math.floor(n))
-  const u = ['K', 'M', 'B', 'T', 'Qa']
-  let i = -1
-  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++ }
-  return (n < 100 ? n.toFixed(1).replace(/\.0$/, '') : Math.floor(n)) + u[i]
-}
 /** one-line goal pill text: 'Mend the Boardwalk: hatch 2 creatures (0/2)' -> 'Boardwalk 0/2 hatches' */
 const shortGoal = (t: string) => t
   .replace(/^(?:Mend|Trim|Build|Light|Hang) (?:the |a )/, '')
   .replace(/: hatch \d+ creatures \((\d+\/\d+)\)/, ' $1 hatches')
   .replace(/: (\d+)\/(\d+) coins.*$/, (_m, a: string, b: string) => ` ${fmt(+a)}/${fmt(+b)}`)
-const rate = (n: number) => (n < 10 ? n.toFixed(1).replace(/\.0$/, '') : fmt(n))
 const img = (path: string, alt = '') => {
   const i = document.createElement('img')
   i.src = `${import.meta.env.BASE_URL}img/${path}`
@@ -149,6 +142,8 @@ const COLOURS: { c: string; name: string; hint: string }[] = Object.entries(S.co
 export function createUI(ctx: Ctx, home: Home): UI {
   const st = ctx.state
   const ev = ctx.events
+  // index.html ships lang="en": a Turkish session must say so (screen-reader voice, browser translate offer)
+  document.documentElement.lang = Text.LANG
   const root = h('div', 'ui pre')
   ctx.hud.appendChild(root)
   const layer = (cls: string) => root.appendChild(h('div', cls))
@@ -184,6 +179,8 @@ const epicChip = h('div', 'pill sm epicsoon')
 epicChip.hidden = true
   const dayIcon = h('span', 'em')
   dayChip.append(dayIcon)
+  // touch has no hover tooltip: a tap says what the pulsing dot means
+  dayChip.addEventListener('click', () => ev.emit('toast', { text: dayChip.title }))
   const goalChip = h('button', 'chip goal hit')
   const goalShort = h('span', 'gs')
   const goalFull = h('span', 'gf')
@@ -301,7 +298,10 @@ epicChip.hidden = true
   worldLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'
   const toasts = layer('toasts')
   const notes = layer('notes') // small bottom-centre banners (biome entry, duplicate hatch)
-  root.append(tl, tr, tc, cb, br, arrow, dareArrow, arrowLbl, tutMark)
+  // first-run touch controls: the floating stick and the look drag are invisible until used
+  const ctlHint = h('div', 'ctlhint', h('span', 'move', T.ctlMove), h('span', 'look', T.ctlLook))
+  const coarse = matchMedia('(pointer: coarse)').matches
+  root.append(tl, tr, tc, cb, br, arrow, dareArrow, arrowLbl, tutMark, ctlHint)
   // keep banners above hud parts but below panels
   root.append(worldLayer, toasts, notes)
 
@@ -310,6 +310,7 @@ epicChip.hidden = true
   let incTimer = 0
   let buddyKey: string | null | undefined
   let lastKey = ''
+  let tipUntil = 0
   let lastStreak = 0
   const setText = (el: HTMLElement, s: string) => { if (el.textContent !== s) el.textContent = s }
 
@@ -323,7 +324,7 @@ epicChip.hidden = true
       case 2: return BIOME_LAYOUT.meadow.nest // carrying is handled above: empty-handed at step 2 means the egg was dropped
       case 3: return YARDS.player.incubators[0]
       case 4: return YARDS.player.pens[0]
-      default: return null
+      default: return st.tutorial === -1 ? questTarget(st.quest) : null
     }
   }
 
@@ -361,7 +362,7 @@ epicChip.hidden = true
     if (incTimer <= 0) {
       incTimer = 0.4
       const inc = home.incomePerSecond()
-      setText(incSpan, inc > 0 ? `+${rate(inc)}/s` : '')
+      setText(incSpan, inc > 0 ? `+${rate(inc)}${T.perSec}` : '')
       const g = home.nextGoal()
       goalFund = g.fund ? (g.panel === 'shop' ? 'shop' : 'projects') : null
       goalPanel = g.panel ?? null
@@ -417,9 +418,11 @@ epicChip.hidden = true
         const qc = wave.quirkChip(c)
         carryQuirk.replaceChildren(...(qc ? [qc] : []))
         setText(carryTip, (c.quirk && wave.tips[c.quirk]) || '')
-        carryTip.hidden = !c.quirk
+        tipUntil = performance.now() + 4000
       }
     }
+    // the quirk tip is a one-line read at pickup; left up for the whole carry it hid the keeper and the chase
+    carryTip.hidden = !c?.quirk || performance.now() > tipUntil
     if (c) { const u = wave.unseenPct(); setText(carryUnseen, u > 0 ? Text.SYS.quirks.unseen(u) : ''); carryUnseen.hidden = u <= 0 }
     // hot streak chip: tiny eggs, one per clean bank (max 4), only while streak >= 2
     const sk = home.streak
@@ -431,20 +434,21 @@ epicChip.hidden = true
     }
     // tutorial hint
     const tut = st.tutorial
+    ctlHint.hidden = tut !== 0 || !coarse || ctx.modal
     const hint = tut >= 0 && (c ? T.hintCarry : tut === 2 ? T.hintDropped : Text.TUTORIAL[tut])
     hintBan.hidden = !hint
     if (hint) { setText(hintStep, `${tut + 1} / ${Text.TUTORIAL.length}`); setText(hintText, hint) }
   }
 
   // ---------- edge arrow
-  const placeArrow = (arrow: HTMLElement, t: { x: number; z: number } | null, onNear?: () => void) => {
+  const placeArrow = (arrow: HTMLElement, t: { x: number; z: number } | null, onNear?: () => void, hy = 1.6) => {
     const p = ctx.player.pos
     if (!t || ctx.modal || Math.hypot(t.x - p.x, t.z - p.z) < 3.5) {
       if (t && !ctx.modal) onNear?.()
       arrow.classList.remove('on')
       return null
     }
-    const s = toScreen(t.x, 1.6, t.z)
+    const s = toScreen(t.x, hy, t.z)
     const mx = 40, mt = 78, mb = 60
     const inside = !s.behind && s.x > mx && s.x < W - mx && s.y > mt && s.y < H - mb
     let x = s.x, y = s.y - 28, rot = 90
@@ -457,7 +461,7 @@ epicChip.hidden = true
       x = cx + dx * k; y = cy + dy * k
       rot = (Math.atan2(dy, dx) * 180) / Math.PI
       // keep the edge arrow off the bubble / top-left stack: slide it just past their far side
-      for (const el of [tc, tl, tr, br]) {
+      for (const el of [tc, tl, tr, br, cb]) {
         const r = el.getBoundingClientRect()
         if (r.width > 0 && x > r.left - 30 && x < r.right + 30 && y > r.top - 30 && y < r.bottom + 30) y = r.top < H / 2 ? r.bottom + 32 : r.top - 32
       }
@@ -467,6 +471,8 @@ epicChip.hidden = true
     return { x, y, rot }
   }
   const TUT_LABEL = T.tutLabels
+  // world labels (incubator timer/HATCH!, pen name tag) reach ~3.7 up: tutorial pointers sit above them
+  const ABOVE_LABELS = 3.9
   /** tutorial guide: bouncing world marker when the target is on screen, else a labelled edge arrow */
   const placeTutorial = (t: { x: number; z: number }) => {
     const p = ctx.player.pos
@@ -476,7 +482,7 @@ epicChip.hidden = true
     const inside = !s.behind && s.x > mx && s.x < W - mx && s.y > mt + 40 && s.y < H - mb
     if (inside && d >= 2.5) {
       arrow.classList.remove('on'); arrowLbl.classList.remove('on')
-      const top = toScreen(t.x, 2.6, t.z)
+      const top = toScreen(t.x, ABOVE_LABELS, t.z)
       const me = toScreen(p.x, 1, p.z)
       let y = top.y
       // never sit on the player: lift above their head
@@ -487,7 +493,7 @@ epicChip.hidden = true
       return
     }
     tutMark.classList.remove('on')
-    const a = placeArrow(arrow, t)
+    const a = placeArrow(arrow, t, undefined, ABOVE_LABELS)
     if (!a) { arrowLbl.classList.remove('on'); return }
     // label sits beside the arrow (toward screen centre in x) so it never lands on the player
     arrowLbl.style.transform = `translate(${(a.x + (a.x < W / 2 ? 64 : -64)).toFixed(1)}px, ${a.y.toFixed(1)}px)`
@@ -607,6 +613,8 @@ epicChip.hidden = true
         try { await navigator.share({ files: [file] }); shout(T.photoSaved) } catch { /* share sheet dismissed */ }
         return
       }
+      // a native WebView without Web Share (Android) drops <a download>: say so instead of a false 'saved'
+      if ((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) { shout(T.photoNoSave); return }
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob); a.download = file.name
       a.click()
@@ -704,7 +712,7 @@ epicChip.hidden = true
 
   // ---- Board
   const avatar = (name: string) => {
-    const a = h('span', 'avatar', name.replace(/^(Grandpa|Mayor) /, '').charAt(0).toUpperCase())
+    const a = h('span', 'avatar', initial(name))
     a.style.setProperty('--c', hue(name))
     return a
   }
@@ -893,7 +901,7 @@ epicChip.hidden = true
         h('h3', '', def.name),
         h('div', 'meta', h('span', `badge rar-${def.rarity}`, T.rarity[def.rarity] ?? def.rarity), ' ', h('span', 'badge', BIOME_DEFS[def.biome].name)),
         h('p', '', def.quirk),
-        h('div', '', icon('coin'), ` ${fmt(def.income)}/s`),
+        h('div', '', icon('coin'), ` ${fmt(def.income)}${T.perSec}`),
         h('div', 'small', T.mutationStamps),
         stamps)
     } else info.append(h('h3', '', T.unknown), h('p', '', T.foundIn(BIOME_DEFS[def.biome].name)), def.only ? h('p', 'small', lockHint(def)) : '')
@@ -964,7 +972,7 @@ epicChip.hidden = true
     if (pen) { pen.setAttribute('aria-label', T.renameIt); pen.addEventListener('click', () => { editUid = c.uid; renderPanel() }) }
     const info = h('div', 'info', nameKid, pen, ' ', isBuddy && h('span', 'badge buddy', T.buddy), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
       h('div', 'bondrow', hearts, h('span', 'small', T.bondN(lvl))),
-      h('div', 'small', porch ? T.resting : `${rate(inc)}/s`),
+      h('div', 'small', porch ? T.resting : `${rate(inc)}${T.perSec}`),
       !porch && h('div', 'small perk', lvl >= 2 ? BUDDY_PERK[def.biome] : T.needBond2))
     const row = h('div', 'yrow', h('div', 'portrait', img(`creatures/${def.id}.webp`)), info)
     if (confirmUid === c.uid) {

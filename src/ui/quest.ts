@@ -1,6 +1,7 @@
 // First-10-minutes quest strip: six steps, driven by game events; progress lives in state.quest (0..6, -1 = done).
 import type { Ctx } from '../game/context'
 import { SYS } from '../data/text'
+import { BIOME_LAYOUT } from '../game/layout'
 import type { Home } from '../systems/home'
 import { S } from './i18n'
 
@@ -8,6 +9,9 @@ const COINS = [40, 60, 90, 150, 300, 500]
 const BERRY_STEPS = new Set([2, 4, 5])
 const COLOUR = 'colour:#ffb020'
 export const QUEST_TOTAL = 6
+
+/** where the HUD arrow points for a quest step: only the marsh step needs it, the plaza has three roads and only north was taught */
+export const questTarget = (quest: number) => (quest === QUEST_TOTAL - 1 ? BIOME_LAYOUT.marsh.nest : null)
 
 export function createQuest(ctx: Ctx, home: Home, mount: HTMLElement) {
   const st = ctx.state
