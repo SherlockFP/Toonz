@@ -51,6 +51,12 @@ export interface GameState {
   /** prestige: feathers earned from Migrations (permanent), and how many Migrations so far */
   feathers: number
   season: number
+  /** first-10-minutes quest strip step (0..6), -1 = finished */
+  quest: number
+  /** earned milestone ids */
+  milestones: string[]
+  /** lifetime counters for milestones not covered by stats */
+  counters: Record<string, number>
   /** tutorial step; -1 = done */
   tutorial: number
   /** epoch ms of last save, used for offline progress */
@@ -66,7 +72,7 @@ export function freshState(now = Date.now()): GameState {
     coins: 0,
     totalEarned: 0,
     berries: 1,
-    upgrades: { pens: 0, nursery: 0, lamp: 0, paws: 0, pockets: 0 },
+    upgrades: { pens: 0, nursery: 0, lamp: 0, paws: 0, pockets: 0, sneakers: 0 },
     projects: [],
     basket: [],
     incubators: [{ egg: null, startedAt: 0, hatchMs: 0 }],
@@ -83,6 +89,9 @@ export function freshState(now = Date.now()): GameState {
     },
     stats: { hatches: 0, cleanRuns: 0, catches: 0, tags: 0, pats: 0, runs: 0 },
     buddy: null,
+    quest: 0,
+    milestones: [],
+    counters: {},
     feathers: 0,
     season: 0,
     wardrobe: { hat: 'beanie', colour: '#ffc928', owned: ['hat:beanie', 'colour:#ffc928'] },

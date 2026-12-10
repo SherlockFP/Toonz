@@ -103,7 +103,7 @@ export interface MutationDef {
   tint: string
 }
 
-export type UpgradeId = 'pens' | 'nursery' | 'lamp' | 'paws' | 'pockets'
+export type UpgradeId = 'pens' | 'nursery' | 'lamp' | 'paws' | 'pockets' | 'sneakers'
 
 export interface UpgradeDef {
   id: UpgradeId
@@ -145,6 +145,8 @@ export type HatKind = 'beanie' | 'straw' | 'cap' | 'bow'
 export interface CreatureInstance {
   uid: string
   defId: string
+  /** coins waiting in this creature's bubble, collected by walking over / tapping it */
+  held?: number
   mutation: MutationId
   /** epoch ms */
   bornAt: number

@@ -410,7 +410,7 @@ export class Home {
     s.porch = []
     s.basket = []
     s.buddy = null
-    s.upgrades = { pens: 0, nursery: 0, lamp: 0, paws: s.upgrades.paws, pockets: s.upgrades.pockets }
+    s.upgrades = { pens: 0, nursery: 0, lamp: 0, paws: s.upgrades.paws, pockets: s.upgrades.pockets, sneakers: s.upgrades.sneakers }
     s.incubators = Array.from({ length: this.baseIncubators() }, () => ({ egg: null, startedAt: 0, hatchMs: 0 }))
     s.projects = s.feathers >= FEATHER.hedgeAt ? ['hedgeGap'] : []
     s.requests = []

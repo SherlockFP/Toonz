@@ -76,6 +76,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
       if (!saveTimer) saveTimer = window.setTimeout(() => { saveTimer = 0; writeState(state) }, 1500)
     },
     modal: false,
+    cam: null as unknown as Ctx['cam'], // assigned with the camera juice state below
     photo: { on: false, zoom: 1, yaw: 0 },
     quality: lowEnd || state.settings.lowQuality ? 'low' : 'high',
     fx: createFx(scene),
@@ -124,7 +125,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
     }
     if (near) goal.lerp(near, 0.25 * (1 - nd / 14) + 0.05)
     camTarget.lerp(goal, snap ? 1 : 1 - Math.exp(-dt / 0.15))
-    camera.position.copy(camTarget).addScaledVector(camOffset, pull)
+    if (focusAt) camTarget.lerp(focusAt, focusW * (1 - Math.exp(-dt * 6)))
+    camera.position.copy(camTarget).addScaledVector(camOffset, pull * (1 - dollyNow))
     if (ctx.photo.on) {
       // photo mode: orbit around the keeper at a lower, closer angle (zoom 0.45..1.4, yaw in radians)
       const z = THREE.MathUtils.clamp(ctx.photo.zoom, 0.45, 1.4)
@@ -146,17 +148,37 @@ export async function startGame(root: HTMLElement): Promise<void> {
   let slowFor = 0
   let slowScale = 1
   const slow = (seconds: number, scale: number) => { slowFor = seconds; slowScale = scale }
-  events.on('guardian:catch', (e) => { if (e.target === 'player') { shake = 1; slow(0.22, 0.12) } })
-  events.on('player:nearMiss', () => slow(0.45, 0.4))
-  events.on('keeper:tag', (e) => { if (e.target === 'player' || e.by === 'player') shake = Math.max(shake, 0.5) })
+  const calm = () => state.settings.reduceMotion
+  let kick = 0
+  let kickDecay = 1
+  let fovHeld = 0
+  let fovHeldWant = 0
+  let dollyNow = 0
+  let dollyWant = 0
+  let focusAt: THREE.Vector3 | null = null
+  let focusW = 0
+  ctx.cam = {
+    hitstop: (ms) => { if (!calm()) slow(ms / 1000, 0.05) },
+    slowmo: (ms, scale) => { if (!calm()) slow(ms / 1000, scale) },
+    shake: (a) => { if (!calm()) shake = Math.max(shake, a) },
+    punch: (d, ms) => { if (!calm()) { kick = d; kickDecay = Math.max(0.05, ms / 1000) } },
+    fovHold: (d) => { fovHeldWant = calm() ? 0 : d },
+    dolly: (a) => { dollyWant = a },
+    focus: (t, w = 0.5) => { focusAt = t; focusW = t ? w : 0 },
+  }
+  events.on('guardian:catch', (e) => { if (e.target === 'player') { ctx.cam.shake(1); ctx.cam.slowmo(220, 0.12) } })
+  events.on('player:nearMiss', () => ctx.cam.slowmo(450, 0.4))
+  events.on('keeper:tag', (e) => { if (e.target === 'player' || e.by === 'player') ctx.cam.shake(0.5) })
 
+  let baseFov = 50
   // ---------- resize (safe areas are handled in CSS; canvas is full-bleed)
   const resize = () => {
     const w = root.clientWidth
     const h = root.clientHeight
     renderer.setSize(w, h, false)
     camera.aspect = w / Math.max(1, h)
-    camera.fov = camera.aspect < 1 ? 62 : 50
+    baseFov = camera.aspect < 1 ? 62 : 50
+    camera.fov = baseFov
     camera.updateProjectionMatrix()
   }
   window.addEventListener('resize', resize)
@@ -245,6 +267,14 @@ export async function startGame(root: HTMLElement): Promise<void> {
     ctx.currentInteraction = best
     if (input.consume('action') && best) best.run()
 
+    // camera juice: eased dolly/fov offsets, one-shot kicks decay
+    dollyNow += (dollyWant - dollyNow) * (1 - Math.exp(-raw * 5))
+    dollyWant = 0
+    fovHeld += (fovHeldWant - fovHeld) * (1 - Math.exp(-raw * 4))
+    fovHeldWant = 0
+    kick *= Math.exp(-raw / kickDecay * 3)
+    const fov = baseFov + fovHeld + kick
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix() }
     placeCamera(dt)
     renderer.render(scene, camera)
     adapt(raw)

@@ -73,6 +73,23 @@ export interface Ctx {
   quality: 'low' | 'high'
   /** photo mode: UI sets this; the camera then frames the player closer and lower, and the HUD hides itself */
   photo: { on: boolean; zoom: number; yaw: number }
+  /** camera juice owned by Game.ts; all calls are no-ops for shake/punch/slow-mo when reduce motion is on */
+  cam: {
+    /** freeze-frame feel: time runs at 5% for ms */
+    hitstop(ms: number): void
+    /** brief slow motion: time runs at `scale` for ms */
+    slowmo(ms: number, scale: number): void
+    /** camera shake, 0..1 (decays) */
+    shake(amount: number): void
+    /** one-shot FOV kick in degrees (negative = zoom in), eases back over ms */
+    punch(fovDelta: number, ms: number): void
+    /** sustained FOV offset in degrees (e.g. chase intensity); set every frame you want it, it eases toward the value and back to 0 when not set */
+    fovHold(deg: number): void
+    /** dolly: 0 = normal distance, 0.2 = 20% closer, -0.1 = 10% further; eases, held while you keep calling it */
+    dolly(amount: number): void
+    /** frame a world point together with the player (weight 0..1) for a moment; null clears */
+    focus(target: THREE.Vector3 | null, weight?: number): void
+  }
   /** particle bursts (src/render/fx.ts) */
   fx: Fx
 }

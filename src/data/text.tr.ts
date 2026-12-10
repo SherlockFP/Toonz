@@ -575,6 +575,7 @@ export const UPGRADE_TR: Record<string, { name: string; blurb: string }> = {
   nursery: { name: 'İkinci El Kuluçka Makinesi', blurb: 'Aynı anda iki yumurta kuluçkala. Sonra üç.' },
   lamp: { name: 'Sıcak Lamba', blurb: 'Her seviyede yumurtalar %12 daha hızlı çatlar.' },
   paws: { name: 'Sessiz Patiler', blurb: 'Bekçiler seni daha geç fark eder.' },
+  sneakers: { name: 'Çevik Ayakkabılar', blurb: 'Her seviyede %4 daha hızlı koş. Bekçiler yine de daha hızlı.' },
   pockets: { name: 'Derin Cepler', blurb: 'Bir böğürtlen daha taşı.' },
 }
 

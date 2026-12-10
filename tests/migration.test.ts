@@ -71,7 +71,7 @@ describe('migrate', () => {
       s.coins = 999; s.berries = 2
       s.pens = [mk('buttonback', 9)]; s.porch = [mk('tasselhop')]; s.basket = [egg]
       s.buddy = s.pens[0].uid
-      s.upgrades = { pens: 4, nursery: 2, lamp: 3, paws: 2, pockets: 1 }
+      s.upgrades = { pens: 4, nursery: 2, lamp: 3, paws: 2, pockets: 1, sneakers: 1 }
       s.incubators = [{ egg, startedAt: T0, hatchMs: 5 }, { egg: null, startedAt: 0, hatchMs: 0 }, { egg: null, startedAt: 0, hatchMs: 0 }]
       s.book = { 'buttonback:plain': 3 }; s.stamps = ['firstHatch']
       s.wardrobe.owned.push('hat:straw'); s.wardrobe.hat = 'beanie'
@@ -90,7 +90,7 @@ describe('migrate', () => {
     expect(state.projects).toEqual([])
     expect(state.incubators).toHaveLength(BASE.incubators)
     expect(state.incubators[0].egg).toBeNull()
-    expect(state.upgrades).toEqual({ pens: 0, nursery: 0, lamp: 0, paws: 2, pockets: 1 })
+    expect(state.upgrades).toEqual({ pens: 0, nursery: 0, lamp: 0, paws: 2, pockets: 1, sneakers: 1 })
     expect(state.tutorial).toBe(-1)
     expect(state.book).toEqual({ 'buttonback:plain': 3 })
     expect(state.stamps).toEqual(['firstHatch'])
