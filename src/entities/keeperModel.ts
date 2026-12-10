@@ -1,12 +1,13 @@
 // Chibi toon keeper kid (player + rivals). Authored facing +Z, wrapped in a flipped group so root faces -Z (north).
 import * as THREE from 'three'
 import type { OwnerId } from '../data/types'
-import { blobShadow } from '../render/toon'
-import { B, hullMat, shade, vcMat, vcUnlit, type V3 } from './parts/build'
+import { blobShadow, gradientMap } from '../render/toon'
+import { eggRim } from './eggModel'
+import { B, hullMat, shade, vcUnlit, type V3 } from './parts/build'
 
 export interface KeeperStyle { skin: string; hair: string; hat: string; hatKind: 'beanie' | 'straw' | 'cap' | 'bow'; shirt: string; pants: string; scarf?: string }
 export const KEEPER_STYLES: Record<OwnerId, KeeperStyle> = {
-  player: { skin: '#ffc9a3', hair: '#6b3b1f', hat: '#ffc928', hatKind: 'beanie', shirt: '#fff1d6', pants: '#8e44ec' },
+  player: { skin: '#ffc9a3', hair: '#6b3b1f', hat: '#ffc928', hatKind: 'beanie', shirt: '#fff1d6', pants: '#8e44ec', scarf: '#19c7d6' },
   tansy: { skin: '#f6c49a', hair: '#ff8a3d', hat: '#ff3d6b', hatKind: 'bow', shirt: '#2fd6cc', pants: '#2d6cdf', scarf: '#ff3d6b' },
   bram: { skin: '#c98b5e', hair: '#2d1b12', hat: '#2f7bff', hatKind: 'cap', shirt: '#ffd23f', pants: '#7a5a3f' },
   nell: { skin: '#ffe0c7', hair: '#f5f0e1', hat: '#8fe05a', hatKind: 'straw', shirt: '#ee3aa6', pants: '#5a46c8' },
@@ -25,6 +26,21 @@ const BOOT = '#7a4a2a'
 const lerp = THREE.MathUtils.lerp
 const clamp = THREE.MathUtils.clamp
 
+let kMat: THREE.MeshToonMaterial | null = null
+/** Vertex-colour toon material with a pale fresnel rim light (skipped on the dark ink hulls) so the kid pops from any ground. */
+function keeperMat(): THREE.MeshToonMaterial {
+  if (kMat) return kMat
+  kMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() })
+  kMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += diffuseColor.rgb * 0.18;
+      float fr = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.2);
+      totalEmissiveRadiance += vec3(1.0, 0.95, 0.8) * fr * 0.7 * step(0.12, dot(diffuseColor.rgb, vec3(0.333)));`)
+  }
+  kMat.customProgramCacheKey = () => 'keeper'
+  return kMat
+}
+
 export function buildKeeper(style: KeeperStyle): KeeperRig {
   const T = 0.05
   const skin = new THREE.Color(style.skin)
@@ -32,13 +48,14 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
   const hat = new THREE.Color(style.hat)
   const shirt = new THREE.Color(style.shirt)
   const pants = new THREE.Color(style.pants)
-  const mat = vcMat(0.18)
+  const mat = keeperMat()
   const hm = hullMat()
 
   const root = new THREE.Group()
   const flip = new THREE.Group()
   flip.rotation.y = Math.PI
   root.add(flip)
+  root.scale.setScalar(1.18)
   root.add(blobShadow(0.5))
   const hips = new THREE.Group()
   flip.add(hips)
@@ -82,7 +99,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
   }, mat, [0, 0, 0])
   // scarf tail flutter
   const scarfTail = style.scarf ? mk(hips, [0.1, 0.86, -0.17], (b) => {
-    for (let i = 0; i < 4; i++) b.box(i % 2 ? shade(style.scarf!, 0.12) : style.scarf!, [0.1, 0.82 - i * 0.1, -0.2 - i * 0.015], [0.07, 0.055, 0.025], [0, 0, 0.05], { ao: 0.15 })
+    for (let i = 0; i < 3; i++) b.box(i % 2 ? shade(style.scarf!, 0.12) : style.scarf!, [0.1 + i * 0.012, 0.76 - i * 0.2, -0.2 - i * 0.02], [0.095 - i * 0.012, 0.12, 0.026], [0, 0, 0.05], { ao: 0.15 })
   }) : null
 
   // ---- head
@@ -102,9 +119,6 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
       b.add('cyl', shade(hat, -0.07), [0, 1.14, -0.02], [0.385, 0.06, 0.385], undefined, { ao: 0.1 })
       for (let i = 0; i < 6; i++) b.box(shade(hat, -0.05), [Math.sin(i) * 0.33, 1.3 + 0.03 * (i % 2), Math.cos(i) * 0.33 - 0.02], [0.012, 0.16, 0.012], [0, i, 0], { ol: false, ao: 0 })
       b.sph(shade(hat, 0.1), [0, 1.55, -0.02], [0.12, 0.12, 0.12])
-      // braids for the player's long hair
-      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) b.sph(hair, [s * (0.3 + i * 0.01), 0.98 - i * 0.1, -0.1 - i * 0.02], [0.065 - i * 0.008, 0.075, 0.065 - i * 0.008], { ao: 0.2 })
-      b.sph('#ff5a7a', [0.31, 0.58, -0.16], [0.045, 0.04, 0.045], { ol: false })
     } else if (style.hatKind === 'straw') {
       b.add('cyl', shade(hat, 0.05, -0.04), [0, 1.2, 0], [0.62, 0.025, 0.62], undefined, { ao: 0.1, taper: 0.96 })
       b.sph(shade(hat, 0.05, -0.04), [0, 1.27, 0], [0.33, 0.2, 0.33], { ao: 0.25 })
@@ -128,6 +142,11 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     }
   }, mat, [0, 0, 0])
   head.position.set(headP[0], headP[1], headP[2])
+  // the player's long braids hang from the back of the head and swing with the walk
+  const braids = style.hatKind === 'beanie' ? [-1, 1].map((s) => mk(head, [s * 0.27, 1.0, -0.14], (b) => {
+    for (let i = 0; i < 6; i++) b.sph(i % 2 ? shade(hair, 0.06) : hair, [s * 0.27 + s * i * 0.004, 1.0 - i * 0.1, -0.14 - i * 0.03], [0.075 - i * 0.007, 0.08, 0.075 - i * 0.007], { ao: 0.2 })
+    b.sph('#ff5a7a', [s * 0.27, 1.0 - 6 * 0.1, -0.14 - 6 * 0.03], [0.06, 0.05, 0.06])
+  }, mat, headP)) : []
   // re-parent offsets: mk placed group at pivot - po; mesh coords are relative to pivot already
 
   const eyes = mk(head, [0, 1.04, 0.3], (b) => {
@@ -148,8 +167,14 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     b.sph(skin, [s * 0.38, 0.5, 0.03], [0.075, 0.075, 0.075])
   }))
 
+  // big egg hugged high in front of the chest, tipped toward the camera, with a soft pale rim
   const carry = new THREE.Group()
-  carry.position.set(0, 0.46, 0.36)
+  carry.position.set(0, 0.95, 0.72)
+  carry.scale.setScalar(1.65)
+  carry.rotation.x = -0.2
+  const rim = eggRim(1.1)
+  rim.visible = false
+  carry.add(rim)
   hips.add(carry)
   const dizzy = mk(head, [0, 1.62, 0], (b) => {
     for (let i = 0; i < 3; i++) {
@@ -227,9 +252,11 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     const hold = carryK
     const aX0 = -sw * aSw * (1 - hold)
     const aX1 = sw * aSw * (1 - hold)
-    arms[0].rotation.set(lerp(aX0, -1.25, hold) + armUp * -2.6 + armBack * 0.6, 0, lerp(0.06, 0.42, hold) + armOut * -1.1 * 1 + armUp * -0.2 + (dz ? 0.3 : 0))
-    arms[1].rotation.set(lerp(aX1, -1.25, hold) + armUp * -2.6 + armBack * 0.6 + (wave > 0 ? -0.2 * wave : 0), 0, lerp(-0.06, -0.42, hold) + armOut * 1.1 + armUp * 0.2 - wave * (2.3 + Math.sin(t * 13) * 0.3) + (dz ? -0.3 : 0))
+    arms[0].rotation.set(lerp(aX0, -1.4, hold) + armUp * -2.6 + armBack * 0.6, 0, lerp(0.06, 0.42, hold) + armOut * -1.1 * 1 + armUp * -0.2 + (dz ? 0.3 : 0))
+    arms[1].rotation.set(lerp(aX1, -1.4, hold) + armUp * -2.6 + armBack * 0.6 + (wave > 0 ? -0.2 * wave : 0), 0, lerp(-0.06, -0.42, hold) + armOut * 1.1 + armUp * 0.2 - wave * (2.3 + Math.sin(t * 13) * 0.3) + (dz ? -0.3 : 0))
     if (wave > 0) arms[1].rotation.x = -0.1 * wave
+    // long toon arms reach round the big egg
+    for (const a of arms) a.scale.y = 1 + 0.45 * hold
 
     // head
     const hz = (dz ? Math.sin(t * 6) * 0.28 : 0) + hTilt + Math.sin(t * 1.1) * 0.02
@@ -245,7 +272,10 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     dizzy.visible = dz
     if (dz) dizzy.rotation.y = t * 5
     if (scarfTail) { scarfTail.rotation.x = 0.1 + 0.55 * am + Math.sin(t * 9) * 0.1 * am; scarfTail.rotation.z = Math.sin(ph * 0.5) * 0.15 * am }
-    if (carried) carry.rotation.z = Math.sin(t * 9) * 0.0
+    for (let i = 0; i < braids.length; i++) { braids[i].rotation.x = 0.12 + (-0.35 + sw * 0.6 * (i ? -1 : 1) * 0.5 + Math.abs(sw) * 0.3) * am + Math.sin(t * 2 + i) * 0.03; braids[i].rotation.z = (i ? -1 : 1) * (0.06 + Math.sin(ph * 0.5) * 0.25 * am) }
+    // the egg bobs a little with each step
+    carry.position.y = 0.95 + Math.abs(sw) * 0.03 * am
+    carry.scale.setScalar(1.65 * (1 + Math.sin(t * 3) * 0.01))
   }
 
   update(0.016, { speed: 0, running: false, carrying: false, stunned: false, hidden: false })
@@ -255,6 +285,7 @@ export function buildKeeper(style: KeeperStyle): KeeperRig {
     setCarried(egg) {
       if (carried) carried.removeFromParent()
       carried = egg
+      rim.visible = !!egg
       if (egg) { egg.position.set(0, 0, 0); egg.rotation.set(0, 0, 0); carry.add(egg) }
     },
     emote(kind) {

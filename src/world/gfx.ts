@@ -1,10 +1,16 @@
 // Shared world graphics helpers: vertex-coloured geometry parts, wind-swaying toon material, instancing.
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { gradientMap, wobble } from '../render/toon'
 
 /** Shared uniforms: game time for wind, global grade values updated by the sky module. */
-export const U = { time: { value: 0 }, /** extra own-colour glow, raised at night so surfaces keep their hue instead of going grey */ lift: { value: 0 } }
+export const U = {
+  time: { value: 0 },
+  /** extra own-colour glow, raised at night so surfaces keep their hue instead of going grey */
+  lift: { value: 0 },
+  /** rim-light tint (warm by day / dusk, cool violet at night) added on silhouettes of `rim` materials */
+  rimCol: { value: new THREE.Color('#ffd9a0') },
+}
 
 export const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 export const smooth = (a: number, b: number, v: number) => {
@@ -36,6 +42,8 @@ export interface PartOpts {
   y1?: number
   /** height (m) at which wind sway reaches 1 (0 = rigid) */
   sway?: number
+  /** crease angle (rad): smooth-shade the part into a soft felted blob (Math.PI = fully smooth) */
+  smooth?: number
 }
 
 const _q = new THREE.Quaternion()
@@ -54,6 +62,7 @@ export function part(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation
   _m.compose(new THREE.Vector3(...(o.p ?? [0, 0, 0])), _q, new THREE.Vector3(s[0], s[1], s[2]))
   g.applyMatrix4(_m)
   if (o.wob) g = wobble(g, o.wob, o.seed ?? 1)
+  if (o.smooth) g = toCreasedNormals(g, o.smooth)
   const pos = g.attributes.position as THREE.BufferAttribute
   const n = pos.count
   const cols = new Float32Array(n * 3)
@@ -112,13 +121,17 @@ export interface WMatOpts {
   side?: THREE.Side
   transparent?: boolean
   opacity?: number
+  /** dark outline + rim-light tint on silhouettes (1 = whole material; baked geometry can opt in per vertex via Baker rim) */
+  rim?: number
+  /** ground decal layer: no depth write, pulled towards the camera so it never z-fights the ground */
+  flat?: boolean
   /** geometry is baked in world space (see Baker): wind phase from vertex position, amplitude lives in the `sway` attribute */
   baked?: boolean
 }
 
 /** Toon material with vertex colours, colourful ambient lift (no grey shadows) and optional wind sway. */
 export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
-  const key = `${o.sway ?? 0}|${o.lift ?? 0.2}|${o.map?.uuid ?? ''}|${o.side ?? 0}|${o.opacity ?? 1}|${o.baked ? 'b' : ''}`
+  const key = `${o.sway ?? 0}|${o.lift ?? 0.2}|${o.map?.uuid ?? ''}|${o.side ?? 0}|${o.opacity ?? 1}|${o.baked ? 'b' : ''}|${o.rim ?? 0}|${o.flat ? 'f' : ''}`
   let m = matCache.get(key)
   if (m) return m
   m = new THREE.MeshToonMaterial({
@@ -129,6 +142,10 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
     side: o.side ?? THREE.FrontSide,
     transparent: o.transparent ?? (o.opacity !== undefined && o.opacity < 1),
     opacity: o.opacity ?? 1,
+    depthWrite: !o.flat,
+    polygonOffset: !!o.flat,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   })
   const amp = o.sway ?? 0
   const lift = o.lift ?? 0.2
@@ -137,8 +154,10 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
     sh.uniforms.uAmp = { value: amp }
     sh.uniforms.uLift = { value: lift }
     sh.uniforms.uLiftG = U.lift
+    sh.uniforms.uRim = { value: o.rim ?? 0 }
+    sh.uniforms.uRimCol = U.rimCol
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float sway;\nuniform float uTime;\nuniform float uAmp;')
+      .replace('#include <common>', '#include <common>\nattribute float sway;\nuniform float uTime;\nuniform float uAmp;\nuniform float uRim;\nvarying float vRim;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -148,13 +167,25 @@ export function wmat(o: WMatOpts = {}): THREE.MeshToonMaterial {
           vec2 wp = ${o.baked ? 'position.xz' : 'vec2(modelMatrix[3].x, modelMatrix[3].z)'};
         #endif
         float ph = uTime * 1.8 + wp.x * 0.31 + wp.y * 0.27;
-        float sw = sway * uAmp;
+        float sw = abs(sway) * uAmp;
+        vRim = max(uRim, step(sway, -0.00001));
         transformed.x += (sin(ph) + 0.5 * sin(ph * 2.3 + 1.7)) * sw;
         transformed.z += cos(ph * 0.9) * sw * 0.6;`,
       )
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uLift;\nuniform float uLiftG;')
+      .replace('#include <common>', '#include <common>\nuniform float uLift;\nuniform float uLiftG;\nuniform vec3 uRimCol;\nvarying float vRim;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * (uLift + uLiftG);')
+      .replace(
+        '#include <tonemapping_fragment>',
+        `#include <tonemapping_fragment>
+        if (vRim > 0.0) {
+          float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
+          float edge = 1.0 - smoothstep(0.1, 0.3, ndv);
+          float glow = smoothstep(0.62, 0.3, ndv) * (1.0 - edge);
+          gl_FragColor.rgb += uRimCol * glow * 0.3 * vRim;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.16, 0.09, 0.07), edge * 0.85 * vRim);
+        }`,
+      )
   }
   m.customProgramCacheKey = () => (o.baked ? 'wmb' : 'wm')
   matCache.set(key, m)
@@ -218,15 +249,16 @@ const _v = new THREE.Vector3()
 
 /** Bakes instances into one static world-space mesh per grid cell: far fewer draw calls than per-type InstancedMesh chunks. */
 export class Baker {
-  private cells = new Map<string, { geo: THREE.BufferGeometry; amp: number; m: THREE.Matrix4; c: THREE.Color }[]>()
+  private cells = new Map<string, { geo: THREE.BufferGeometry; amp: number; rim: boolean; m: THREE.Matrix4; c: THREE.Color }[]>()
   private cell: number
   constructor(cell = 32) { this.cell = cell }
-  add(inst: Inst, geo: THREE.BufferGeometry, amp = 0): void {
+  /** rim: outline + rim light on these instances (encoded as a negative sway) */
+  add(inst: Inst, geo: THREE.BufferGeometry, amp = 0, rim = false): void {
     inst.each((m, c, x, z) => {
       const k = `${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`
       let l = this.cells.get(k)
       if (!l) this.cells.set(k, (l = []))
-      l.push({ geo, amp, m, c })
+      l.push({ geo, amp, rim, m, c })
     })
   }
   build(mat: THREE.Material, name: string): THREE.Mesh[] {
@@ -245,7 +277,7 @@ export class Baker {
           _v.fromBufferAttribute(gn, i).applyMatrix3(_nm).normalize()
           N[o * 3] = _v.x; N[o * 3 + 1] = _v.y; N[o * 3 + 2] = _v.z
           C[o * 3] = gc.getX(i) * e.c.r; C[o * 3 + 1] = gc.getY(i) * e.c.g; C[o * 3 + 2] = gc.getZ(i) * e.c.b
-          S[o] = gs.getX(i) * e.amp
+          S[o] = e.rim ? -(gs.getX(i) * e.amp + 0.0001) : gs.getX(i) * e.amp
         }
       }
       const g = new THREE.BufferGeometry()

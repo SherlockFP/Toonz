@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { CreatureLook, CreaturePart, MutationId } from '../data/types'
 import { blobShadow } from '../render/toon'
 import { B, mix, rng, shade, vcMat, vcUnlit, type AddOpts, type V3 } from './parts/build'
+import { createShimmer, rareBodyMat, tickRarityClock, type Shimmer } from './parts/rarity'
 
 export type Mood = 'idle' | 'happy' | 'alert' | 'sleep' | 'chase' | 'search' | 'confused' | 'eat'
 export interface CreatureRig {
@@ -21,6 +22,7 @@ type ParentName = 'body' | 'head'
 interface Pend { name: string; pivot: V3; parent: ParentName; b: B; unlit: boolean }
 interface Lay { bc: V3; br: V3; hc: V3; hr: V3; L: number; floatH: number; top: number }
 
+const IDLE_TRICKS = ['tilt', 'sniff', 'tidy', 'lean', 'hop']
 const INK = '#2b1d3a'
 const EYE_DARK = '#33202a'
 const CREAM = '#fffaf0'
@@ -35,8 +37,8 @@ function palette(c: CreatureLook['colors'], mut: MutationId) {
   let accent = new THREE.Color(c.accent)
   if (mut === 'dewy') { main = mix(main, '#6fd2ff', 0.3); belly = mix(belly, '#e4faff', 0.4); accent = mix(accent, '#6fd2ff', 0.15) }
   else if (mut === 'mossy') { main = mix(main, '#62b83e', 0.24); accent = mix(accent, '#3f8f2c', 0.2) }
-  else if (mut === 'starry') { main = mix(main, '#8f7cff', 0.34); belly = mix(belly, '#e2d8ff', 0.3); accent = mix(accent, '#c9b8ff', 0.2) }
-  else if (mut === 'golden') { main = new THREE.Color('#ffc21f'); belly = new THREE.Color('#fff0a0'); accent = new THREE.Color('#ff9a00') }
+  else if (mut === 'starry') { main = mix(main, '#2c1c85', 0.86); belly = mix(belly, '#6f5de0', 0.7); accent = mix(accent, '#ffe680', 0.55) }
+  else if (mut === 'golden') { main = new THREE.Color('#ffb400'); belly = new THREE.Color('#fff3a8'); accent = new THREE.Color('#ff7a00') }
   return { main, belly, accent }
 }
 
@@ -59,7 +61,9 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   const mover = new THREE.Group()
   root.add(flip)
   flip.add(mover)
-  root.scale.setScalar(size)
+  // small creatures are drawn a bit larger so they fill their pens and read at the 52deg camera
+  const gscale = guardian ? 1 : 1.25
+  root.scale.setScalar(size * gscale)
 
   const LOD = 0.1 / size
   const mkB = (x: number, y: number, z: number): B => { const b = new B(x, y, z, T, LOD); b.hi = guardian; return b }
@@ -646,7 +650,9 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   }
 
   // =================================================================== assemble
-  const bodyMat = mut === 'golden' ? vcMat(0.3, 0x4a3000) : vcMat(0.17)
+  const bodyMat = mut === 'golden' || mut === 'starry' ? rareBodyMat(mut) : vcMat(0.17)
+  const shimmer: Shimmer | null = mut === 'golden' || mut === 'starry' ? createShimmer(mut, size * gscale, lay.bc, lay.br) : null
+  if (shimmer) root.add(shimmer.mesh)
   const outline = opts.outline !== false
   // draw-call budget: fold the least visible animated parts into their parent until it fits
   const live = pend.filter((p) => p.b.geos.length && (p.name !== 'glint' || hasGlint))
@@ -713,6 +719,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   let vy = 0
   let fl: { kind: string; t: number } | null = null
   const FL_DUR = 1.9
+  let idleIn = 2 + R() * 6
 
   const setMood = (m: Mood) => {
     mood = m
@@ -725,6 +732,9 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
 
   const update = (dt: number, speed: number) => {
     t += dt
+    if (shimmer) { tickRarityClock(); shimmer.update(t) }
+    // idle trick every few seconds so pens keep moving
+    if (!guardian && mood === 'idle' && !fl && speed < 0.2 && (idleIn -= dt) <= 0) { fl = { kind: IDLE_TRICKS[(R() * IDLE_TRICKS.length) | 0], t: 0 }; idleIn = 4 + R() * 5 }
     const k = 1 - Math.exp(-dt * 9)
     st.crouch += (tg.crouch - st.crouch) * k
     st.lean += (tg.lean - st.lean) * k
@@ -881,7 +891,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   update(0.016, 0)
   return {
     root,
-    height: lay.top * size,
+    height: lay.top * size * gscale,
     update,
     setMood,
     flourish(kind: string) { fl = { kind, t: 0 } },

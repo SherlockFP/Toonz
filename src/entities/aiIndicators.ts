@@ -21,22 +21,55 @@ export interface Cone {
   set(x: number, z: number, yaw: number, range: number, notice: number, alpha: number): void
 }
 
+let fadeTex: THREE.CanvasTexture | null = null
+/** white radial gradient (strong at the apex, softer at the far edge); CircleGeometry UVs centre it on the fan apex */
+function coneFade(): THREE.CanvasTexture {
+  if (fadeTex) return fadeTex
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gr.addColorStop(0, 'rgba(255,255,255,1)')
+  gr.addColorStop(1, 'rgba(255,255,255,0.35)')
+  g.fillStyle = gr
+  g.fillRect(0, 0, 64, 64)
+  fadeTex = new THREE.CanvasTexture(c)
+  return fadeTex
+}
+
+/** thin strips along the two straight edges of the fan (unit space, XY plane like CircleGeometry) */
+function edgeStrips(a0: number, a1: number, w: number): THREE.BufferGeometry {
+  const pos: number[] = []
+  for (const [a, sgn] of [[a0, 1], [a1, -1]] as const) {
+    const dx = Math.cos(a)
+    const dy = Math.sin(a)
+    const px = -dy * w * sgn
+    const py = dx * w * sgn
+    pos.push(0, 0, 0, dx, dy, 0, dx + px, dy + py, 0, 0, 0, 0, dx + px, dy + py, 0, px, py, 0)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  return geo
+}
+
 export function createCone(angleDeg: number): Cone {
   const half = (angleDeg * Math.PI) / 360
   const start = Math.PI / 2 - half // fan points -z at yaw 0
-  const mk = (geo: THREE.BufferGeometry, opacity: number) => {
-    const mat = new THREE.MeshBasicMaterial({ color: C0, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  const mk = (geo: THREE.BufferGeometry, opacity: number, color: THREE.ColorRepresentation, map?: THREE.Texture) => {
+    const mat = new THREE.MeshBasicMaterial({ color, map: map ?? null, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
     const m = new THREE.Mesh(geo, mat)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
     m.userData.noOutline = true
     return m
   }
-  const fan = mk(new THREE.CircleGeometry(1, 28, start, 2 * half), 0.36)
-  const rim = mk(new THREE.RingGeometry(0.94, 1, 28, 1, start, 2 * half), 0.6)
+  const fan = mk(new THREE.CircleGeometry(1, 28, start, 2 * half), 0.4, C0, coneFade())
+  // bright tinted edges + an orange arc only at the far edge
+  const edge = mk(edgeStrips(start, start + 2 * half, 0.018), 0.9, C0)
+  const arc = mk(new THREE.RingGeometry(0.965, 1, 28, 1, start, 2 * half), 0.95, C1)
   const group = new THREE.Group()
   group.name = 'visionCone'
-  group.add(fan, rim)
+  group.add(fan, edge, arc)
   group.position.y = 0.08
   group.visible = false
   const col = new THREE.Color()
@@ -50,10 +83,13 @@ export function createCone(angleDeg: number): Cone {
       group.rotation.y = yaw
       group.scale.setScalar(range)
       setNoticeColor(col, notice)
-      ;(fan.material as THREE.MeshBasicMaterial).color.copy(col).lerp(WHITE, 0.35)
-      ;(rim.material as THREE.MeshBasicMaterial).color.copy(col)
-      ;(fan.material as THREE.MeshBasicMaterial).opacity = alpha
-      ;(rim.material as THREE.MeshBasicMaterial).opacity = Math.min(1, alpha * 3)
+      const fm = fan.material as THREE.MeshBasicMaterial
+      fm.color.copy(col)
+      fm.opacity = alpha
+      const em = edge.material as THREE.MeshBasicMaterial
+      em.color.copy(col).lerp(WHITE, 0.45)
+      em.opacity = Math.min(1, alpha * 2.4)
+      ;(arc.material as THREE.MeshBasicMaterial).opacity = Math.min(1, alpha * 2.4)
     },
   }
 }

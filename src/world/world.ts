@@ -2,11 +2,11 @@
 import * as THREE from 'three'
 import type { Ctx } from '../game/context'
 import { buildGates } from './gates'
-import { U, makeChunkCuller, merge, wmat } from './gfx'
+import { U, makeChunkCuller, merge, radialTexture, wmat } from './gfx'
 import { buildScatter, oakGeo } from './scatter'
 import { buildSky } from './sky'
 import { buildStructures } from './structures'
-import { buildTerrain } from './terrain'
+import { buildTerrain, type Shadow } from './terrain'
 import { buildWater } from './water'
 
 export interface WorldView {
@@ -38,9 +38,6 @@ export function buildWorld(ctx: Ctx): WorldView {
   root.name = 'world'
   ctx.scene.add(root)
 
-  const terrain = buildTerrain(ctx)
-  root.add(terrain.mesh)
-
   const built = buildStructures()
   const gates = buildGates(ctx, built.lamps, (o) => root.add(o))
 
@@ -51,7 +48,7 @@ export function buildWorld(ctx: Ctx): WorldView {
     built.parts.push(t)
     built.blockers.push({ x: -16.8, z: 9.5, r: 3.4 })
   }
-  const staticMesh = new THREE.Mesh(merge([...built.parts, ...gates.staticParts]), wmat({ sway: 0.07, lift: 0.22 }))
+  const staticMesh = new THREE.Mesh(merge([...built.parts, ...gates.staticParts]), wmat({ sway: 0.07, lift: 0.24, rim: 1 }))
   staticMesh.name = 'static'
   root.add(staticMesh)
   if (built.flags.length) {
@@ -64,8 +61,12 @@ export function buildWorld(ctx: Ctx): WorldView {
   const water = buildWater(U.time)
   root.add(water.mesh, ...water.pads)
 
-  const plants = buildScatter(ctx.quality, built.blockers)
+  // contact shadows come from every prop (scatter) and every landmark (blockers); the ground texture bakes them in
+  const shadows: Shadow[] = built.blockers.filter((b) => b.r < 6).map((b) => ({ x: b.x, z: b.z, r: b.r * 0.95 }))
+  const plants = buildScatter(ctx.quality, built.blockers, shadows)
   for (const o of plants) root.add(o)
+  const terrain = buildTerrain(ctx, shadows)
+  root.add(terrain.mesh)
   const cull = makeChunkCuller(plants)
 
   // ---- lamps + halos + windows (dim by day, glowing at night)
@@ -88,6 +89,18 @@ export function buildWorld(ctx: Ctx): WorldView {
   halos.frustumCulled = false
   halos.renderOrder = 9
   root.add(halos)
+
+  // warm light pools on the ground under every lit lamp (additive, so they glow instead of greying)
+  const onLamps = lamps.filter((l) => l.on)
+  const poolMat = new THREE.MeshBasicMaterial({ map: radialTexture(128, 0.05, '255,150,40'), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
+  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMat, onLamps.length)
+  pools.frustumCulled = false
+  pools.renderOrder = 4
+  onLamps.forEach((l, i) => {
+    m4.compose(new THREE.Vector3(l.x, 0.03, l.z), new THREE.Quaternion(), new THREE.Vector3(7, 1, 7))
+    pools.setMatrixAt(i, m4)
+  })
+  root.add(pools)
 
   const winMat = new THREE.MeshBasicMaterial({ color: '#9fd8ff' })
   const wins = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), winMat, built.windows.length)
@@ -133,6 +146,7 @@ export function buildWorld(ctx: Ctx): WorldView {
       gates.update(dt)
       blades.rotation.z -= dt * 0.55
       water.setGrade(sky.night, sky.waterBright, sky.waterSky)
+      terrain.setGrade(sky.wet, sky.night)
 
       const n = sky.night
       if (Math.abs(n - lastNight) > 0.004 || lampsDirty) {
@@ -142,6 +156,8 @@ export function buildWorld(ctx: Ctx): WorldView {
         const glow = Math.min(1, n * 1.5)
         winMat.color.copy(dayGlass).lerp(nightGlass, glow)
         haloU.uGlow.value = Math.min(1, n * 1.3)
+        poolMat.opacity = Math.min(1, n * 1.25) * 0.55
+        pools.visible = poolMat.opacity > 0.01
       }
       ctx.renderer.getDrawingBufferSize(size)
       haloU.uScale.value = size.y / (2 * Math.tan((ctx.camera.fov * Math.PI) / 360))

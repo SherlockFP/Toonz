@@ -1,6 +1,7 @@
 // The player's yard (mat, incubators, pens, porch) and the rival yards' pens, kept in sync with GameState.
 import * as THREE from 'three'
-import { CREATURE_BY_ID, CREATURES } from '../data/creatures'
+import { CREATURE_BY_ID, CREATURES, MUTATION_DEFS } from '../data/creatures'
+import { BASE, bondLevel } from '../data/economy'
 import type { CreatureDef, CreatureInstance, EggData, OwnerId } from '../data/types'
 import { RIVALS } from '../data/types'
 import { buildCreature, type CreatureRig } from '../entities/creatureModel'
@@ -9,9 +10,10 @@ import type { Ctx, System } from '../game/context'
 import { YARDS, insideYard } from '../game/layout'
 import { addOutline, blobShadow, flat, toon } from '../render/toon'
 import type { Home } from '../systems/home'
-import { BULB, buildNestBox, buildYardDecor, dashedTexture, haloTexture, matTexture, PenSet, signTexture } from './yardProps'
+import { wmat } from './gfx'
+import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroundRing, haloTexture, matTexture, PEN_R, PenSet, PLAYER_PENS, signTexture } from './yardProps'
 
-const PEN_R = 0.9
+const WANDER_R = PEN_R - 0.42
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const hash = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h }
@@ -20,6 +22,7 @@ const hash = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = 
 
 interface Pet {
   uid: string
+  inst: Pick<CreatureInstance, 'uid' | 'mutation'> & { bond?: number }
   def: CreatureDef
   rig: CreatureRig
   holder: THREE.Group
@@ -44,7 +47,7 @@ interface Pet {
 
 const MEADOW_MARSH = CREATURES.filter((c) => c.biome === 'meadow' || c.biome === 'marsh')
 
-function makePet(parent: THREE.Object3D, inst: Pick<CreatureInstance, 'uid' | 'mutation'>, def: CreatureDef, hx: number, hz: number, r: number, o: { earn: boolean; instant: boolean; sx?: number; sz?: number; scale?: number }): Pet {
+function makePet(parent: THREE.Object3D, inst: Pick<CreatureInstance, 'uid' | 'mutation'> & { bond?: number }, def: CreatureDef, hx: number, hz: number, r: number, o: { earn: boolean; instant: boolean; sx?: number; sz?: number; scale?: number }): Pet {
   const rig = buildCreature(def.look, { mutation: inst.mutation, outline: true, seed: hash(inst.uid) })
   const holder = new THREE.Group()
   holder.add(rig.root)
@@ -53,7 +56,7 @@ function makePet(parent: THREE.Object3D, inst: Pick<CreatureInstance, 'uid' | 'm
   holder.position.set(sx, 0, sz)
   parent.add(holder)
   const p: Pet = {
-    uid: inst.uid, def, rig, holder, hx, hz, r, tx: sx, tz: sz, wait: rand(0.2, 2.5), yaw: rand(-Math.PI, Math.PI),
+    uid: inst.uid, inst, def, rig, holder, hx, hz, r, tx: sx, tz: sz, wait: rand(0.2, 2.5), yaw: rand(-Math.PI, Math.PI),
     flourishT: rand(2, 9), coinT: rand(0.5, 3), sparkT: rand(2, 5), moodT: 0, bounceT: 0,
     pop: o.instant ? 1 : 0, baseScale: o.scale ?? 1, earn: o.earn, sparkly: inst.mutation === 'golden' || inst.mutation === 'starry', stamp: 0,
   }
@@ -132,6 +135,10 @@ interface Slot {
   group: THREE.Group
   sale: THREE.Mesh
   halo: THREE.Sprite
+  glow: THREE.Sprite
+  ring: THREE.Mesh
+  ringCanvas: HTMLCanvasElement
+  ringTex: THREE.CanvasTexture
   label: THREE.Sprite
   canvas: HTMLCanvasElement
   tex: THREE.CanvasTexture
@@ -179,6 +186,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   root.name = 'yards'
   ctx.scene.add(root)
   const Y = YARDS.player
+  const pens = PLAYER_PENS
   const state = ctx.state
 
   // ---- hatchery mat
@@ -199,15 +207,28 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
   root.add(buildYardDecor())
 
+  // calm the mown stripes: a translucent plain-green wash over the yard lawn (terrain texture is not ours to edit)
+  const R = Y.rect
+  const lawn = new THREE.Mesh(
+    new THREE.PlaneGeometry(R.w, R.d).rotateX(-Math.PI / 2),
+    wmat({ map: canvasTex(4, 4, (g) => { g.fillStyle = '#9cef6e'; g.fillRect(0, 0, 4, 4) }), lift: 0.08, opacity: 0.62 }),
+  )
+  lawn.position.set(R.x, 0.012, R.z)
+  lawn.renderOrder = -9
+  const skirt = new THREE.Mesh(new THREE.CircleGeometry(Y.mat.r + 1.1, 28).rotateX(-Math.PI / 2), wmat({ map: canvasTex(4, 4, (g) => { g.fillStyle = '#f1d58f'; g.fillRect(0, 0, 4, 4) }), lift: 0.08, opacity: 0.85 }))
+  skirt.position.set(Y.mat.x, 0.016, Y.mat.z)
+  skirt.renderOrder = -8
+  root.add(lawn, skirt)
+
   // ---- price tags for the next pen / incubator on sale
   const makeTag = () => {
     const canvas = document.createElement('canvas')
-    canvas.width = 128
-    canvas.height = 64
+    canvas.width = 192
+    canvas.height = 96
     const tex = new THREE.CanvasTexture(canvas)
     tex.colorSpace = THREE.SRGBColorSpace
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }))
-    spr.scale.set(1.1, 0.55, 1)
+    spr.scale.set(1.6, 0.8, 1)
     spr.visible = false
     root.add(spr)
     let shown = -1
@@ -216,20 +237,24 @@ export function createYardView(ctx: Ctx, home: Home): System {
       show(cost: number, x: number, z: number) {
         spr.visible = Number.isFinite(cost)
         if (!spr.visible) return
-        spr.position.set(x, 0.55, z)
+        spr.position.set(x, 0.85 + Math.sin(ctx.time * 3) * 0.05, z)
         if (cost === shown) return
         shown = cost
         const g = canvas.getContext('2d')!
-        g.clearRect(0, 0, 128, 64)
-        g.fillStyle = 'rgba(43,29,58,0.86)'
-        g.beginPath(); g.roundRect(4, 8, 120, 48, 22); g.fill()
-        g.fillStyle = '#ffc233'
-        g.beginPath(); g.arc(30, 32, 13, 0, Math.PI * 2); g.fill()
-        g.font = 'bold 30px sans-serif'
+        g.clearRect(0, 0, 192, 96)
+        g.fillStyle = '#2b1d3a'
+        g.beginPath(); g.roundRect(6, 14, 180, 68, 34); g.fill()
+        g.fillStyle = '#ffd23f'
+        g.beginPath(); g.roundRect(12, 20, 168, 56, 28); g.fill()
+        g.fillStyle = '#f29a1f'
+        g.beginPath(); g.arc(44, 48, 19, 0, Math.PI * 2); g.fill()
+        g.fillStyle = '#ffe98a'
+        g.beginPath(); g.arc(44, 48, 13, 0, Math.PI * 2); g.fill()
+        g.font = 'bold 40px sans-serif'
         g.textAlign = 'center'
         g.textBaseline = 'middle'
-        g.fillStyle = '#fff'
-        g.fillText(String(cost), 80, 34)
+        g.fillStyle = '#2b1d3a'
+        g.fillText(String(cost), 117, 51)
         tex.needsUpdate = true
       },
     }
@@ -239,21 +264,22 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
   // ---- pens (player + rival yards share one instanced set)
   const offsets: Record<OwnerId, number> = { player: 0, tansy: 0, bram: 0, nell: 0 }
-  const allSpots = [...Y.pens]
+  const allSpots = [...pens]
   for (const id of RIVALS) { offsets[id] = allSpots.length; allSpots.push(...YARDS[id].pens) }
   const pensSet = new PenSet(allSpots)
   root.add(pensSet.group)
-  let capKey = -1
 
   // ---- incubators
   const slots: Slot[] = []
   const haloTex = haloTexture()
-  const saleTex = dashedTexture('box', 'for sale')
+  const saleTex = dashedTexture('box')
   const saleMat = new THREE.MeshBasicMaterial({ map: saleTex, transparent: true, depthWrite: false })
-  const saleGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2)
+  const saleGeo = new THREE.PlaneGeometry(2.9, 2.9).rotateX(-Math.PI / 2)
+  const ringGeo = new THREE.PlaneGeometry(3.1, 3.1).rotateX(-Math.PI / 2)
   Y.incubators.forEach((pt, i) => {
     const group = new THREE.Group()
     group.position.set(pt.x, 0, pt.z)
+    group.scale.setScalar(1.2)
     const box = buildNestBox()
     group.add(box)
     addOutline(group, 0.035)
@@ -263,7 +289,19 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
     halo.position.copy(BULB)
     halo.scale.setScalar(1.1)
-    group.add(bulb, halo)
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+    glow.position.set(0, 0.7, 0)
+    glow.scale.setScalar(2.4)
+    glow.visible = false
+    group.add(bulb, halo, glow)
+    const ringCanvas = document.createElement('canvas')
+    ringCanvas.width = ringCanvas.height = 128
+    const ringTex = new THREE.CanvasTexture(ringCanvas)
+    ringTex.colorSpace = THREE.SRGBColorSpace
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, depthWrite: false }))
+    ring.position.set(pt.x, 0.045, pt.z)
+    ring.visible = false
+    root.add(ring)
     const sh = blobShadow(1.05)
     group.add(sh)
     const sale = new THREE.Mesh(saleGeo, saleMat)
@@ -275,10 +313,10 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }))
     label.renderOrder = 20
     label.scale.setScalar(1.5)
-    label.position.set(pt.x, 2.3, pt.z)
+    label.position.set(pt.x, 2.75, pt.z)
     label.visible = false
     root.add(group, sale, label)
-    slots.push({ i, x: pt.x, z: pt.z, group, sale, halo, label, canvas, tex, eggId: null, egg: null, key: '', wasReady: false, cer: null })
+    slots.push({ i, x: pt.x, z: pt.z, group, sale, halo, glow, ring, ringCanvas, ringTex, label, canvas, tex, eggId: null, egg: null, key: '', wasReady: false, cer: null })
   })
 
   // ---- porch sign
@@ -296,11 +334,75 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
   // ---- pets
   const pets = new Map<string, Pet>()
+
+  // one instanced draw grounds every creature with a soft shadow
+  const SH_MAX = 40
+  const shadows = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x3a2a55, transparent: true, opacity: 0.3, depthWrite: false }),
+    SH_MAX,
+  )
+  shadows.frustumCulled = false
+  shadows.renderOrder = 2
+  shadows.count = 0
+  root.add(shadows)
+  const sm = new THREE.Matrix4()
+  const putShadow = (p: Pet) => {
+    if (shadows.count >= SH_MAX) return
+    const k = (p.baseScale * 0.62 * Math.min(1, p.pop)) / (1 + p.holder.position.y * 0.7)
+    sm.makeScale(k * 1.15, 1, k)
+    sm.setPosition(p.holder.position.x, 0.1, p.holder.position.z)
+    shadows.setMatrixAt(shadows.count++, sm)
+  }
+
+  // name + income chip over the nearest creature, only when the player is close
+  const chipCanvas = document.createElement('canvas')
+  chipCanvas.width = 256
+  chipCanvas.height = 96
+  const chipTex = new THREE.CanvasTexture(chipCanvas)
+  chipTex.colorSpace = THREE.SRGBColorSpace
+  const chip = new THREE.Sprite(new THREE.SpriteMaterial({ map: chipTex, transparent: true, depthTest: false, depthWrite: false }))
+  chip.scale.set(2.6, 0.98, 1)
+  chip.renderOrder = 21
+  chip.visible = false
+  root.add(chip)
+  let chipKey = ''
+  const fmtN = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : n >= 10 ? String(Math.round(n)) : String(+n.toFixed(1)))
+  const incomeOf = (p: Pet) => p.def.income * (MUTATION_DEFS[p.inst.mutation]?.mult ?? 1) * (1 + bondLevel(p.inst.bond ?? 0) * BASE.bondIncomePerLevel)
+  const updateChip = () => {
+    let best: Pet | null = null
+    let bd = 3.2
+    for (const p of pets.values()) {
+      const d = Math.hypot(ctx.player.pos.x - p.holder.position.x, ctx.player.pos.z - p.holder.position.z)
+      if (d < bd) { bd = d; best = p }
+    }
+    chip.visible = !!best
+    if (!best) return
+    chip.position.set(best.holder.position.x, 1.95 * best.baseScale, best.holder.position.z)
+    const key = best.uid + fmtN(incomeOf(best))
+    if (key === chipKey) return
+    chipKey = key
+    const g = chipCanvas.getContext('2d')!
+    g.clearRect(0, 0, 256, 96)
+    g.fillStyle = 'rgba(43,29,58,0.92)'
+    g.beginPath(); g.roundRect(6, 8, 244, 64, 32); g.fill()
+    g.beginPath(); g.moveTo(112, 70); g.lineTo(128, 90); g.lineTo(144, 70); g.fill()
+    g.textBaseline = 'middle'
+    g.font = 'bold 30px sans-serif'
+    g.textAlign = 'left'
+    g.fillStyle = '#fff'
+    g.font = `bold ${best.def.name.length > 8 ? 25 : 30}px sans-serif`
+    g.fillText(best.def.name, 26, 41)
+    g.textAlign = 'right'
+    g.fillStyle = '#ffd23f'
+    g.fillText(`+${fmtN(incomeOf(best))}/s`, 232, 41)
+    chipTex.needsUpdate = true
+  }
   const pending: { x: number; z: number; at: number }[] = []
   let frame = 0
   let firstSync = true
 
-  const penSpot = (i: number) => Y.pens[i % Y.pens.length]
+  const penSpot = (i: number) => pens[i % pens.length]
   // porch: a strip just inside the fence, in front of the west cottage's east-facing door (door at about x -11, z 30)
   const porchSpot = (i: number) => ({ x: -9.5 + Math.floor(i / 6) * 1.1, z: 27.4 + (i % 6) * 1.0 })
 
@@ -313,7 +415,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       let p = pets.get(c.uid)
       if (!p) {
         const from = pending.length ? pending.shift()! : null
-        p = makePet(root, c, def, sp.x, sp.z, porch ? 0.25 : PEN_R, {
+        p = makePet(root, c, def, sp.x, sp.z, porch ? 0.25 : WANDER_R, {
           earn: !porch, instant: firstSync || !!from, sx: from?.x, sz: from?.z, scale: porch ? 0.85 : 1,
         })
         if (!firstSync) ctx.fx.burst('sparkle', tmp.set(p.holder.position.x, 0.6, p.holder.position.z), 8)
@@ -345,9 +447,9 @@ export function createYardView(ctx: Ctx, home: Home): System {
       const i = arr.length
       const def = MEADOW_MARSH[(hash(id) + i * 5 + (hash(id + i) % 3)) % MEADOW_MARSH.length]
       const sp = spots[i]
-      arr.push(makePet(root, { uid: `${id}${i}`, mutation: 'plain' }, def, sp.x, sp.z, PEN_R, { earn: false, instant: firstSync }))
+      arr.push(makePet(root, { uid: `${id}${i}`, mutation: 'plain' }, def, sp.x, sp.z, WANDER_R, { earn: false, instant: firstSync }))
     }
-    for (let i = 0; i < spots.length; i++) pensSet.set(offsets[id] + i, i < want ? 1 : 0)
+    for (let i = 0; i < spots.length; i++) pensSet.set(offsets[id] + i, i < want ? 1 : 0, arr[i]?.def.biome)
   }
 
   // ---- hatch ceremony
@@ -361,7 +463,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       if (slot.egg) slot.egg.visible = false
       const [c0, c1] = def?.eggColors ?? ['#fff6e0', '#ff9a3c']
       const half = (top: boolean, color: string) => {
-        const g = new THREE.SphereGeometry(0.26, 10, 8, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2)
+        const g = new THREE.SphereGeometry(0.34, 10, 8, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2)
         const m = new THREE.Mesh(g, toon(color, { side: THREE.DoubleSide }))
         m.scale.set(1, 1.3, 1)
         m.position.set(slot.x, top ? 0.62 : 0.45, slot.z)
@@ -480,7 +582,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
   const slotUpdate = (s: Slot, dt: number, now: number, owned: boolean) => {
     s.group.visible = owned
     s.sale.visible = !owned && s.i === home.incubatorCount()
-    if (!owned) { s.label.visible = false; if (s.egg) s.egg.visible = false; return }
+    if (s.sale.visible) s.sale.scale.setScalar(1 + Math.sin(ctx.time * 3) * 0.03)
+    if (!owned) { s.label.visible = false; s.ring.visible = false; s.glow.visible = false; if (s.egg) s.egg.visible = false; return }
     const inc = state.incubators[s.i]
     const egg = inc?.egg ?? null
     if ((egg?.id ?? null) !== s.eggId) {
@@ -495,6 +598,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       s.wasReady = false
     }
     s.halo.material.opacity = egg ? 0.7 + Math.sin(ctx.time * 3 + s.i) * 0.2 : 0.18
+    s.ring.visible = s.glow.visible = !!egg && !s.cer
+    s.glow.material.opacity = 0.55 + Math.sin(ctx.time * 2.4 + s.i) * 0.15
     s.label.visible = !!egg && !s.cer
     if (!egg || !inc || !s.egg) return
     const t = ctx.time
@@ -512,6 +617,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       s.key = key
       drawLabel(s.canvas, p, ready ? 'HATCH!' : fmt(secs), ready)
       s.tex.needsUpdate = true
+      drawGroundRing(s.ringCanvas, p, ready)
+      s.ringTex.needsUpdate = true
     }
 
     if (ready) {
@@ -526,7 +633,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       s.egg.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy))
       s.egg.rotation.z = Math.sin(t * 13) * 0.09
       s.egg.rotation.x = 0
-      s.label.position.y = 2.35 + u * 0.2
+      s.label.position.y = 2.8 + u * 0.2
+      s.glow.material.opacity = 0.9
       s.label.scale.setScalar(1.6 + Math.sin(t * 8) * 0.06)
       if (Math.random() < dt * 1.4) ctx.fx.burst('sparkle', tmp.set(s.x + rand(-0.4, 0.4), 1.0, s.z + rand(-0.3, 0.3)), 2)
     } else {
@@ -535,7 +643,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       s.egg.position.y = 0.48
       s.egg.rotation.z = Math.sin(t * (2.6 + 5 * p)) * amp + Math.sin(t * 46) * shiver
       s.egg.rotation.x = Math.cos(t * (2 + 4 * p)) * amp * 0.5
-      s.label.position.y = 2.3 + Math.sin(t * 2 + s.i) * 0.03
+      s.label.position.y = 2.75 + Math.sin(t * 2 + s.i) * 0.03
       s.label.scale.setScalar(1.5)
     }
   }
@@ -559,19 +667,19 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
       // pens: capacity
       const cap = home.penCapacity()
-      if (cap !== capKey) {
-        capKey = cap
-        for (let i = 0; i < Y.pens.length; i++) pensSet.set(i, i < cap ? 1 : i === cap ? 2 : 0)
+      for (let i = 0; i < pens.length; i++) {
+        const c = state.pens[i]
+        pensSet.set(i, i < cap ? 1 : i === cap ? 2 : 0, c ? CREATURE_BY_ID[c.defId]?.biome : undefined)
       }
 
-      const pensNext = Y.pens[cap]
-      if (pensNext) penTag.show(home.upgradeCost('pens'), pensNext.x, pensNext.z + 1.2)
+      const pensNext = pens[cap]
+      if (pensNext) penTag.show(home.upgradeCost('pens'), pensNext.x, pensNext.z)
       else penTag.spr.visible = false
 
       // incubators (only the next one is shown for sale)
       const count = home.incubatorCount()
       const incNext = Y.incubators[count]
-      if (incNext) incTag.show(home.upgradeCost('nursery'), incNext.x, incNext.z + 0.9)
+      if (incNext) incTag.show(home.upgradeCost('nursery'), incNext.x, incNext.z)
       else incTag.spr.visible = false
       for (const s of slots) slotUpdate(s, dt, now, s.i < count)
 
@@ -589,6 +697,9 @@ export function createYardView(ctx: Ctx, home: Home): System {
       while (pending.length && ctx.time - pending[0].at > 1) pending.shift()
       sign.visible = state.porch.length > 0
       for (const p of pets.values()) updatePet(ctx, p, dt)
+      shadows.count = 0
+      for (const p of pets.values()) putShadow(p)
+      updateChip()
 
       // rivals: only animate when near the player
       for (const id of RIVALS) {
@@ -598,9 +709,10 @@ export function createYardView(ctx: Ctx, home: Home): System {
         const near = Math.hypot(ctx.player.pos.x - yd.x, ctx.player.pos.z - yd.z) < 45
         for (const p of arr) {
           p.holder.visible = near
-          if (near) updatePet(ctx, p, dt)
+          if (near) { updatePet(ctx, p, dt); putShadow(p) }
         }
       }
+      shadows.instanceMatrix.needsUpdate = true
       firstSync = false
       pensSet.flush()
     },

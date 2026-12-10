@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { GUARDIANS } from '../data/creatures'
 import { MOVE } from '../data/economy'
 import { GUARDIAN_LINES, type GuardianLineKey } from '../data/text'
-import type { GuardianDef, OwnerId } from '../data/types'
+import type { CreatureLook, GuardianDef, OwnerId } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, lineOfSight, moveWithin, walkable, type Access } from '../game/layout'
 import type { EggSystem } from '../systems/eggs'
@@ -23,6 +23,12 @@ const BODY_RAD = 0.9
 const KEEPER_GAP = 0.9 // < CATCH_RANGE so a chasing guardian can still catch
 const SENSING: readonly GuardianState[] = ['patrol', 'return', 'search', 'notice']
 // patrol / return ignore project gates so a guardian in a still-closed biome keeps moving
+// Per-guardian colours that stand out from their biome ground and the path tones (the data defs keep the journal palette).
+// only where the concept colour vanished against its own biome ground; the others match art/src/guardians_sheet.png
+const STAND_OUT: Record<string, CreatureLook['colors']> = {
+  oldPondmaw: { main: '#2f7fb8', belly: '#fff1b8', accent: '#ffb020' }, // blue frog, warm yellow-orange spots + eye ridges
+}
+const NAP_OFFSET = 3.2 // metres beside the nest, so a sleeper never merges with the egg area
 const OPEN: Access = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap'], rival: true }
 
 interface G extends GuardianAgent {
@@ -30,6 +36,7 @@ interface G extends GuardianAgent {
   ind: Indicator
   cone: Cone
   nest: P2
+  napSpot: P2
   speed: number
   patrol: P2[]
   pi: number
@@ -82,9 +89,15 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
 
   for (const def of GUARDIANS) {
     const nest = BIOME_LAYOUT[def.biome].nest
-    const rig = buildCreature(def.look, { outline: true })
+    const rig = buildCreature({ ...def.look, colors: STAND_OUT[def.id] ?? def.look.colors }, { outline: true })
     rig.root.name = `guardian:${def.id}`
     const patrol = genPatrol(nest)
+    let napSpot: P2 = { x: nest.x + NAP_OFFSET, z: nest.z }
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI / 2 + i * 0.8 // start due west of the nest (sideways to the south-facing camera)
+      const p = { x: nest.x - Math.sin(a) * NAP_OFFSET, z: nest.z - Math.cos(a) * NAP_OFFSET }
+      if (walkable(p.x, p.z, OPEN, BODY_RAD)) { napSpot = p; break }
+    }
     rig.root.position.set(patrol[0].x, 0, patrol[0].z)
     ctx.scene.add(rig.root)
     const ind = createIndicator(def.look.size * 1.05 + 0.9, def.look.size)
@@ -92,7 +105,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     ctx.scene.add(ind.group, cone.group)
     const g: G = {
       def, pos: rig.root.position, state: 'patrol', notice: 0, target: null, facing: yawOf(nest.x - patrol[0].x, nest.z - patrol[0].z),
-      rig, ind, cone, nest, speed: 0, patrol, pi: 1 % patrol.length, pause: rng.range(0.5, 2), pauseTotal: 1, base: 0,
+      rig, ind, cone, nest, napSpot, speed: 0, patrol, pi: 1 % patrol.length, pause: rng.range(0.5, 2), pauseTotal: 1, base: 0,
       napIn: 0, napT: 0, zzz: 0, shoo: 0, shooCd: 0, noLos: 0, minD: 99, wind: 0, dash: 0, dashing: false, recover: 0,
       search: 0, eat: 0, eatAt: null, travel: 0, hold: 0, holdMood: 'idle', mood: '', coneA: 0, clock: rng.range(0, 10),
     }
@@ -327,6 +340,8 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
   }
 
   const updateNap = (g: G, dt: number) => {
+    // shuffle to the nap spot first; the nap clock only runs once she is lying there
+    if (dist(g.pos, g.napSpot) > 0.4) { walkTo(g, g.napSpot.x, g.napSpot.z, PATROL_SPEED, 3, dt, OPEN); return }
     stand(g, dt)
     const sc = napScale(g.def, ctx.day.phase)
     if (g.def.trait === 'nocturnal' && sc.every > 1 && g.napT > 1.5) g.napT = 1.5 // dusk: sharp again
@@ -370,7 +385,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
 
   const MOODS: Record<GuardianState, Mood> = { nap: 'sleep', patrol: 'idle', notice: 'alert', chase: 'chase', search: 'search', return: 'idle', distracted: 'alert', shoo: 'alert' }
   const ICONS: Record<GuardianState, IconKind> = { nap: 'z', patrol: 'none', notice: 'q', chase: 'x', search: 'qs', return: 'none', distracted: 'none', shoo: 'xs' }
-  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.34, notice: 0.4, chase: 0, search: 0.2, return: 0.2, distracted: 0, shoo: 0.2 }
+  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.42, notice: 0.46, chase: 0.3, search: 0.2, return: 0.2, distracted: 0, shoo: 0.26 }
 
   const update = (dt: number) => {
     const px = ctx.player.pos.x
@@ -420,19 +435,22 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       const root = g.rig.root
       root.rotation.y = g.facing
       root.rotation.z = g.state === 'chase' && g.wind > 0 ? Math.sin(g.clock * 60) * 0.05 : 0
-      const mood: Mood = g.hold > 0 ? g.holdMood : g.state === 'chase' && g.recover > 0 ? 'confused' : g.state === 'distracted' && g.travel <= 0 ? 'eat' : MOODS[g.state]
+      const asleep = g.state === 'nap' && dist(g.pos, g.napSpot) <= 0.4
+      const mood: Mood = g.state === 'nap' && !asleep ? 'idle' : g.hold > 0 ? g.holdMood : g.state === 'chase' && g.recover > 0 ? 'confused' : g.state === 'distracted' && g.travel <= 0 ? 'eat' : MOODS[g.state]
       if (mood !== g.mood) { g.mood = mood; g.rig.setMood(mood) }
       g.rig.update(dt, g.speed)
 
       g.ind.group.position.set(g.pos.x, 0, g.pos.z)
-      g.ind.set(g.hold > 0 && g.state !== 'chase' ? 'none' : ICONS[g.state], g.notice)
+      g.ind.set(g.hold > 0 && g.state !== 'chase' ? 'none' : g.state === 'nap' && !asleep ? 'none' : ICONS[g.state], g.notice)
       g.ind.update(dt)
 
       const reach = 80 * buddyPerk(buddyBiome(ctx.state)).coneReach
       const near = Math.abs(g.pos.x - px) < reach && Math.abs(g.pos.z - pz) < reach
       const want = near ? CONE_ALPHA[g.state] + (g.state === 'notice' ? 0.2 * g.notice : 0) : 0
+      // yellow patrol -> orange notice -> red chase
+      const tint = g.state === 'chase' ? 1 : g.state === 'notice' ? 0.5 + g.notice * 0.5 : g.state === 'shoo' ? 0.5 : 0
       g.coneA += (want - g.coneA) * Math.min(1, dt * 8)
-      g.cone.set(g.pos.x, g.pos.z, g.facing, effectiveRange(g.def, ctx.day.phase), g.notice, g.coneA)
+      g.cone.set(g.pos.x, g.pos.z, g.facing, effectiveRange(g.def, ctx.day.phase), tint, g.coneA)
     }
   }
 

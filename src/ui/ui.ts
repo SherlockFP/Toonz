@@ -49,6 +49,45 @@ function h(tag: string, cls = '', ...kids: Kid[]): HTMLElement {
   return e
 }
 const icon = (k: 'coin' | 'berry') => h('i', `ic ${k}`)
+// bold two-colour icons with the same dark outline as the logo; static strings only
+const INK = '#2b1d3a'
+const OUT = `stroke="${INK}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"`
+const ICONS = {
+  cap: `<g ${OUT}><path d="M5 15C5 8.5 8 5.5 12 5.5s7 3 7 9.5z" fill="#fff"/><path d="M3 15h18c1.6 0 2.6 1 2.6 2.2 0 1-1 1.8-2.3 1.8H6c-2 0-3-1.5-3-4z" fill="#ffc928"/><circle cx="12" cy="5.2" r="1.5" fill="#ffc928"/></g>`,
+  board: `<g ${OUT}><rect x="4.5" y="4" width="15" height="17.5" rx="2.5" fill="#fff"/><rect x="8" y="2" width="8" height="4.5" rx="1.6" fill="#ffc928"/><path d="M8.5 11.5h7M8.5 15.5h5"/></g>`,
+  book: `<g ${OUT}><path d="M12 6C9.5 4.5 6 4.4 2.8 5.5v13c3.2-1.1 6.7-1 9.2.5z" fill="#fff"/><path d="M12 6c2.5-1.5 6-1.6 9.2-.5v13c-3.2-1.1-6.7-1-9.2.5z" fill="#ff4d8d"/></g>`,
+  cog: `<g ${OUT} fill="#8e44ec"><rect x="10" y="1.5" width="4" height="21" rx="1.4"/><rect x="10" y="1.5" width="4" height="21" rx="1.4" transform="rotate(60 12 12)"/><rect x="10" y="1.5" width="4" height="21" rx="1.4" transform="rotate(120 12 12)"/><circle cx="12" cy="12" r="7.6"/><circle cx="12" cy="12" r="2.8" fill="#fff8ec"/></g>`,
+  lock: `<g ${OUT}><path d="M7.5 11V8a4.5 4.5 0 019 0v3" fill="none"/><rect x="5" y="10.5" width="14" height="11" rx="3" fill="#ffc928"/><circle cx="12" cy="16" r="1.4" fill="${INK}"/></g>`,
+  check: `<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+} as const
+const svgi = (k: keyof typeof ICONS, cls = '') => {
+  const s = h('span', `svgi ${k}${cls ? ' ' + cls : ''}`)
+  s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`
+  return s
+}
+const safeCol = (c: string) => (/^#[0-9a-f]{3,8}$/i.test(c) ? c : '#ffc928')
+/** the hat alone, drawn around a head whose crown sits at y=44 */
+const hatShapes = (kind: HatKind, col: string) => {
+  const c = safeCol(col)
+  const band = 'fill="rgba(43,29,58,.2)"'
+  const o = `stroke="${INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`
+  switch (kind) {
+    case 'bow': return `<g ${o}><path d="M50 32L25 19V45z" fill="${c}"/><path d="M50 32L75 19V45z" fill="${c}"/><circle cx="50" cy="32" r="7" fill="${c}"/></g>`
+    case 'cap': return `<g ${o}><path d="M27 45C27 19 73 19 73 45z" fill="${c}"/><path d="M45 45h40c0 6-14 7-25 4l-15-1z" fill="${c}"/><path d="M45 45h40c0 6-14 7-25 4l-15-1z" ${band}/><circle cx="50" cy="22" r="3.4" fill="${c}"/></g>`
+    case 'straw': return `<g ${o}><ellipse cx="50" cy="44" rx="38" ry="9" fill="#f3d27a"/><path d="M32 44C32 20 68 20 68 44z" fill="#f3d27a"/><path d="M32.5 40h35l.5 5h-36z" fill="${c}"/></g>`
+    default: return `<g ${o}><circle cx="50" cy="16" r="7" fill="${c}"/><path d="M25 46C25 14 75 14 75 46z" fill="${c}"/><rect x="23" y="38" width="54" height="12" rx="6" fill="${c}"/><rect x="23" y="38" width="54" height="12" rx="6" ${band}/></g>`
+  }
+}
+const hatIcon = (kind: HatKind, col: string) => {
+  const s = h('span', 'hat-ic')
+  s.innerHTML = `<svg viewBox="10 8 80 46" aria-hidden="true">${hatShapes(kind, col)}</svg>`
+  return s
+}
+const keeperSvg = (kind: HatKind, col: string) => {
+  const s = h('span', 'keeper')
+  s.innerHTML = `<svg viewBox="0 0 100 124" aria-hidden="true"><g stroke="${INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="50" cy="118" rx="26" ry="5" fill="rgba(43,29,58,.2)" stroke="none"/><path d="M26 118V92c0-12 10-18 24-18s24 6 24 18v26z" fill="#7a55c8"/><path d="M38 76v-4h24v4" fill="#fff0dc"/><rect x="40" y="96" width="20" height="14" rx="4" fill="#9a78e0"/><circle cx="50" cy="58" r="23" fill="#f6cba2"/><path d="M27 56c0-8 6-13 12-14l-3 10z" fill="#7a4a2a"/><path d="M73 56c0-8-6-13-12-14l3 10z" fill="#7a4a2a"/><circle cx="41" cy="60" r="2.6" fill="${INK}" stroke="none"/><circle cx="59" cy="60" r="2.6" fill="${INK}" stroke="none"/><path d="M44 68q6 5 12 0" fill="none"/><circle cx="35" cy="66" r="4" fill="#ff9aa8" stroke="none" opacity=".7"/><circle cx="65" cy="66" r="4" fill="#ff9aa8" stroke="none" opacity=".7"/></g>${hatShapes(kind, col)}</svg>`
+  return s
+}
 const fmt = (n: number): string => {
   if (n < 10000) return String(Math.floor(n))
   const u = ['K', 'M', 'B', 'T']
@@ -56,6 +95,11 @@ const fmt = (n: number): string => {
   while (n >= 1000 && i < u.length - 1) { n /= 1000; i++ }
   return (n < 100 ? n.toFixed(1).replace(/\.0$/, '') : Math.floor(n)) + u[i]
 }
+/** one-line goal pill text: 'Mend the Boardwalk: hatch 2 creatures (0/2)' -> 'Boardwalk 0/2 hatches' */
+const shortGoal = (t: string) => t
+  .replace(/^(?:Mend|Trim|Build|Light|Hang) (?:the |a )/, '')
+  .replace(/: hatch \d+ creatures \((\d+\/\d+)\)/, ' $1 hatches')
+  .replace(/: (\d+)\/(\d+) coins.*$/, (_m, a: string, b: string) => ` ${fmt(+a)}/${fmt(+b)}`)
 const rate = (n: number) => (n < 10 ? n.toFixed(1).replace(/\.0$/, '') : fmt(n))
 const img = (path: string, alt = '') => {
   const i = document.createElement('img')
@@ -96,6 +140,7 @@ const HATS: { kind: HatKind; name: string; hint: string }[] = [
   { kind: 'cap', name: 'Cap', hint: 'Win a dare against Bram.' },
   { kind: 'straw', name: 'Straw hat', hint: 'Win a dare against Nell.' },
 ]
+const TWINKLE = [[-2, 28], [97, 34], [-2, 64], [97, 70], [10, 92], [32, 94], [68, 94], [88, 92]]
 const COLOURS: { c: string; name: string; hint: string }[] = [
   { c: '#ffc928', name: 'Butter', hint: 'You start with this one.' },
   { c: '#ff4d6d', name: 'Berry', hint: 'Win a dare against anyone.' },
@@ -134,16 +179,17 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const coinNum = h('span', '', '0')
   const incSpan = h('small', '')
   coinPill.append(icon('coin'), coinNum, incSpan)
-  const dayChip = h('div', 'chip')
+  const dayChip = h('div', 'daychip hit')
   const dayIcon = h('span', 'em')
-  const dayText = h('span')
-  dayChip.append(dayIcon, dayText)
+  dayChip.append(dayIcon)
   const goalChip = h('button', 'chip goal hit')
-  const goalText = h('span')
-  const goalBar = h('i')
-  const fundPill = h('span', 'fundpill', T.fund)
+  const goalShort = h('span', 'gs')
+  const goalFull = h('span', 'gf')
+  const goalRing = h('span', 'ring', h('span', 'star', '★'))
+  const fundPill = h('span', 'fundpill', '!')
+  fundPill.title = T.fund
   fundPill.hidden = true
-  goalChip.append(h('div', 'gt', h('span', 'em', '⭐'), goalText, fundPill), h('div', 'bar', goalBar))
+  goalChip.append(goalRing, goalShort, goalFull, fundPill)
   const topRow = h('div', 'row')
   const buddyImg = document.createElement('img')
   buddyImg.draggable = false
@@ -153,17 +199,17 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const featherPill = h('div', 'pill sm feathers', h('span', 'em', '🪶'), featherNum)
   featherPill.hidden = true
   featherPill.title = 'Feathers'
-  topRow.append(coinPill, featherPill)
-  tl.append(topRow, h('div', 'row', dayChip, buddyChip), goalChip)
+  topRow.append(coinPill, dayChip, featherPill, buddyChip)
+  tl.append(topRow, goalChip)
 
   const tr = h('div', 'tr hud-part')
-  const mkRound = (emoji: string, label: string, kind: PanelKind, color: string) => {
-    const b = h('button', `btn round ${color}`, emoji)
+  const mkRound = (ic: keyof typeof ICONS, label: string, kind: PanelKind, color: string) => {
+    const b = h('button', `btn round ${color}`, svgi(ic))
     b.setAttribute('aria-label', label)
     b.addEventListener('click', () => openPanel(kind))
     return b
   }
-  tr.append(mkRound('🧢', 'Wardrobe', 'wardrobe', 'pink'), mkRound('📋', T.board, 'board', 'sky'), mkRound('📖', T.book, 'book', 'sun'), mkRound('⚙️', T.settings, 'settings', 'cream'))
+  tr.append(mkRound('cap', 'Wardrobe', 'wardrobe', 'pink'), mkRound('board', T.board, 'board', 'sky'), mkRound('book', T.book, 'book', 'sun'), mkRound('cog', T.settings, 'settings', 'cream'))
 
   const tc = h('div', 'tc hud-part')
   const carryBan = h('div', 'bubble carry')
@@ -187,7 +233,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
   const berryBtn = h('button', 'btn berry-btn off')
   const berryCount = h('span', 'n', '0')
   berryBtn.append(icon('berry'), berryCount)
-  berryBtn.style.fontSize = '28px'
+  berryBtn.style.fontSize = '24px'
   br.append(berryBtn, actBtn)
   actBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault()
@@ -203,8 +249,18 @@ export function createUI(ctx: Ctx, home: Home): UI {
     berryBtn.classList.remove('press'); void berryBtn.offsetWidth; berryBtn.classList.add('press')
   })
   let goalFund: 'projects' | 'shop' | null = null
+  let goalRaw = ''
+  let goalTimer = 0
   goalChip.addEventListener('click', () => {
-    const t = goalText.textContent ?? ''
+    // first tap expands the pill, second tap opens the matching panel
+    clearTimeout(goalTimer)
+    if (!goalChip.classList.contains('open')) {
+      goalChip.classList.add('open')
+      goalTimer = window.setTimeout(() => goalChip.classList.remove('open'), 4500)
+      return
+    }
+    goalChip.classList.remove('open')
+    const t = goalRaw
     if (goalFund) openPanel('board', goalFund)
     else if (/fund|project|mend|hang|light|trim|build/i.test(t)) openPanel('board', 'projects')
     else if (/upgrade|pen|lamp|incubator|pocket|paws|buy/i.test(t)) openPanel('board', 'shop')
@@ -279,9 +335,11 @@ export function createUI(ctx: Ctx, home: Home): UI {
       goalFund = g.fund ? (Object.values(PROJECTS).some((p) => g.text.startsWith(p.name)) ? 'projects' : 'shop') : null
       fundPill.hidden = !goalFund
       goalChip.classList.toggle('fundable', !!goalFund)
-      setText(goalText, g.fund ? g.text.replace(/ - open the Board to fund$/, '') : g.text)
+      goalRaw = g.fund ? g.text.replace(/ - open the Board to fund$/, '') : g.text
+      setText(goalShort, shortGoal(goalRaw))
+      setText(goalFull, goalRaw)
       goalChip.hidden = !g.text || ctx.state.tutorial >= 0
-      goalBar.style.width = `${Math.round(Math.max(0, Math.min(1, g.progress)) * 100)}%`
+      goalRing.style.setProperty('--p', String(Math.round(Math.max(0, Math.min(1, g.progress)) * 100)))
       // day chip + forecast
       const d = ctx.day
       const soon = d.secondsLeft < 90
@@ -289,7 +347,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
       const mut = PHASE_MUT[ph]
       const label = soon ? `${PHASE_NAME[ph]} soon` : PHASE_NAME[ph]
       setText(dayIcon, PHASE_ICON[ph])
-      setText(dayText, mut ? `${label}: ${mut} eggs` : label)
+      dayChip.title = mut ? `${label}: ${mut} eggs` : label
+      dayChip.classList.toggle('mut', !!mut)
     }
 
     // action button
@@ -437,6 +496,8 @@ export function createUI(ctx: Ctx, home: Home): UI {
   let tabsEl: HTMLElement
   let titleEl: HTMLElement
   let lastSig = ''
+  let fade: HTMLElement
+  const syncFade = () => fade.classList.toggle('on', body.scrollHeight - body.scrollTop - body.clientHeight > 8)
   let wardHint = ''
 
   const TABS: Record<PanelKind, [string, string][]> = {
@@ -451,7 +512,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     kind = k
     if (tb) tab[k] = tb
     bookDetail = null; confirmUid = null; resetStep = 0
-    const card = h('div', `panel${k === 'settings' || k === 'wardrobe' ? ' narrow' : ''}`)
+    const card = h('div', `panel${k === 'settings' ? ' narrow' : k === 'wardrobe' ? ' narrow wardpanel' : ' fixed'}`)
     titleEl = h('h2')
     tabsEl = h('div', 'tabs')
     walletCoins = h('span'); walletBerries = h('span')
@@ -460,7 +521,9 @@ export function createUI(ctx: Ctx, home: Home): UI {
     x.setAttribute('aria-label', 'Close')
     const head = h('div', 'ph', titleEl, tabsEl, wallet, x)
     body = h('div', 'pb')
-    card.append(head, body)
+    fade = h('div', 'pfade', h('span', '', '▾'))
+    body.addEventListener('scroll', syncFade, { passive: true })
+    card.append(head, body, fade)
     const { bd, close } = showCard(card, () => { panel = null; syncModal() })
     bd.classList.toggle('wr', k === 'wardrobe')
     wardHint = ''
@@ -493,6 +556,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     body.replaceChildren(content)
     body.scrollTop = resetScroll ? 0 : sc
     lastSig = panelSig()
+    syncFade()
   }
 
   const panelSig = () => {
@@ -546,13 +610,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
         card.classList.add('biome')
         card.append(img(`biomes/${biome}.webp`, biome))
         if (done) card.append(h('span', 'stamp', 'Open'))
-        else if (locked) card.append(h('span', 'lock', '🔒'))
+        else if (locked) card.append(h('span', 'lock', svgi('lock')))
       }
       card.append(h('h3', '', p.name), h('div', 'who', avatar(p.by), h('span', '', p.by)), h('p', 'grow', p.blurb))
       if (done) { if (!biome) card.append(h('span', 'ribbon', T.done)) }
       else {
         card.append(h('div', 'small', `Hatched ${Math.min(st.stats.hatches, p.needsHatches)} / ${p.needsHatches}`))
-        if (locked) card.append(h('div', 'small', `🔒 Needs: ${PROJECTS[p.requires!].name}`))
+        if (locked) card.append(h('div', 'small', 'Needs: ' + PROJECTS[p.requires!].name))
         const b = h('button', `btn pink sm${can.ok ? '' : ' off'}`, T.fund + ' ', icon('coin'), ` ${fmt(p.cost)}`)
         b.addEventListener('click', () => {
           if (!home.canFund(p.id).ok) return
@@ -750,30 +814,38 @@ export function createUI(ctx: Ctx, home: Home): UI {
   function viewWardrobe() {
     const w = st.wardrobe
     const wrap = h('div', 'wardrobe')
-    const wear = (hat: HatKind, colour: string) => { if (home.setWardrobe(hat, colour)) renderPanel() }
-    wrap.append(h('h4', 'sec', 'Hats'))
+    const wear = (hat: HatKind, colour: string) => { wardHint = ''; if (home.setWardrobe(hat, colour)) renderPanel() }
+    const badge = (own: boolean, on: boolean) => (on ? h('span', 'ck on', svgi('check')) : own ? h('span', 'ck', svgi('check')) : h('span', 'lk', svgi('lock')))
+    const hatName = HATS.find((x) => x.kind === w.hat)?.name ?? ''
+    const cur = COLOURS.find((c) => c.c === w.colour)?.name ?? 'Special'
+    const col = h('div', 'wcol')
+    col.append(h('h4', 'sec', 'Hats'))
     const hats = h('div', 'hatgrid')
     for (const hd of HATS) {
-      const own = w.owned.includes(`hat:${hd.kind}`)
-      const b = h('button', `wtile${own ? '' : ' locked'}${w.hat === hd.kind ? ' on' : ''}`, h('b', '', hd.name), h('span', 'small', own ? (w.hat === hd.kind ? 'Wearing' : 'Wear') : '🔒 ' + hd.hint))
-      b.addEventListener('click', () => { if (own) wear(hd.kind, w.colour); else { wardHint = `${hd.name}: ${hd.hint}`; renderPanel() } })
+      const own = w.owned.includes('hat:' + hd.kind)
+      const on = w.hat === hd.kind
+      const b = h('button', 'wtile' + (own ? '' : ' locked') + (on ? ' on' : ''), hatIcon(hd.kind, w.colour), h('span', 'wt', h('b', '', hd.name), h('span', 'small', on ? 'Wearing' : own ? 'Owned' : 'Locked')), badge(own, on))
+      b.addEventListener('click', () => { if (own) wear(hd.kind, w.colour); else { wardHint = hd.name + ': ' + hd.hint; renderPanel() } })
       hats.append(b)
     }
-    wrap.append(hats, h('h4', 'sec', 'Colours'))
+    col.append(hats, h('h4', 'sec', 'Colours'))
     const sw = h('div', 'swatches')
     const known = new Set(COLOURS.map((c) => c.c))
     const all = [...COLOURS, ...w.owned.filter((o) => o.startsWith('colour:') && !known.has(o.slice(7))).map((o) => ({ c: o.slice(7), name: 'Special', hint: '' }))]
     for (const co of all) {
-      const own = w.owned.includes(`colour:${co.c}`)
-      const b = h('button', `swatch${own ? '' : ' locked'}${w.colour === co.c ? ' on' : ''}`, !own && h('span', 'lk', '🔒'))
-      b.style.setProperty('--sw', co.c)
+      const own = w.owned.includes('colour:' + co.c)
+      const on = w.colour === co.c
+      const b = h('button', 'swatch' + (own ? '' : ' locked') + (on ? ' on' : '') + (co.c === '#ffd23f' ? ' shiny' : ''), badge(own, on))
+      b.style.setProperty('--sw', safeCol(co.c))
       b.setAttribute('aria-label', co.name)
-      b.addEventListener('click', () => { if (own) wear(w.hat, co.c); else { wardHint = `${co.name}: ${co.hint}`; renderPanel() } })
+      b.addEventListener('click', () => {
+        if (own && !on) wear(w.hat, co.c)
+        else { wardHint = co.name + (own ? '' : ': ' + co.hint); renderPanel() }
+      })
       sw.append(b)
     }
-    wrap.append(sw)
-    const cur = COLOURS.find((c) => c.c === w.colour)?.name ?? 'Special'
-    wrap.append(h('div', 'small whint', wardHint || `Wearing: ${HATS.find((x) => x.kind === w.hat)?.name ?? ''}, ${cur}. Tap a locked one to see how to get it.`))
+    col.append(sw)
+    wrap.append(h('div', 'wleft', h('div', 'wpre', keeperSvg(w.hat, w.colour), h('b', '', hatName), h('span', 'small', cur)), h('div', 'small whint', wardHint || 'Tap a locked one to see how to get it.')), col)
     return wrap
   }
 
@@ -831,13 +903,14 @@ export function createUI(ctx: Ctx, home: Home): UI {
   })
 
   // ================= event feedback =================
-  const confetti = (parent: HTMLElement, n = 26) => {
+  const GOLD = ['#ffd23f', '#fff3a0', '#ffb300', '#ffffff']
+  const confetti = (parent: HTMLElement, n = 26, pal: readonly string[] = COLORS, stars = false) => {
     const c = h('div', 'confetti')
     for (let i = 0; i < n; i++) {
-      const p = h('i')
+      const p = h('i', stars && i % 2 ? 'star' : '')
       const a = Math.random() * Math.PI * 2
       const d = 90 + Math.random() * 200
-      p.style.cssText = `--c:${pick(COLORS)};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * 0.8 - 40}px;--rot:${Math.random() * 720 - 360}deg`
+      p.style.cssText = `--c:${pick(pal)};--dx:${Math.cos(a) * d}px;--dy:${Math.sin(a) * d * 0.8 - 40}px;--rot:${Math.random() * 720 - 360}deg`
       c.append(p)
     }
     parent.append(c)
@@ -859,20 +932,34 @@ export function createUI(ctx: Ctx, home: Home): UI {
     const c = r.creature
     const def = CREATURE_BY_ID[c.defId]
     if (!def) { nextReveal(); return }
-    const ok = h('button', 'btn leaf', T.welcomeHome)
-    const card = h('div', 'panel narrow reveal',
-      h('div', 'rays'),
-      r.first && h('span', 'new', T.newInBook),
-      h('div', 'portrait', img(`creatures/${def.id}.webp`, def.name)),
-      h('h2', '', def.name),
-      h('div', 'meta', h('span', `badge rar-${def.rarity}`, def.rarity), c.mutation !== 'plain' && mutBadge(c.mutation)),
-      h('p', 'line', def.quirk),
-      h('p', 'line small', pick(Text.HATCH_LINES)),
-      ok)
+    const m = c.mutation
+    const mut = m !== 'plain'
+    const tint = MUTATION_DEFS[m].tint
+    const RAR = { common: '#c8f3b8', uncommon: '#bfe6ff', rare: '#ffc4de' } as Record<string, string>
+    const ok = h('button', 'btn leaf sm', T.welcomeHome)
+    ok.classList.add('rv-in')
+    const egg = h('i', 'hegg')
+    const [ea, eb] = def.eggColors ?? ['#fff', '#ccc']
+    egg.style.setProperty('--a', ea); egg.style.setProperty('--b', eb)
+    egg.innerHTML = '<svg viewBox="0 0 40 50" aria-hidden="true"><path d="M8 20l6 5-3 6 7-1 3 8" fill="none" stroke="#2b1d3a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    const stage = h('div', 'stage', egg, h('div', 'flash'), h('div', 'portrait', img('creatures/' + def.id + '.webp', def.name)))
+    const banner = h('div', 'rv-banner rv-in', mut ? m.toUpperCase() + '! ' : '', def.rarity.toUpperCase())
+    banner.style.setProperty('--b', mut ? tint : (RAR[def.rarity] ?? '#fff'))
+    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', pick(Text.HATCH_LINES)), ok)
+    const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : ''),
+      h('div', 'rays'), banner, r.first && h('span', 'new rv-in', T.newInBook), h('div', 'rv-main', stage, text))
+    card.style.setProperty('--tint', tint)
+    // twinkles sit on the edges, clear of the banner and text
+    if (mut) TWINKLE.slice(0, m === 'golden' ? 8 : 5).forEach(([x, y], i) => { const t = h('i', 'tw'); t.style.cssText = `left:${x}%;top:${y}%;--d:${i * 0.37}s`; card.append(t) })
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextReveal, 200) }, false)
     ok.addEventListener('click', close)
-    setTimeout(() => confetti(card, 34), 250)
+    // wobble -> crack -> flash (1s), then the pop and the bursts
+    setTimeout(() => {
+      confetti(stage, 34, m === 'golden' ? GOLD : COLORS, mut)
+      if (mut) setTimeout(() => confetti(stage, 26, m === 'golden' ? GOLD : [tint, '#ffffff'], true), 380)
+      if (st.settings.haptics) navigator.vibrate?.(m === 'golden' ? [30, 40, 30, 40, 60] : 25)
+    }, 1000)
   }
   ev.on('hatch', (r) => {
     if (r.first) { reveals.push(r); if (!revealing) nextReveal(); return }
@@ -1011,13 +1098,13 @@ export function createUI(ctx: Ctx, home: Home): UI {
   ev.on('story:beat', (b) => { beats.push(b); if (!beating) nextBeat() })
 
   // ================= title / letter =================
-  /** milestones row under the logo: biome postcards, Book, stamps, best friend */
+  /** footer strip: biome postcards, Book, stamps, best friend */
   const progress = () => {
     const biomes = h('div', 'pbiomes')
     for (const b of BIOMES) {
       const proj = BIOME_PROJECT[b]
       const open = !proj || st.projects.includes(proj)
-      const t = h('div', `pb-biome${open ? '' : ' locked'}`, img(`biomes/${b}.webp`, BIOME_DEFS[b].name), !open && h('span', 'lk', '🔒'))
+      const t = h('div', `pb-biome${open ? '' : ' locked'}`, img(`biomes/${b}.webp`, BIOME_DEFS[b].name), !open && h('span', 'lk', svgi('lock')))
       t.title = BIOME_DEFS[b].name
       biomes.append(t)
     }
@@ -1030,7 +1117,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
     if (best && bdef) {
       row.append(h('span', 'pill sm friend', h('span', 'fimg', img(`creatures/${bdef.id}.webp`, bdef.name)), `${best.nick ?? bdef.name}`, h('span', 'heart', `♥${bondLevel(best.bond)}`)))
     }
-    return h('div', 'progress', biomes, row)
+    return h('div', 'tfoot', biomes, row)
   }
 
   const title = (): Promise<void> =>
@@ -1041,10 +1128,14 @@ export function createUI(ctx: Ctx, home: Home): UI {
         s.style.cssText = `--c:${COLORS[i % 5]};--i:${i};--r:${[-5, 3, -2, 5, -4, 2, -5, 4, -2][i]}deg`
         logo.append(s)
       })
-      const play = h('button', 'btn tang play', T.play)
+      const play = h('button', 'btn tang play', h('span', 'pl', T.play))
       play.dataset.testid = 'play'
       play.setAttribute('data-testid', 'play')
-      const el = h('div', 'title', img('key_art.webp'), logo, progress(), play, h('div', 'credit', T.credit))
+      // art layer: kenburns drift plus a few clouds drifting across the sky
+      const art = h('div', 'art', img('key_art.webp'), ...[0, 1, 2].map((i) => { const c = h('i', 'cloud'); c.style.setProperty('--i', String(i)); return c }))
+      const foot = progress()
+      foot.append(h('div', 'credit', T.credit))
+      const el = h('div', 'title', art, logo, play, foot)
       root.append(el)
       play.addEventListener('click', () => {
         const finish = () => {
@@ -1122,7 +1213,7 @@ export function createUI(ctx: Ctx, home: Home): UI {
         setText(walletCoins, fmt(st.coins))
         setText(walletBerries, `${st.berries}/${home.berriesMax()}`)
         panelTimer -= dt
-        if (panelTimer <= 0) { panelTimer = 0.3; if (panelSig() !== lastSig) renderPanel() }
+        if (panelTimer <= 0) { panelTimer = 0.3; if (panelSig() !== lastSig) renderPanel(); else syncFade() }
       }
     },
   }

@@ -245,3 +245,12 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   void mix
   return g
 }
+
+/** Pale backface shell a little larger than the egg's ink hull: gives a carried egg a soft white rim. Centred on the egg body. */
+export function eggRim(scale = 1): THREE.Mesh {
+  const m = new THREE.Mesh(shellGeo(), new THREE.MeshBasicMaterial({ color: '#fff4d8', side: THREE.BackSide }))
+  m.scale.setScalar(scale * (1 + 0.075 / RMAX))
+  m.position.y = (H / 2) * scale
+  m.userData.noOutline = true
+  return m
+}

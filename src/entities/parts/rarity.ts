@@ -1,0 +1,165 @@
+// Rarity looks for creatures: gold / star-speckle body materials and one billboard "shimmer" mesh (halo + drifting stars).
+import * as THREE from 'three'
+import { gradientMap } from '../../render/toon'
+
+/** shared clock for the body shaders (set by every rare creature's update) */
+const clock = { value: 0 }
+export const tickRarityClock = () => { clock.value = performance.now() * 0.001 }
+
+const cache = new Map<string, THREE.MeshToonMaterial>()
+/** Vertex-coloured toon material with a metallic sheen (golden) or twinkling object-space star dots (starry). */
+export function rareBodyMat(kind: 'golden' | 'starry'): THREE.MeshToonMaterial {
+  let m = cache.get(kind)
+  if (m) return m
+  m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() })
+  const gold = kind === 'golden'
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = clock
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vOP = position;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOP;\nuniform float uTime;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      ${gold ? `
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(0.55, 0.4, 0.05);
+      float up = clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
+      totalEmissiveRadiance += vec3(1.0, 0.82, 0.25) * pow(up, 3.0) * 0.45;
+      float sheen = pow(max(dot(normal, normalize(vec3(0.45, 0.6, 0.65))), 0.0), 5.0);
+      float sweep = smoothstep(0.82, 1.0, sin(vOP.y * 9.0 + vOP.x * 5.0 - uTime * 2.4));
+      totalEmissiveRadiance += vec3(1.0, 0.96, 0.7) * (sheen * 0.8 + sweep * 0.5);
+      ` : `
+      totalEmissiveRadiance += diffuseColor.rgb * 0.35;
+      vec3 q = vOP * 11.0;
+      vec3 id = floor(q);
+      float h = fract(sin(dot(id, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+      float d = length(fract(q) - 0.5);
+      float tw = 0.45 + 0.55 * sin(uTime * 3.0 + h * 40.0);
+      float star = step(0.74, h) * smoothstep(0.34, 0.06, d) * tw;
+      totalEmissiveRadiance += vec3(1.0, 0.93, 0.55) * star * 2.2;
+      `}`)
+  }
+  m.customProgramCacheKey = () => 'rare' + kind
+  cache.set(kind, m)
+  return m
+}
+
+const VERT = /* glsl */ `
+attribute vec3 aC;
+attribute vec2 aK;
+attribute vec4 aI;
+attribute vec3 aCol;
+varying vec2 vK;
+varying vec4 vI;
+varying vec3 vCol;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(aC, 1.0);
+  float c = cos(aI.w), s = sin(aI.w);
+  mv.xy += vec2(aK.x * c - aK.y * s, aK.x * s + aK.y * c) * aI.x;
+  gl_Position = projectionMatrix * mv;
+  vK = aK; vI = aI; vCol = aCol;
+}`
+const FRAG = /* glsl */ `
+varying vec2 vK;
+varying vec4 vI;
+varying vec3 vCol;
+void main() {
+  float d = length(vK);
+  float a;
+  if (vI.z < 0.5) {
+    // halo: soft disc with a faint brighter rim
+    a = smoothstep(1.0, 0.35, d) * 0.5 + smoothstep(0.95, 0.75, d) * smoothstep(0.55, 0.8, d) * 0.35;
+  } else {
+    // four-point star
+    vec2 p = abs(vK);
+    a = clamp(smoothstep(1.0, 0.55, sqrt(p.x) + sqrt(p.y)) + smoothstep(0.45, 0.0, d) * 0.6, 0.0, 1.0);
+  }
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(vCol * a * vI.y, a * vI.y);
+}`
+
+export interface Shimmer {
+  mesh: THREE.Mesh
+  /** t seconds, creature scale and body centre/extent (root-local metres of the unscaled model) */
+  update(t: number): void
+}
+
+const STARS = 7
+const corner = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+
+/** one draw call: a pulsing halo quad plus STARS twinkling stars (golden drift upward, starry orbit). */
+export function createShimmer(kind: 'golden' | 'starry', size: number, ctr: readonly [number, number, number], rad: readonly [number, number, number]): Shimmer {
+  const gold = kind === 'golden'
+  const n = STARS + 1
+  const C = new Float32Array(n * 4 * 3)
+  const K = new Float32Array(n * 4 * 2)
+  const I = new Float32Array(n * 4 * 4)
+  const col = new Float32Array(n * 4 * 3)
+  const idx: number[] = []
+  const colH = new THREE.Color(gold ? '#ffcf3a' : '#7d6bff')
+  const colS = new THREE.Color(gold ? '#fff4b0' : '#fff2a6')
+  for (let q = 0; q < n; q++) {
+    for (let v = 0; v < 4; v++) {
+      const o = q * 4 + v
+      K[o * 2] = corner[v][0]; K[o * 2 + 1] = corner[v][1]
+      const cc = q === 0 ? colH : colS
+      col[o * 3] = cc.r; col[o * 3 + 1] = cc.g; col[o * 3 + 2] = cc.b
+    }
+    idx.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3)
+  }
+  const geo = new THREE.BufferGeometry()
+  const aC = new THREE.BufferAttribute(C, 3).setUsage(THREE.DynamicDrawUsage)
+  const aI = new THREE.BufferAttribute(I, 4).setUsage(THREE.DynamicDrawUsage)
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3))
+  geo.setAttribute('aC', aC)
+  geo.setAttribute('aK', new THREE.BufferAttribute(K, 2))
+  geo.setAttribute('aI', aI)
+  geo.setAttribute('aCol', new THREE.BufferAttribute(col, 3))
+  geo.setIndex(idx)
+  const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.frustumCulled = false
+  mesh.renderOrder = 6
+  mesh.userData.noOutline = true
+  const ph = Array.from({ length: STARS }, (_, i) => i * 2.399 + 0.7)
+  const reach = Math.max(rad[0], rad[2], rad[1] * 0.8)
+
+  return {
+    mesh,
+    update(t) {
+      const set = (q: number, x: number, y: number, z: number, sz: number, alpha: number, kindF: number, rot: number) => {
+        for (let v = 0; v < 4; v++) {
+          const o = q * 4 + v
+          C[o * 3] = x; C[o * 3 + 1] = y; C[o * 3 + 2] = z
+          I[o * 4] = sz; I[o * 4 + 1] = alpha; I[o * 4 + 2] = kindF; I[o * 4 + 3] = rot
+        }
+      }
+      const pulse = 0.5 + 0.5 * Math.sin(t * (gold ? 3.2 : 1.8))
+      // halo is centred on the body; sized in view space (world metres) so scale by the creature size
+      set(0, ctr[0], ctr[1], ctr[2], (reach * (gold ? 2.5 : 2.2) + pulse * 0.12) * size, (gold ? 0.55 : 0.4) + pulse * 0.3, 0, 0)
+      for (let i = 0; i < STARS; i++) {
+        let x: number, y: number, z: number, life: number
+        if (gold) {
+          // drift up from the shoulders and fade
+          const u = (t * 0.32 + i / STARS) % 1
+          const a = ph[i] + t * 0.4
+          x = ctr[0] + Math.cos(a) * reach * 1.1 * (0.5 + 0.5 * Math.sin(ph[i] * 3))
+          z = ctr[2] + Math.sin(a) * reach * 0.9
+          y = ctr[1] - rad[1] * 0.2 + u * rad[1] * 2.6
+          life = Math.sin(Math.PI * u)
+        } else {
+          // orbit in a tilted ring around the body
+          const a = t * (0.9 + (i % 3) * 0.25) + ph[i] * 2
+          const rr = reach * (1.25 + 0.25 * Math.sin(ph[i] * 5))
+          x = ctr[0] + Math.cos(a) * rr
+          z = ctr[2] + Math.sin(a) * rr * 0.8
+          y = ctr[1] + Math.sin(a * 0.5 + ph[i]) * rad[1] * 0.7 + rad[1] * 0.5
+          life = 0.6 + 0.4 * Math.sin(t * 4 + ph[i] * 6)
+        }
+        set(1 + i, x, y, z, (0.12 + 0.05 * (i % 3)) * size * (0.4 + life), 0.4 + life * 0.8, 1, t * 1.5 + i)
+      }
+      aC.needsUpdate = true
+      aI.needsUpdate = true
+    },
+  }
+}

@@ -4,7 +4,7 @@ import { Rng } from '../core/rng'
 import type { ProjectId } from '../data/types'
 import { ALL_COVERS, ALL_ROUTES, ALL_WATER, BIOME_LAYOUT, PLAZA, YARDS, biomeAt, segDist, walkable, type Circle, type CoverDef } from '../game/layout'
 import { Baker, Inst, merge, paintByNormal, part, wmat } from './gfx'
-import { CONNECTORS, X0, X1, Z0, Z1, allPathSegs } from './terrain'
+import { CONNECTORS, X0, X1, Z0, Z1, allPathSegs, type Shadow } from './terrain'
 
 const ALL_P: { projects: ProjectId[] } = { projects: ['boardwalk', 'lanterns', 'ladder', 'hedgeGap', 'porchSwing', 'bigBell'] }
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]
@@ -67,9 +67,9 @@ function leaf(ax: number, ay: number, az: number, d: V3, len: number, wid: numbe
 function grassTuft(c1: string, c2: string, seed: number): THREE.BufferGeometry {
   const r = new Rng(seed)
   const parts: THREE.BufferGeometry[] = []
-  for (let i = 0; i < 5; i++) {
-    const a = r.range(0, 6.28), d = r.range(0, 0.28)
-    parts.push(blade(Math.cos(a) * d, Math.sin(a) * d, r.range(0.8, 1.45), r.range(0.12, 0.2), a + r.range(-0.6, 0.6), r.range(0.1, 0.42), c1, c2, 1.4))
+  for (let i = 0; i < 6; i++) {
+    const a = r.range(0, 6.28), d = r.range(0, 0.3)
+    parts.push(blade(Math.cos(a) * d, Math.sin(a) * d, r.range(0.7, 1.25), r.range(0.26, 0.38), a + r.range(-0.5, 0.5), r.range(0.25, 0.55), c1, c2, 1.4))
   }
   return merge(parts)
 }
@@ -82,8 +82,8 @@ function reedClump(): THREE.BufferGeometry {
     const h = r.range(1.7, 2.3)
     const x = Math.cos(a) * d, z = Math.sin(a) * d
     const lx = Math.cos(a) * 0.12, lz = Math.sin(a) * 0.12
-    parts.push(part(new THREE.CylinderGeometry(0.025, 0.04, h, 3, 1, true), '#3fbf88', { p: [x + lx / 2, h / 2, z + lz / 2], r: [lz * 0.5, 0, -lx * 0.5], top: '#b8f08a', y0: 0.2, y1: h, sway: 2.2 }))
-    if (i % 2 === 0) parts.push(part(new THREE.CylinderGeometry(0.075, 0.075, 0.38, 5, 1, true), '#a0522d', { p: [x + lx, h - 0.28, z + lz], top: '#d0763a', y0: h - 0.5, y1: h - 0.1, sway: 2.2 }))
+    parts.push(part(new THREE.CylinderGeometry(0.03, 0.045, h, 4, 1, true), '#3fbf88', { p: [x + lx / 2, h / 2, z + lz / 2], r: [lz * 0.5, 0, -lx * 0.5], top: '#b8f08a', y0: 0.2, y1: h, sway: 2.2 }))
+    if (i % 2 === 0) parts.push(part(new THREE.SphereGeometry(0.09, 6, 5), '#7a4326', { p: [x + lx, h - 0.28, z + lz], s: [1, 2.5, 1], top: '#b8683a', y0: h - 0.55, y1: h - 0.05, sway: 2.2, smooth: 3.2 }))
   }
   for (let i = 0; i < 3; i++) parts.push(blade(0, 0, r.range(1.2, 1.8), 0.16, (i / 3) * 6.28 + r.range(-0.4, 0.4), r.range(0.3, 0.6), '#1e9c7c', '#8fe8a0', 2.2))
   return merge(parts)
@@ -114,7 +114,7 @@ export function oakGeo(): THREE.BufferGeometry {
   ]
   const blobs: [number, number, number, number][] = [[0, 3.5, 0, 1.55], [-1.0, 3.0, 0.3, 1.2], [1.05, 3.1, -0.2, 1.25], [0.2, 4.3, 0.1, 1.15], [0.1, 3.1, 1.0, 1.1], [-0.2, 3.3, -1.0, 1.1]]
   blobs.forEach(([x, y, z, r], i) =>
-    ps.push(part(new THREE.IcosahedronGeometry(r * 1.06, 0), '#2fa84a', { p: [x, y, z], wob: 0.22, seed: i + 1, top: '#a4ee5c', y0: y - r * 0.7, y1: y + r, sway: 5 })),
+    ps.push(part(new THREE.IcosahedronGeometry(r * 1.06, 1), '#2fa84a', { p: [x, y, z], wob: 0.16, seed: i + 1, top: '#a4ee5c', y0: y - r * 0.7, y1: y + r, sway: 5, smooth: 3.2 })),
   )
   return merge(ps)
 }
@@ -125,7 +125,7 @@ function pineGeo(): THREE.BufferGeometry {
   ]
   const tiers = [[1.9, 2.2, 1.9], [3.1, 1.75, 1.6], [4.3, 1.4, 1.35], [5.4, 1.05, 1.1], [6.4, 0.7, 0.9]]
   tiers.forEach(([y, r, h], i) =>
-    ps.push(part(new THREE.ConeGeometry(r, h, 7, 1, true), i % 2 ? '#2a9a8c' : '#4f6fd0', { p: [0, y + h / 2, 0], wob: 0.12, seed: i, top: i % 2 ? '#8ff0c8' : '#b0a0ff', y0: y, y1: y + h, sway: 7 })),
+    ps.push(part(new THREE.ConeGeometry(r, h, 9, 1, true), i % 2 ? '#2a9a8c' : '#4f6fd0', { p: [0, y + h / 2, 0], wob: 0.1, seed: i, top: i % 2 ? '#8ff0c8' : '#b0a0ff', y0: y, y1: y + h, sway: 7, smooth: 1.4 })),
   )
   ps.push(part(new THREE.TetrahedronGeometry(0.28), '#ffe26b', { p: [0, 7.2, 0] }))
   return merge(ps)
@@ -134,7 +134,7 @@ function pineGeo(): THREE.BufferGeometry {
 function willowGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = [
     part(new THREE.CylinderGeometry(0.3, 0.5, 2.6, 5, 1, true), '#7a5a48', { p: [0, 1.3, 0], r: [0, 0, 0.12], wob: 0.06 }),
-    part(new THREE.IcosahedronGeometry(2.0, 1), '#4fc47a', { p: [0, 3.4, 0], s: [1, 0.62, 1], wob: 0.2, top: '#a8f0a0', y0: 2.8, y1: 4.5, sway: 5 }),
+    part(new THREE.IcosahedronGeometry(2.0, 1), '#4fc47a', { p: [0, 3.4, 0], s: [1, 0.62, 1], wob: 0.14, top: '#a8f0a0', y0: 2.8, y1: 4.5, sway: 5, smooth: 3.2 }),
   ]
   const r = new Rng(21)
   for (let i = 0; i < 16; i++) {
@@ -150,23 +150,24 @@ function bentShrubGeo(): THREE.BufferGeometry {
     part(new THREE.CylinderGeometry(0.1, 0.2, 1.5, 4, 1, true), '#8a4a3a', { p: [0.35, 0.7, 0], r: [0, 0, -0.5], wob: 0.05 }),
   ]
   const bl: [number, number, number, number, string][] = [[1.0, 1.4, 0, 0.7, '#ffb02e'], [1.55, 1.3, 0.2, 0.52, '#ff7f3f'], [0.6, 1.1, -0.25, 0.5, '#ffd04a']]
-  bl.forEach(([x, y, z, r, c], i) => ps.push(part(new THREE.IcosahedronGeometry(r, 0), c, { p: [x, y, z], wob: 0.1, seed: i, top: '#ffe27a', y0: y - r, y1: y + r, sway: 1.8 })))
+  bl.forEach(([x, y, z, r, c], i) => ps.push(part(new THREE.IcosahedronGeometry(r, 1), c, { p: [x, y, z], wob: 0.08, seed: i, top: '#ffe27a', y0: y - r, y1: y + r, sway: 1.8, smooth: 3.2 })))
   return merge(ps)
 }
 
 function bushGeo(): THREE.BufferGeometry {
   const ps: THREE.BufferGeometry[] = []
   const bl: [number, number, number, number][] = [[0, 0.55, 0, 0.8], [-0.6, 0.4, 0.2, 0.58], [0.6, 0.42, -0.1, 0.6]]
-  bl.forEach(([x, y, z, r], i) => ps.push(part(new THREE.IcosahedronGeometry(r, 0), '#2aa05a', { p: [x, y, z], wob: 0.14, seed: i + 3, top: '#9bec62', y0: y - r * 0.6, y1: y + r, sway: 1.4 })))
-  for (const [x, y, z] of [[0.2, 0.95, 0.5], [-0.5, 0.75, 0.55], [0.7, 0.8, 0.3]]) ps.push(part(new THREE.TetrahedronGeometry(0.11), '#ff4d6d', { p: [x, y, z] }))
+  bl.forEach(([x, y, z, r], i) => ps.push(part(new THREE.IcosahedronGeometry(r, 1), '#2aa05a', { p: [x, y, z], wob: 0.1, seed: i + 3, top: '#9bec62', y0: y - r * 0.6, y1: y + r, sway: 1.4, smooth: 3.2 })))
+  for (const [x, y, z] of [[0.2, 0.95, 0.5], [-0.5, 0.75, 0.55], [0.7, 0.8, 0.3]]) ps.push(part(new THREE.SphereGeometry(0.1, 6, 4), '#ff4d6d', { p: [x, y, z], smooth: 3.2 }))
   return merge(ps)
 }
 
 function rockGeo(mossy: boolean, detail: number): THREE.BufferGeometry {
-  const g = part(new THREE.IcosahedronGeometry(1, detail), mossy ? '#a7a3cc' : '#a05f84', { s: [1, 0.82, 0.95], p: [0, 0.35, 0], wob: 0.22, seed: mossy ? 2 : 6, top: mossy ? '#cfcbe8' : '#e8a69c', y0: 0, y1: 1.1 })
+  // mossy stones: warm stone with a brown-green belly; dry (bluffs) rocks: dark slate so they pop off the terracotta ground
+  const g = part(new THREE.IcosahedronGeometry(1, Math.max(1, detail)), mossy ? '#a39a7e' : '#4d5472', { s: [1, 0.82, 0.95], p: [0, 0.35, 0], wob: 0.18, seed: mossy ? 2 : 6, top: mossy ? '#d2c9a2' : '#7b84a8', y0: 0, y1: 1.1, smooth: 1.3 })
   paintByNormal(g, (ny, _y, base) => {
-    if (ny > 0.55) return mossy ? new THREE.Color('#79d85f') : new THREE.Color('#f6c6a8')
-    if (ny < 0.15) return base.multiplyScalar(0.82).lerp(new THREE.Color(mossy ? '#6a58b8' : '#43307a'), mossy ? 0.25 : 0.5)
+    if (ny > 0.55) return mossy ? new THREE.Color('#79d85f') : new THREE.Color('#8e98bd')
+    if (ny < 0.15) return base.multiplyScalar(0.8).lerp(new THREE.Color(mossy ? '#4a5a30' : '#262a3c'), mossy ? 0.4 : 0.5)
     return null
   })
   return g
@@ -234,7 +235,8 @@ function onPathStrip(x: number, z: number, m: number): boolean {
   return false
 }
 
-export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE.Object3D[] {
+/** `shadows` receives one soft contact blob per big prop (painted into the ground texture). */
+export function buildScatter(quality: 'low' | 'high', blockers: Circle[], shadows: Shadow[] = []): THREE.Object3D[] {
   const out: THREE.Object3D[] = []
   const rng = new Rng(4242)
   const dens = quality === 'low' ? 0.55 : 1
@@ -443,6 +445,25 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
       reed.add(x, 0, z, rng.range(0, 6.28), s, s * rng.range(0.9, 1.2), s, tint('#ffffff', 0.08))
     }
   }
+  // signature scatter that anchors each biome's identity near its nest
+  {
+    const N = BIOME_LAYOUT
+    // woods: a fairy ring of big toadstools
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * 6.28 + 0.3 + rng.range(-0.15, 0.15), d = rng.range(5.6, 7.2)
+      const s = rng.range(1.7, 2.6)
+      mushV.add(N.woods.nest.x + Math.cos(a) * d, 0, N.woods.nest.z + Math.sin(a) * d, rng.range(0, 6.28), s, s, s)
+    }
+    // bluffs: little slate cairns (three stacked stones)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * 6.28 + 0.5 + rng.range(-0.2, 0.2), d = rng.range(5.4, 7.4)
+      const cx = N.bluffs.nest.x + Math.cos(a) * d, cz = N.bluffs.nest.z + Math.sin(a) * d
+      const s = rng.range(0.9, 1.25)
+      rockBh.add(cx, 0, cz, rng.range(0, 6.28), 0.62 * s, 0.5 * s, 0.62 * s)
+      rockBl.add(cx, 0.46 * s, cz, rng.range(0, 6.28), 0.44 * s, 0.4 * s, 0.44 * s)
+      rockBl.add(cx, 0.8 * s, cz, rng.range(0, 6.28), 0.28 * s, 0.26 * s, 0.28 * s)
+    }
+  }
   // flowers + clovers: allowed in fields too (not on paths / hide patches)
   const pal: Record<string, string[]> = {
     village: ['#ffffff', '#ffe34d', '#ff8fc0', '#ff5a6e', '#b9a6ff', '#ffffff'],
@@ -472,28 +493,33 @@ export function buildScatter(quality: 'low' | 'high', blockers: Circle[]): THREE
 
   // ---- build meshes
   const add = (m: THREE.Object3D[]) => { out.push(...m) }
-  add(oak.build(oakGeo(), wmat({ sway: 0.07, lift: 0.22 }), 'oaks'))
-  add(pine.build(pineGeo(), wmat({ sway: 0.05, lift: 0.26 }), 'pines'))
-  add(willow.build(willowGeo(), wmat({ sway: 0.14, side: THREE.DoubleSide, lift: 0.22 }), 'willows'))
+  add(oak.build(oakGeo(), wmat({ sway: 0.07, lift: 0.24, rim: 1 }), 'oaks'))
+  add(pine.build(pineGeo(), wmat({ sway: 0.05, lift: 0.28, rim: 1 }), 'pines'))
+  add(willow.build(willowGeo(), wmat({ sway: 0.14, side: THREE.DoubleSide, lift: 0.24, rim: 1 }), 'willows'))
   const plain = new Baker(), glow = new Baker()
-  plain.add(shrub, bentShrubGeo(), 0.08)
-  plain.add(bush, bushGeo(), 0.05)
-  plain.add(rockAh, rockGeo(true, 1))
-  plain.add(rockAl, rockGeo(true, 0))
-  plain.add(rockBh, rockGeo(false, 1))
-  plain.add(rockBl, rockGeo(false, 0))
-  plain.add(stump, stumpGeo())
+  plain.add(shrub, bentShrubGeo(), 0.08, true)
+  plain.add(bush, bushGeo(), 0.05, true)
+  plain.add(rockAh, rockGeo(true, 1), 0, true)
+  plain.add(rockAl, rockGeo(true, 0), 0, true)
+  plain.add(rockBh, rockGeo(false, 1), 0, true)
+  plain.add(rockBl, rockGeo(false, 0), 0, true)
+  plain.add(stump, stumpGeo(), 0, true)
   plain.add(tuft, tuftG, 0.16)
   plain.add(tuftD, tuftGold, 0.16)
   plain.add(reed, reedG, 0.1)
   plain.add(fern, fernG, 0.1)
   plain.add(flower, flowerGeo(), 0.08)
   plain.add(clover, cloverGeo(), 0.06)
-  plain.add(mushR, mushroomGeo('#ff4d4d', '#ff8a5c', '#fff6e0'))
-  glow.add(crystal, crystalGeo())
-  glow.add(mushV, mushroomGeo('#a45bff', '#ff8fe0', '#d6fbff'))
+  plain.add(mushR, mushroomGeo('#ff4d4d', '#ff8a5c', '#fff6e0'), 0, true)
+  glow.add(crystal, crystalGeo(), 0, true)
+  glow.add(mushV, mushroomGeo('#a45bff', '#ff8fe0', '#d6fbff'), 0, true)
   add(plain.build(wmat({ sway: 1, side: THREE.DoubleSide, lift: 0.27, baked: true }), 'plants'))
   add(glow.build(wmat({ sway: 1, side: THREE.DoubleSide, lift: 0.6, baked: true }), 'glowy'))
+  // contact shadows
+  const sc = new THREE.Vector3()
+  const blob = (inst: Inst, r: number) => inst.each((m, _c, x, z) => { sc.setFromMatrixScale(m); shadows.push({ x, z, r: r * Math.max(sc.x, sc.z) }) })
+  blob(oak, 2.3); blob(pine, 2.0); blob(willow, 2.4); blob(bush, 1.25); blob(shrub, 1.2); blob(stump, 1.2)
+  blob(rockAh, 1.25); blob(rockAl, 1.25); blob(rockBh, 1.25); blob(rockBl, 1.25); blob(crystal, 0.9)
   void ALL_ROUTES
   return out
 }

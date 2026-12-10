@@ -186,13 +186,15 @@ function deck(ax: number, az: number, bx: number, bz: number, width: number, o: 
     const ox = nx * width * s, oz = nz * width * s
     ps.push(beam(ax + ox, az + oz, bx + ox, bz + oz, y - 0.14, 0.2, 0.2, '#6f4a3a', { wob: 0.02 }))
   }
+  // dark under-slab: the gaps between planks read as shadow instead of flickering
+  ps.push(beam(ax, az, bx, bz, y - 0.05, width * 0.92, 0.06, '#4a2f3e'))
+  // thick planks, hung slightly over the beams; same yaw and no overlaps (jitter caused z-fighting lines)
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n
     const cx = ax + ux * len * t, cz = az + uz * len * t
-    const w = width + rngS.range(-0.12, 0.1)
-    const col = rngS.chance(0.5) ? A : B
-    const mixed = rngS.chance(0.2) ? '#e8b878' : col
-    ps.push(part(new THREE.BoxGeometry(pw, 0.1, w), mixed, { p: [cx, y, cz], r: [0, ang + rngS.range(-0.03, 0.03), 0], top: lighten(mixed, 0.12), y0: y - 0.05, y1: y + 0.05, wob: 0.015, seed: i }))
+    const w = width + 0.14
+    const col = i % 3 === 1 ? B : A
+    ps.push(part(new THREE.BoxGeometry(pw - 0.03, 0.17, w), col, { p: [cx, y + 0.03, cz], r: [0, ang, 0], top: lighten(col, 0.14), y0: y - 0.05, y1: y + 0.11, wob: 0.01, seed: i }))
   }
   const np = o.posts ?? Math.max(2, Math.round(len / 3.4) + 1)
   for (let i = 0; i < np; i++) {
@@ -252,9 +254,10 @@ function stones(pts: [number, number][]): THREE.BufferGeometry[] {
   const ps: THREE.BufferGeometry[] = []
   pts.forEach(([x, z], i) => {
     const r = rngS.range(0.55, 0.78)
-    ps.push(part(new THREE.CylinderGeometry(r * 0.92, r, 0.28, 8), '#a9a3c8', { p: [x, 0.13, z], wob: 0.05, seed: i, top: '#d6d1ee', y0: 0, y1: 0.3 }))
-    ps.push(part(new THREE.CylinderGeometry(r * 0.7, r * 0.8, 0.06, 7), '#7fd96a', { p: [x + rngS.range(-0.1, 0.1), 0.29, z + rngS.range(-0.1, 0.1)], wob: 0.04, seed: i + 9 }))
-    ps.push(part(new THREE.CylinderGeometry(r * 1.15, r * 1.2, 0.03, 9), '#e9fbff', { p: [x, 0.065, z] }))
+    // warm slate with a moss cap and a crisp foam ring (the old pale lavender disc read as a blur)
+    ps.push(part(new THREE.CylinderGeometry(r * 0.92, r, 0.34, 10), '#8f8a78', { p: [x, 0.15, z], wob: 0.04, seed: i, top: '#c2b894', y0: 0, y1: 0.34, smooth: 1.2 }))
+    ps.push(part(new THREE.CylinderGeometry(r * 0.72, r * 0.82, 0.07, 9), '#6fd35a', { p: [x + rngS.range(-0.08, 0.08), 0.33, z + rngS.range(-0.08, 0.08)], wob: 0.03, seed: i + 9, smooth: 1.2 }))
+    ps.push(part(new THREE.TorusGeometry(r * 1.08, 0.05, 4, 16), '#f4fdff', { p: [x, 0.07, z], r: [Math.PI / 2, 0, 0] }))
   })
   return ps
 }
