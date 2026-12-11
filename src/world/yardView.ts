@@ -15,6 +15,7 @@ import type { Home } from '../systems/home'
 import { wmat } from './gfx'
 import { BULB, buildNestBox, buildYardDecor, canvasTex, dashedTexture, drawGroundRing, haloTexture, matTexture, mergeParts, PEN_R, PenSet, PLAYER_PENS, signTexture, twoLines } from './yardProps'
 import { createYardDecor } from './yardDecor'
+import { gateSpot, GROW_SCALE, growStage, KNOCKS, knockLead, onHomeGround } from './yardMoments'
 import { DECOR_SLOTS } from '../systems/decor'
 import { LANG, SYS } from '../data/text'
 import { rate } from '../ui/format'
@@ -67,8 +68,19 @@ interface Pet {
   recall: number
   /** walking speed override while running a gift errand, 0 = normal */
   run: number
-  gift: { kind: 'flower' | 'coins'; t: number } | null
+  gift: { kind: 'flower' | 'coins' | 'comfort'; t: number } | null
+  /** walk to this spot and stay there until `until` (ctx.time); `at` = when it arrived */
+  go: { x: number; z: number; until: number; why: 'fence' | 'gate' | 'mat' | 'leave'; at?: number } | null
+  /** growth step (yardMoments.growStage), -1 until first synced */
+  stage: number
+  /** bonded pets swap every other coin burst for a heart */
+  alt: boolean
 }
+
+/** creatures closer than this turn their heads to the player, metres */
+const NOTICE_R = 3
+/** away longer than this and the bonded creatures wait at the gate, ms */
+const AWAY_MS = 3_600_000
 
 const MEADOW_MARSH = CREATURES.filter((c) => c.biome === 'meadow' || c.biome === 'marsh')
 
@@ -84,7 +96,7 @@ function makePet(parent: THREE.Object3D, shimmers: ShimmerPool, inst: Pick<Creat
     uid: inst.uid, inst, def, rig, holder, hx, hz, r, tx: sx, tz: sz, wait: rand(0.2, 2.5), yaw: rand(-Math.PI, Math.PI),
     flourishT: rand(2, 9), coinT: rand(0.5, 3), sparkT: rand(2, 5), moodT: 0, bounceT: 0,
     pop: o.instant ? 1 : 0, baseScale: o.scale ?? 1, earn: o.earn, sparkly: inst.mutation === 'golden' || inst.mutation === 'starry', stamp: 0,
-    bonded: false, sleeping: false, zzzT: 0, recall: 0, run: 0, gift: null,
+    bonded: false, sleeping: false, zzzT: 0, recall: 0, run: 0, gift: null, go: null, stage: -1, alt: false,
   }
   holder.scale.setScalar(p.baseScale * (o.instant ? 1 : 0.05))
   holder.rotation.y = p.yaw
@@ -110,11 +122,14 @@ function pickSpot(p: Pet): void {
   p.tz = p.hz
 }
 
-function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
+function updatePet(ctx: Ctx, p: Pet, dt: number, dist = Infinity): void {
   const h = p.holder
+  const pl = ctx.player.pos
   let step = 0
-  // bonded creatures go home and curl up at night; a pat or a gift errand wakes them
-  const sleepy = p.bonded && ctx.day.phase === 'night' && p.moodT <= 0 && !p.gift
+  if (p.go && ctx.time > p.go.until) { p.go = null; p.run = 0; p.recall = 3; p.tx = p.hx; p.tz = p.hz; p.wait = 0 }
+  if (p.go) { p.tx = p.go.x; p.tz = p.go.z }
+  // bonded creatures go home and curl up at night; a pat, a gift errand or a trip to the gate wakes them
+  const sleepy = p.bonded && ctx.day.phase === 'night' && p.moodT <= 0 && !p.gift && !p.go
   if (p.sleeping && !sleepy) { p.sleeping = false; p.rig.setMood('idle'); p.wait = rand(0.3, 1.5) }
   if (sleepy && !p.sleeping && p.wait > 0) p.wait = 0
   if (p.recall > 0) p.recall -= dt
@@ -124,7 +139,16 @@ function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
     const dz = p.tz - h.position.z
     const d = Math.hypot(dx, dz)
     if (d < 0.06) {
-      if (sleepy) {
+      if (p.go) {
+        p.wait = 0.2
+        if (p.go.at === undefined) {
+          p.go.at = ctx.time
+          if (p.go.why === 'gate' || p.go.why === 'mat') {
+            p.yaw = Math.atan2(h.position.x - pl.x, h.position.z - pl.z)
+            ctx.fx.burst('hearts', tmp.set(h.position.x, 1.1 * p.baseScale, h.position.z), 2)
+          }
+        }
+      } else if (sleepy) {
         p.sleeping = true
         p.rig.setMood('sleep')
         p.wait = 1e9
@@ -146,6 +170,9 @@ function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
     }
   }
   h.rotation.y = p.yaw
+  // close by: the head follows the player (not over the shoulder)
+  const look = dist < NOTICE_R && !p.sleeping ? angDiff(p.yaw, Math.atan2(h.position.x - pl.x, h.position.z - pl.z)) : 0
+  p.rig.look(Math.abs(look) < 2 ? look : 0)
 
   // spawn pop (squash and stretch) then settle
   if (p.pop < 1) {
@@ -153,14 +180,14 @@ function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
     const t = p.pop
     const s = 1 + Math.sin(t * Math.PI * 2.5) * 0.25 * (1 - t)
     h.scale.set(p.baseScale * t * (2 - s) ** 0.5, p.baseScale * t * s, p.baseScale * t * (2 - s) ** 0.5)
-  }
+  } else if (h.scale.x !== p.baseScale) h.scale.setScalar(Math.abs(p.baseScale - h.scale.x) < 0.002 ? p.baseScale : h.scale.x + (p.baseScale - h.scale.x) * Math.min(1, dt * 3))
   if (p.bounceT > 0) {
     p.bounceT = Math.max(0, p.bounceT - dt)
     h.position.y = Math.sin((1 - p.bounceT / 0.55) * Math.PI) * 0.4
   } else h.position.y = 0
 
   if (p.moodT > 0 && (p.moodT -= dt) <= 0) p.rig.setMood('idle')
-  if (p.sleeping && playerNear && (p.zzzT -= dt) <= 0) {
+  if (p.sleeping && dist < 16 && (p.zzzT -= dt) <= 0) {
     p.zzzT = 1.7
     ctx.fx.burst('zzz', tmp.set(h.position.x, 0.8 * p.baseScale, h.position.z), 1)
   }
@@ -170,8 +197,9 @@ function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
   }
   if (p.earn && (p.coinT -= dt) <= 0) {
     p.coinT = rand(2.6, 3.4)
-    const n = Math.max(1, Math.min(5, Math.round(1 + Math.log10(p.def.income) * 1.3)))
-    ctx.fx.burst('coins', tmp.set(h.position.x, 0.9, h.position.z), n)
+    // bonded: every other burst is a heart, so the yard reads as home and not a till (income is unchanged)
+    if (p.bonded && (p.alt = !p.alt)) ctx.fx.burst('hearts', tmp.set(h.position.x, 0.9 * p.baseScale, h.position.z), 1)
+    else ctx.fx.burst('coins', tmp.set(h.position.x, 0.9, h.position.z), Math.max(1, Math.min(5, Math.round(1 + Math.log10(p.def.income) * 1.3))))
   }
   if (p.sparkly && (p.sparkT -= dt) <= 0) {
     p.sparkT = rand(3, 6)
@@ -184,7 +212,9 @@ function updatePet(ctx: Ctx, p: Pet, dt: number, playerNear = true): void {
 
 interface Shell { mesh: THREE.Mesh; vel: THREE.Vector3; spin: number; rest: number }
 interface Ceremony {
+  /** seconds since the wobbles began; negative while a hidden egg is still knocking */
   t: number
+  knocks: number
   cracked: boolean
   pop: Pet | null
   shells: Shell[]
@@ -266,7 +296,7 @@ const fmt = (s: number) => (s < 60 ? secFmt.format(s) : `${Math.floor(s / 60)}:$
 
 // ---------------------------------------------------------------- the view
 
-export function createYardView(ctx: Ctx, home: Home): System {
+export function createYardView(ctx: Ctx, home: Home): System & { welcome(seconds: number): void } {
   const root = new THREE.Group()
   root.name = 'yards'
   ctx.scene.add(root)
@@ -556,17 +586,36 @@ export function createYardView(ctx: Ctx, home: Home): System {
   // porch: a strip just inside the fence, in front of the west cottage's east-facing door (door at about x -11, z 30)
   const porchSpot = (i: number) => ({ x: -9.5 + Math.floor(i / 6) * 1.1, z: 27.4 + (i % 6) * 1.0 })
 
-  const syncPets = (list: CreatureInstance[], porch: boolean) => {
+  let grewToast = false
+  /** a growth step the player has not seen yet: a puff and a small toast (seen steps live in counters['grow:<uid>']) */
+  const grew = (p: Pet, c: CreatureInstance, st: number) => {
+    const key = `grow:${c.uid}`
+    const seen = state.counters[key]
+    if (seen !== undefined && st <= seen) return
+    state.counters[key] = st
+    // pets from before growth existed, and fresh hatchlings, start at their current step without a fuss
+    if (seen === undefined) return
+    const at = tmp.set(p.holder.position.x, 0.4, p.holder.position.z)
+    ctx.fx.burst('dust', at, 6)
+    ctx.fx.burst('sparkle', at.setY(0.9 * p.baseScale), 4)
+    if (grewToast) return
+    grewToast = true
+    ctx.events.emit('toast', { text: SYS.yardMoments.grew(c.nick ?? p.def.name, st), tone: 'good' })
+  }
+
+  const syncPets = (list: CreatureInstance[], porch: boolean, now: number) => {
     for (let i = 0; i < list.length; i++) {
       const c = list[i]
       const def = CREATURE_BY_ID[c.defId]
       if (!def) continue
       const sp = porch ? porchSpot(i) : penSpot(i)
+      const st = growStage(c.bond ?? 0, c.bornAt, now)
+      const scale = (porch ? 0.85 : 1) * GROW_SCALE[st]
       let p = pets.get(c.uid)
       if (!p) {
         const from = pending.length ? pending.shift()! : null
         p = makePet(root, shimmers, c, def, sp.x, sp.z, porch ? 0.25 : WANDER_R, {
-          earn: !porch, instant: firstSync || !!from, sx: from?.x, sz: from?.z, scale: porch ? 0.85 : 1,
+          earn: !porch, instant: firstSync || !!from, sx: from?.x, sz: from?.z, scale,
         })
         if (!firstSync) ctx.fx.burst('sparkle', tmp.set(p.holder.position.x, 0.6, p.holder.position.z), 8)
         if (porch) p.yaw = 0.35
@@ -582,6 +631,9 @@ export function createYardView(ctx: Ctx, home: Home): System {
       p.stamp = frame
       p.nick = c.nick
       p.inst = c
+      p.earn = !porch
+      p.baseScale = scale
+      if (st !== p.stage) { grew(p, c, st); p.stage = st }
       p.bonded = !porch && bondLevel(c.bond ?? 0) >= BOND_FREE
       p.r = porch ? 0.25 : p.bonded ? TETHER_R : WANDER_R
     }
@@ -698,7 +750,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const shells: Shell[] = []
     const tier = tierOf(egg)
     const tint = tier === 4 ? PRISM_TINT : egg.mutation === 'golden' ? '#ffd23f' : TINTS[egg.rarity] ?? TINTS.common
-    const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, tier, tint, skip: false, focus: new THREE.Vector3(slot.x, 0, slot.z), glow: 0, burst2: false, crack: () => {}, cleanup: () => {} }
+    // an egg that hid on the way home knocks twice first: the ceremony clock starts below zero
+    const cer: Ceremony = { t: -knockLead(egg), knocks: 0, cracked: false, pop: null, shells, egg, tier, tint, skip: false, focus: new THREE.Vector3(slot.x, 0, slot.z), glow: 0, burst2: false, crack: () => {}, cleanup: () => {} }
     slot.cer = cer
     // prism: the shell shows its colours at last, the column rises, and any tap / key jumps to the reveal
     const onSkip = (e: Event) => { if (!(e instanceof KeyboardEvent && e.repeat) && cer.t > PRISM_SKIP_AFTER) cer.skip = true }
@@ -752,7 +805,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
         doFlash(slot.x, 0.9, slot.z, tint, tier === 4 ? 0.8 : 0.45, 3, tier === 4 ? 30 : 20)
       }
       if (tier === 4) ctx.fx.burst('stars', tmp.set(slot.x, 1.2, slot.z), 14)
-      if (def) cer.pop = makePet(root, shimmers, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z })
+      if (def) cer.pop = makePet(root, shimmers, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z, scale: GROW_SCALE[0] })
       if (cer.pop) {
         cer.pop.rig.setMood('happy')
         cer.pop.wait = 99
@@ -787,10 +840,20 @@ export function createYardView(ctx: Ctx, home: Home): System {
     ctx.cam.focus(cer.focus, 0.6)
     ctx.cam.dolly(0.25)
     const pre = cer.tier === 4 ? PRISM_PRE : PRE
-    if (cer.tier === 4) prismK = prismGlow(cer.t)
+    if (cer.tier === 4) prismK = prismGlow(Math.max(0, cer.t))
     if (!cer.cracked) {
       if (cer.t >= pre) cer.crack()
-      else if (slot.egg) {
+      else if (slot.egg && cer.t < 0) {
+        // two soft knocks from inside: a small jolt and a puff each
+        const s = cer.t + knockLead(cer.egg)
+        if (cer.knocks < KNOCKS.length && s >= KNOCKS[cer.knocks]) { cer.knocks++; ctx.fx.burst('dust', tmp.set(slot.x, 0.35, slot.z), 3) }
+        const w = cer.knocks ? (s - KNOCKS[cer.knocks - 1]) / 0.14 : 1
+        const j = w < 1 ? Math.sin(w * Math.PI) : 0
+        slot.egg.position.y = 0.48 + j * 0.035
+        slot.egg.rotation.z = j * 0.06 * (cer.knocks % 2 ? 1 : -1)
+        slot.egg.rotation.x = 0
+        slot.egg.scale.set(1 + j * 0.03, 1 - j * 0.04, 1 + j * 0.03)
+      } else if (slot.egg) {
         const k = cer.t / pre
         // the four wobbles stretch over a longer build-up
         const wt = cer.t * (PRE / pre)
@@ -844,7 +907,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
       } else if (u < 0.45) { const k = u / 0.45; y = Math.sin(k * Math.PI) * 1.0; sy = 1 + 0.3 * Math.sin(k * Math.PI) }
       else sy = 1 - 0.3 * Math.sin(Math.min(1, (u - 0.45) / 0.15) * Math.PI)
       p.holder.position.y = y
-      p.holder.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy))
+      p.holder.scale.set(p.baseScale / Math.sqrt(sy), p.baseScale * sy, p.baseScale / Math.sqrt(sy))
       p.holder.rotation.y = Math.sin(u * 8) * 0.35
       p.rig.update(dt, 0)
     }
@@ -996,6 +1059,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
   let giftPet: Pet | null = null
   let giftCd = 0
   let wasIn: boolean | null = null
+  let wasHome: boolean | null = null
   const endGift = (p: Pet) => {
     p.gift = null
     p.run = 0
@@ -1007,13 +1071,50 @@ export function createYardView(ctx: Ctx, home: Home): System {
     flower.removeFromParent()
     giftPet = null
   }
+  const happy = (p: Pet, hearts: number) => {
+    p.rig.setMood('happy')
+    p.moodT = 2.4
+    p.bounceT = 0.55
+    ctx.fx.burst('hearts', tmp.set(p.holder.position.x, 1.1 * p.baseScale, p.holder.position.z), hearts)
+  }
+  const sendTo = (p: Pet, x: number, z: number, secs: number, why: NonNullable<Pet['go']>['why']) => {
+    p.go = { x, z, until: ctx.time + secs, why }
+    p.wait = 0
+    p.run = why === 'leave' ? 1.3 : why === 'fence' ? 2.2 : why === 'mat' ? 3 : 0
+  }
+  const free = (p: Pet) => p.stamp === frame && !p.gift && !p.go
+  /** lost an egg to a guardian or a rival since the last bank: the next empty-handed walk home gets a lean */
+  let rough = false
+  /** back after a long time away: the bonded ones meet you at the gate the first time you are in the yard */
+  let gatherArmed = false
+  const gather = () => {
+    const list = [...pets.values()].filter((p) => p.bonded && free(p)).slice(0, 6)
+    list.forEach((p, i) => { const sp = gateSpot(Y.mat, i, list.length); sendTo(p, sp.x, sp.z, 7, 'gate') })
+  }
   const updateGifts = (dt: number) => {
     const pp = ctx.player.pos
     const inside = insideYard('player', pp.x, pp.z)
     giftCd -= dt
     if (wasIn === null) wasIn = inside
-    if (inside && !wasIn && giftCd <= 0 && !giftPet && !ctx.photo.on && state.tutorial < 0) {
-      const pool = [...pets.values()].filter((p) => p.bonded && !p.sleeping && !p.gift && p.stamp === frame && p.moodT <= 0)
+    const calm = !ctx.photo.on && state.tutorial < 0
+    if (gatherArmed && inside && calm) { gatherArmed = false; gather() }
+    // bond 5: they come and wait at the mat for the egg, cued at the foot of the path so they get there first
+    const onPath = onHomeGround(pp.x, pp.z)
+    if (wasHome === null) wasHome = onPath
+    if (onPath && !wasHome && calm && ctx.player.carrying) {
+      const list = [...pets.values()].filter((p) => p.earn && free(p) && bondLevel(p.inst.bond ?? 0) >= 5)
+      list.forEach((p, i) => { const sp = gateSpot(Y.mat, i, list.length); sendTo(p, sp.x, sp.z, 30, 'mat') })
+    }
+    wasHome = onPath
+    const back = inside && !wasIn && calm && !ctx.player.carrying
+    if (back && rough && !giftPet) {
+      rough = false
+      const buddy = state.buddy ? pets.get(state.buddy) : undefined
+      const pool = buddy && free(buddy) ? [buddy] : [...pets.values()].filter((p) => p.bonded && free(p))
+      const p = pool[Math.floor(Math.random() * pool.length)]
+      if (p) { p.gift = { kind: 'comfort', t: 0 }; p.run = 3.4; giftPet = p }
+    } else if (back && giftCd <= 0 && !giftPet) {
+      const pool = [...pets.values()].filter((p) => p.bonded && !p.sleeping && free(p) && p.moodT <= 0)
       if (pool.length) {
         const p = pool[Math.floor(Math.random() * pool.length)]
         p.gift = { kind: Math.random() < 0.5 ? 'flower' : 'coins', t: 0 }
@@ -1030,15 +1131,26 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const dx = pp.x - p.holder.position.x
     const dz = pp.z - p.holder.position.z
     const d = Math.hypot(dx, dz)
-    if (d > 1.3) {
-      p.tx = pp.x - (dx / d) * 1.0
-      p.tz = pp.z - (dz / d) * 1.0
+    const comfort = p.gift.kind === 'comfort'
+    if (d > (comfort ? 0.95 : 1.3)) {
+      p.tx = pp.x - (dx / d) * (comfort ? 0.7 : 1.0)
+      p.tz = pp.z - (dz / d) * (comfort ? 0.7 : 1.0)
       p.wait = 0
+      return
+    }
+    const at = tmp.set(p.holder.position.x, 1.1 * p.baseScale, p.holder.position.z)
+    if (comfort) {
+      // a lean against the keeper's leg for a second, nothing said
+      p.yaw = Math.atan2(-dx, -dz)
+      p.rig.flourish('lean')
+      ctx.fx.burst('hearts', at, 2)
+      endGift(p)
+      p.wait = 1.6
       return
     }
     // delivery: a hop, hearts, then the gift
     const name = p.nick ?? p.def.name
-    const at = tmp.set(p.holder.position.x, 1.1 * p.baseScale, p.holder.position.z)
+    home.bondGift(p.uid)
     if (p.gift.kind === 'coins') {
       const inst = state.pens.find((c) => c.uid === p.uid)
       const n = Math.max(1, Math.round((inst ? home.heldCap(inst) : 30) * (0.01 + Math.random() * 0.04)))
@@ -1054,6 +1166,92 @@ export function createYardView(ctx: Ctx, home: Home): System {
     endGift(p)
     p.wait = 1.8
   }
+
+  // ---- memory moments: noticing the bank, bond level-ups, the walk to the gate on retirement
+  /** the egg is home: whoever waited at the mat cheers, and the one or two nearest the mat hop to their fence */
+  const cheer = () => {
+    const m = Y.mat
+    const near: Pet[] = []
+    for (const p of pets.values()) {
+      if (p.stamp !== frame || p.gift || !p.earn) continue
+      if (p.go?.why === 'mat') { happy(p, 4); p.go.until = ctx.time + 1.2 } else if (!p.go) near.push(p)
+    }
+    near.sort((a, b) => Math.hypot(a.holder.position.x - m.x, a.holder.position.z - m.z) - Math.hypot(b.holder.position.x - m.x, b.holder.position.z - m.z))
+    for (const p of near.slice(0, 2)) {
+      const a = Math.atan2(m.z - p.hz, m.x - p.hx)
+      sendTo(p, p.hx + Math.cos(a) * PEN_R * 0.8, p.hz + Math.sin(a) * PEN_R * 0.8, 2.6, 'fence')
+      happy(p, 3)
+    }
+  }
+  const ups: { uid: string; level: number; t: number }[] = []
+  const levelUp = (uid: string, level: number) => {
+    const c = state.pens.find((x) => x.uid === uid) ?? state.porch.find((x) => x.uid === uid)
+    const def = c && CREATURE_BY_ID[c.defId]
+    if (!c || !def) return
+    const p = pets.get(uid)
+    if (p) {
+      // a ring of hearts and the creature's own flourish
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2
+        ctx.fx.burst('hearts', tmp.set(p.holder.position.x + Math.cos(a) * 0.9, 0.7 * p.baseScale, p.holder.position.z + Math.sin(a) * 0.9), 1)
+      }
+      happy(p, 2)
+      p.rig.flourish(def.idle)
+    }
+    const M = SYS.yardMoments
+    const name = c.nick ?? def.name
+    ctx.events.emit('toast', { text: level >= 5 ? M.five(name) : (M.bond[def.id] ?? M.bondAny)(name), tone: 'good' })
+  }
+  const leaving: { p: Pet; waved: boolean }[] = []
+  const walkOff = (uid: string) => {
+    const p = pets.get(uid)
+    if (!p) return
+    if (giftPet === p) endGift(p)
+    pets.delete(uid)
+    dropTag(uid)
+    if (p.sleeping) { p.sleeping = false; p.rig.setMood('idle') }
+    // the gate is the gap in the north fence, just past the mat
+    sendTo(p, Y.mat.x, Y.rect.z - Y.rect.d / 2 + 0.3, Infinity, 'leave')
+    leaving.push({ p, waved: false })
+  }
+  const updateLeaving = () => {
+    for (let i = leaving.length - 1; i >= 0; i--) {
+      const l = leaving[i]
+      const p = l.p
+      const at = p.go?.at
+      if (at !== undefined) {
+        if (!l.waved) {
+          // turn back to the yard, one hop and its flourish
+          l.waved = true
+          p.yaw = Math.atan2(p.holder.position.x - Y.rect.x, p.holder.position.z - Y.rect.z)
+          p.bounceT = 0.55
+          p.rig.setMood('happy')
+          p.rig.flourish(p.def.idle)
+          ctx.fx.burst('hearts', tmp.set(p.holder.position.x, 1.1 * p.baseScale, p.holder.position.z), 2)
+        }
+        const f = 1 - (ctx.time - at - 1.7) / 0.8
+        if (f <= 0) {
+          ctx.fx.burst('sparkle', tmp.set(p.holder.position.x, 0.6 * p.baseScale, p.holder.position.z), 6)
+          drop(p)
+          leaving.splice(i, 1)
+          continue
+        }
+        if (f < 1) p.holder.scale.setScalar(p.baseScale * f)
+      }
+      putShadow(p)
+    }
+  }
+  ctx.events.on('guardian:catch', (e) => { if (e.target === 'player') rough = true })
+  ctx.events.on('keeper:tag', (e) => { if (e.target === 'player' && e.by !== 'player') rough = true })
+  ctx.events.on('egg:bank', (e) => { if (e.who === 'player') { rough = false; cheer() } })
+  // after the pat's own hop, so the two do not land on the same frame
+  ctx.events.on('bond:up', (e) => ups.push({ ...e, t: 0.45 }))
+  ctx.events.on('goodbye', (e) => {
+    delete state.counters[`grow:${e.uid}`]
+    if (e.how === 'sanctuary') walkOff(e.uid)
+  })
+  // back from the background: the save on hiding stamped lastSeen
+  ctx.events.on('pause', (e) => { if (!e.paused && Date.now() - state.lastSeen > AWAY_MS) gatherArmed = true })
 
   // ---- per frame
   const slotUpdate = (s: Slot, dt: number, now: number, owned: boolean) => {
@@ -1133,8 +1331,11 @@ export function createYardView(ctx: Ctx, home: Home): System {
   }
 
   return {
+    /** a cold start after time away (Game calls this with the offline report's seconds) */
+    welcome(seconds: number) { if (seconds * 1000 > AWAY_MS) gatherArmed = true },
     update(dt) {
       frame++
+      grewToast = false
       const now = Date.now()
       const t = ctx.time
 
@@ -1172,8 +1373,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       // creatures
       // the buddy is out on the run with the player: don't draw it twice
       const out = state.buddy && !insideYard('player', ctx.player.pos.x, ctx.player.pos.z) ? state.buddy : null
-      syncPets(out ? state.pens.filter((c) => c.uid !== out) : state.pens, false)
-      syncPets(state.porch, true)
+      syncPets(out ? state.pens.filter((c) => c.uid !== out) : state.pens, false, now)
+      syncPets(state.porch, true, now)
       for (const [uid, p] of pets) {
         if (p.stamp === frame) continue
         drop(p)
@@ -1184,9 +1385,12 @@ export function createYardView(ctx: Ctx, home: Home): System {
       sign.visible = state.porch.length > 0
       if (frame % 15 === 1) AVOID = state.decor.placed.length ? incAvoid.concat(state.decor.placed.flatMap((d) => (DECOR_SLOTS[d.slot] ? [{ ...DECOR_SLOTS[d.slot], r: 1 }] : []))) : incAvoid
       updateGifts(dt)
-      for (const p of pets.values()) updatePet(ctx, p, dt, Math.hypot(ctx.player.pos.x - p.holder.position.x, ctx.player.pos.z - p.holder.position.z) < 16)
+      for (let i = ups.length - 1; i >= 0; i--) if ((ups[i].t -= dt) <= 0) { levelUp(ups[i].uid, ups[i].level); ups.splice(i, 1) }
+      for (const p of pets.values()) updatePet(ctx, p, dt, Math.hypot(ctx.player.pos.x - p.holder.position.x, ctx.player.pos.z - p.holder.position.z))
+      for (const l of leaving) updatePet(ctx, l.p, dt)
       shadows.count = 0
       for (const p of pets.values()) putShadow(p)
+      updateLeaving()
       for (const [x, z, r] of decor.shadows()) {
         if (shadows.count >= SH_MAX) break
         sm.makeScale(r * 1.1, 1, r)

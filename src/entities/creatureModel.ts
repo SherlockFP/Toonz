@@ -17,6 +17,8 @@ export interface CreatureRig {
   setMood(m: Mood): void
   /** one-shot idle flourish matching CreatureDef.idle */
   flourish(kind: string): void
+  /** turn the head by this yaw from the body (radians, clamped to +-1), eased; 0 looks straight ahead */
+  look(yaw: number): void
   /** frees the skeleton texture and any pooled shimmer slot; call when the creature is removed for good */
   dispose(): void
 }
@@ -854,6 +856,8 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   let fl: { kind: string; t: number } | null = null
   const FL_DUR = 1.9
   let idleIn = 2 + R() * 6
+  let lookT = 0
+  let lookV = 0
 
   const setMood = (m: Mood) => {
     mood = m
@@ -879,6 +883,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     st.wide += (tg.wide - st.wide) * k
     st.open += (tg.open - st.open) * k
     st.slow += (tg.slow - st.slow) * k
+    lookV += (lookT - lookV) * (1 - Math.exp(-dt * 5))
 
     const moving = speed > 0.2 && mood !== 'sleep'
     am += ((moving ? Math.min(1, speed / 4.5) : 0) - am) * (1 - Math.exp(-dt * 8))
@@ -983,7 +988,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     if (legA) { legA.position.set(0, lAy + f.tap, lAz); legA.scale.set(1, legSq, 1) }
     if (legB) { legB.position.set(0, lBy, lBz); legB.scale.set(1, legSq, 1) }
 
-    headG.rotation.set(faceUp + st.hp + f.hp + hpM + Math.sin(t * 1.3) * 0.025, st.hy + f.hy + hyM, st.hr + f.hr + hrM)
+    headG.rotation.set(faceUp + st.hp + f.hp + hpM + Math.sin(t * 1.3) * 0.025, st.hy + f.hy + hyM + lookV, st.hr + f.hr + hrM)
     if (eyesG) {
       const w = st.wide
       eyesG.scale.set(w, baseEyeY * w * clamp(st.open * (1 - blink * 0.92), 0.06, 1.3), w)
@@ -1033,6 +1038,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
     update,
     setMood,
     flourish(kind: string) { fl = { kind, t: 0 } },
+    look(yaw: number) { lookT = clamp(yaw, -1, 1) },
     dispose() {
       shimmer?.dispose()
       skinned.skeleton.dispose()

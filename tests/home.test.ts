@@ -233,17 +233,17 @@ describe('first egg', () => {
 })
 
 describe('pat and retire', () => {
-  it('pat adds bond with a 2.5 s cooldown and flags level ups', () => {
+  it('pat adds bond with a 2.5 s cooldown and flags level ups (first pat of the day +5, then +1)', () => {
     const { home, state, log } = setup()
-    state.pens.push(mk('buttonback', 'plain', 2, 'u'))
-    home.pat('u')
-    expect(state.pens[0].bond).toBe(3)
+    state.pens.push(mk('buttonback', 'plain', 0, 'u'))
+    home.pat('u', T0)
+    expect(state.pens[0].bond).toBe(5)
     expect(log.find((l) => l.type === 'creature:pat')!.payload.bondLevelUp).toBe(true)
-    home.pat('u')
-    expect(state.pens[0].bond).toBe(3)
+    home.pat('u', T0)
+    expect(state.pens[0].bond).toBe(5)
     home.tick(2.6, T0)
-    home.pat('u')
-    expect(state.pens[0].bond).toBe(4)
+    home.pat('u', T0)
+    expect(state.pens[0].bond).toBe(6)
     expect(log.filter((l) => l.type === 'creature:pat')[1].payload.bondLevelUp).toBe(false)
     expect(state.stats.pats).toBe(2)
     home.pat('missing')

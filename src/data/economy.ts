@@ -27,6 +27,12 @@ export const BASE = {
   cleanRunBonus: 0.5,
   retireIncomeSeconds: 30,
   bondPerPat: 1,
+  /** first pat of the local day, per creature; bond only ever grows */
+  bondFirstPat: 5,
+  /** banking an egg with this creature as your buddy */
+  bondBank: 2,
+  /** accepting its gift in the yard */
+  bondGift: 2,
   /** points needed for bond level 1..5 */
   bondLevels: [3, 8, 16, 30, 50],
   bondIncomePerLevel: 0.05,

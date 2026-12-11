@@ -216,7 +216,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
     else {
       // backgrounded on a phone: credit the time away like a cold start would
       const r = home.applyOffline(Date.now())
-      if (r.seconds > 60) ui.welcomeBack(r)
+      if (r.seconds >= 600) ui.welcomeBack(r)
     }
   }
   document.addEventListener('visibilitychange', () => {
@@ -256,7 +256,8 @@ export async function startGame(root: HTMLElement): Promise<void> {
   offline.seconds += idle.seconds
   offline.coins += idle.coins
   offline.readyEggs = idle.readyEggs
-  if (offline.seconds > 60) ui.welcomeBack(offline)
+  if (offline.seconds >= 600) ui.welcomeBack(offline)
+  yard.welcome(offline.seconds)
 
   let last = performance.now()
   let autosave = 0

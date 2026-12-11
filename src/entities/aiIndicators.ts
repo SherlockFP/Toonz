@@ -268,6 +268,7 @@ export function createIndicator(height: number, size: number): Indicator {
         talk.sprite.position.y = y
         if (sayT <= 0) talk.sprite.visible = false
       }
+      icon.sprite.visible = kind !== 'none' && sayT <= 0 // the line is the payload; the icon would sit on it
     },
   }
 }

@@ -22,6 +22,9 @@ exploitative parts (pay-to-win speed, AFK treadmill, permanent base theft, rewar
 ## Core run (60–90 s)
 - Leave your yard → village plaza → biome fork (checkpoint) → choose route → nest clearing.
 - Guardian states: `nap` (can't see; "zzz"), `patrol`, `notice` (0.75 s wind-up, "?" meter fills, sound tell),
+  `startled` (a grab within 3.5 m of the nest and either within 3.5 m of the guardian or while it already watches you:
+  a 0.75 s (slow guardians) or 1.2 s (fast) double-take, no catching; the notice sting plays as the chase starts.
+  Reeds start about 8.5-28 m from the nests, so they do not save a close grab),
   `chase` (only if you carry one of *its* eggs; otherwise it just shoos you away), `search` (lost you: "something's missing…"),
   `return`. Leash radius around its nest.
 - Caught while carrying → bonk, egg rolls back to its nest, you respawn at the biome fork (not home).
@@ -120,3 +123,8 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
   ceremony) because x25 would skip biome gates; nest rolls seeded from the save (no reload farming). Egg Stand sells two named Book-gap eggs, stock
   refilled by wild banks (no clock, no lottery); bought eggs never count toward gates. Rankings board rejected (rewards grinding) in favour of Rival
   Time Trials with a fixed loadout. Second egg teaches the reeds/berry escape.
+- 2026-12-11 — Emotion audit (4 lenses incl. a headless play, + Codex): fun ~20 min, carried by the writing; creatures felt like income tokens,
+  the world forgot its own story, first heists rarely became chases. Wave D = memory: run origin + per-individual trait on every creature,
+  startled double-take before a chase (0.75 s slow / 1.2 s fast guardians; sleepers sleep through a quiet grab), pets notice/cheer/comfort/grow,
+  bond by time together (no decay), named goodbyes + Sanctuary album (Migration now really keeps buddy history), rival arc memory, Wren payoff.
+  Rejected: bond decay, 'misses you' pushes, size rolls that add income.

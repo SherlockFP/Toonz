@@ -1,11 +1,12 @@
 // Egg system: nests that refill, carrying, tagging, loose eggs rolling home, banking, runaway golden eggs.
 import { FEATHER, QUIRK, UNSEEN, unseenBonus } from './home'
 import * as THREE from 'three'
+import type { Events, GameEvents } from '../core/events'
 import { Rng, uid } from '../core/rng'
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { MOVE } from '../data/economy'
 import { RIVAL_INFO, RIVAL_STORY, SYS } from '../data/text'
-import type { BiomeId, DayPhase, EggData, MutationId, Rarity, RivalId } from '../data/types'
+import type { BiomeId, DayPhase, EggData, MutationId, Origin, Rarity, RivalId } from '../data/types'
 import { BIOMES } from '../data/types'
 import { buildEgg } from '../entities/eggModel'
 import { createJuice } from '../render/fx'
@@ -139,6 +140,41 @@ export function seededNestEgg(s: GameState, biome: BiomeId, n: number, phase: Da
   return nestEgg(nestRng(s.created, biome, n), s, biome, DAY_PHASES[v >> 1]?.phase ?? phase, (v & 1) === 1, true)
 }
 
+// ---------------------------------------------------------------- the player's run, remembered
+
+/**
+ * Watches the player's run from grab to bank and writes it onto the banked egg as egg.origin (Home copies it to the creature at hatch).
+ * Picking a tag-dropped egg up again is the same run; a guardian catch, or the egg rolling home to its nest, ends it.
+ */
+export function trackRun(events: Events<GameEvents>, now: () => { phase: DayPhase; day: number; hidden: boolean }): void {
+  let run: (Omit<Origin, 'clean'> & { eggId: string; carrying: boolean }) | null = null
+  events.on('egg:grab', ({ who, egg }) => {
+    if (who !== 'player') return
+    if (run?.eggId === egg.id) run.carrying = true
+    else {
+      const n = now()
+      run = { eggId: egg.id, biome: egg.biome, phase: n.phase, day: n.day, chased: false, berry: false, hid: n.hidden, carrying: true }
+    }
+  })
+  events.on('egg:drop', ({ who, reason }) => {
+    if (who !== 'player' || !run) return
+    if (reason === 'caught') run = null
+    else run.carrying = false
+  })
+  events.on('egg:returned', ({ egg }) => { if (run?.eggId === egg.id) run = null })
+  events.on('guardian:chase', ({ target }) => { if (target === 'player' && run?.carrying) run.chased = true })
+  events.on('berry:throw', () => { if (run?.carrying) run.berry = true })
+  events.on('player:hidden', ({ hidden }) => { if (hidden && run?.carrying) run.hid = true })
+  events.on('keeper:tag', ({ by, target }) => { if (target === 'player' && by !== 'player' && run) run.tagged = by })
+  events.on('egg:bank', ({ who, egg, clean }) => {
+    if (who !== 'player' || !run || run.eggId !== egg.id) return
+    const o: Origin = { biome: run.biome, phase: run.phase, day: run.day, clean, chased: run.chased, berry: run.berry, hid: run.hid }
+    if (run.tagged) o.tagged = run.tagged
+    egg.origin = o
+    run = null
+  })
+}
+
 // ---------------------------------------------------------------- runtime
 
 const RUNAWAY_LIFE = 75
@@ -195,6 +231,9 @@ function ribbonDecor(colour: number): THREE.Group {
 
 export function createEggSystem(ctx: Ctx): EggSystem {
   const { scene, events, rng } = ctx
+  // ctx.time is wall clock since the save began (wrapped), so origin days count dawns lived through in play instead
+  events.on('day:phase', ({ phase }) => { if (phase === 'dawn') ctx.state.counters.playDays = (ctx.state.counters.playDays ?? 0) + 1 })
+  trackRun(events, () => ({ phase: ctx.day.phase, day: ctx.state.counters.playDays ?? 0, hidden: ctx.player.hidden }))
   const recs = new Map<string, Rec>()
   const loose: LooseEgg[] = []
   const nests: NestRt[] = BIOMES.map((b) => {

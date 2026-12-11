@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { GUARDIANS } from '../src/data/creatures'
-import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
+import { angleDiff, effectiveRange, forward, inCone, napScale, noticeRate, STARTLE, startles, startleSeconds, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
 import * as THREE from 'three'
+import { SYS as EN } from '../src/data/text.en'
+import { SYS as TR } from '../src/data/text.tr'
 import { dareReady, inView, rivalMayTag } from '../src/entities/rival'
 import { buildKeeper, KEEPER_STYLES } from '../src/entities/keeperModel'
 
@@ -68,6 +70,34 @@ describe('naps', () => {
   it('nocturnal naps more by day than at night', () => {
     expect(napScale(nocturnal, 'day').every).toBeLessThan(napScale(nocturnal, 'night').every)
     expect(napScale(nocturnal, 'day').len).toBeGreaterThan(napScale(nocturnal, 'night').len)
+  })
+})
+
+describe('grab startle', () => {
+  it('startles an awake or napping guardian under the grab, or one already watching', () => {
+    for (const st of ['patrol', 'return', 'search', 'notice', 'shoo']) expect(startles(st, false, 2, 1)).toBe(true)
+    expect(startles('nap', false, 2, 1)).toBe(false) // quiet grab from a sleeper
+    expect(startles('patrol', false, 6, 1)).toBe(false)
+    expect(startles('notice', true, 9, 1)).toBe(true) // the double-take from across the clearing
+  })
+  it('never for a loose egg far from the nest, mid-chase, mid-berry or twice per grab', () => {
+    expect(startles('patrol', true, 1, STARTLE.r + 1)).toBe(false)
+    for (const st of ['chase', 'distracted', 'startled']) expect(startles(st, true, 1, 1)).toBe(false)
+  })
+  it('is shorter for slow guardians, so a close grab is never the safe one', () => {
+    const slow = GUARDIANS.reduce((a, g) => (g.speed < a.speed ? g : a))
+    const fast = GUARDIANS.reduce((a, g) => (g.speed > a.speed ? g : a))
+    expect(startleSeconds(slow)).toBeLessThan(startleSeconds(fast))
+    for (const g of GUARDIANS) expect(startleSeconds(g)).toBeGreaterThan(0.5)
+  })
+  it('every guardian has startle and comfort lines, every buddy biome a save line, in both languages', () => {
+    for (const sys of [EN, TR]) {
+      for (const g of GUARDIANS) {
+        expect(sys.heist.startle[g.id].length).toBeGreaterThan(0)
+        expect(sys.heist.comfort[g.id].length).toBeGreaterThan(0)
+      }
+      for (const lines of Object.values(sys.heist.buddy)) for (const f of lines) expect(f('Pip', 'Mother Clover')).toMatch(/Pip.*Mother Clover/)
+    }
   })
 })
 

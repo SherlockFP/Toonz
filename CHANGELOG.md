@@ -4,6 +4,12 @@ All notable changes to Nookhatch. Versions follow [semver](https://semver.org); 
 
 ## [Unreleased] — 0.2.0 beta candidate
 ### Added
+- Memory: every creature remembers how it came home (the run, the weather, who saw you) and has one habit of its own; you see both when it hatches and in the yard.
+- A real chase: grabbing near an awake guardian gives a short double-take before she runs; a napping guardian sleeps through a quiet grab.
+- Pets notice you: they turn to look, cheer when you bank, comfort you after a catch, gather at the gate after a long time away, and grow as you spend time together.
+- Bond grows from time together (first pat of the day counts most), never decays; level-ups get a moment of their own.
+- Goodbyes by name: retiring is a send-off card and a walk to the gate; the Book's Sanctuary keeps everyone you let go, including the flock that flew south on Migration.
+- Duplicate hatches can be greeted and named; rivals remember their story after the finale; Wren rings her ferry bell; your buddy gets credit when it saves a run.
 - Prism: the rarest variant (about 1 in 250 wild eggs). Golden-level income, a skippable rainbow hatch, a beam over your yard, and the village notices.
 - Egg Stand in the plaza (after the Marsh opens): two named eggs that fill gaps in your Book; restocks when you bring home wild eggs. Bought eggs never count toward project gates.
 - Rival Time Trials: start at a biome's flag, beat Tansy, Bram and Nell's times on a fixed loadout, keep your best, earn colours.

@@ -6,6 +6,7 @@ import { ALL_ROUTES, ALL_WATER, BIOME_LAYOUT, biomeAt } from '../game/layout'
 import { AREAS, coinMidi, heartbeatGapByDist, midiToFreq, musicStep, rateLimiter, rivalWarns, snoreVolume, stepSeconds, tierSting } from './theory'
 import type { AreaId, Inst, Voice } from './theory'
 import { prismSpots, shimmerVolume } from '../render/prism'
+import { KNOCKS, knockLead } from '../world/yardMoments'
 
 export interface Audio extends System {
   /** call from a user gesture (Play button) to unlock WebAudio on iOS */
@@ -39,6 +40,7 @@ export function createAudio(ctx: Ctx): Audio {
   // ---------- gameplay state mirrored from events
   const chasing = new Map<string, number>()
   let noticeUntil = 0
+  let noticeId = '', noticeAt = -1
   const napping = new Map<string, { x: number; z: number; next: number }>()
   let beatT = 0
   let streak = 0
@@ -55,6 +57,10 @@ export function createAudio(ctx: Ctx): Audio {
   const warnGate = rateLimiter(3)
   const splashGate = rateLimiter(0.4)
   const stepGate = rateLimiter(0.12)
+  /** a pat that levels up and its 'bond:up' arrive together: one rising run, not two */
+  const upGate = rateLimiter(0.5)
+  /** set while a retirement is being paid out, so its coins get the goodbye and not the chime */
+  let retiring = false
 
   // ---------- synth primitives
   const tone = (f: number, t: number, d: number, o: ToneOpts = {}) => {
@@ -189,7 +195,18 @@ export function createAudio(ctx: Ctx): Audio {
       tone(900, t, 0.05, { to: 1500, vol: 0.2 })
       tone(1500, t + 0.05, 0.08, { to: 1100, vol: 0.18 })
       mallet(88, t + 0.1, 0.35, 'bell')
-      if (up) run([79, 84, 88, 91], t + 0.3, 0.09, 0.5, 'bell')
+      if (up && upGate(t)) run([79, 84, 88, 91], t + 0.3, 0.09, 0.5, 'bell')
+    },
+    bondUp(t: number) { if (upGate(t)) run([79, 84, 88, 91], t + 0.3, 0.09, 0.5, 'bell') },
+    /** a hidden egg knocking from inside: soft, woody, low */
+    knock(t: number) {
+      tone(210, t, 0.08, { type: 'triangle', to: 140, vol: 0.32 })
+      noise(t, 0.035, { f: 1100, q: 2.5, vol: 0.18 })
+    },
+    /** retirement: two falling bells over a warm low note */
+    goodbye(t: number) {
+      run([84, 79, 76], t, 0.24, 0.3, 'bell')
+      tone(midiToFreq(60), t + 0.1, 1.6, { type: 'triangle', vol: 0.07, a: 0.3 })
     },
     coins(t: number) {
       const p = [91, 95, 98, 103]
@@ -392,8 +409,13 @@ export function createAudio(ctx: Ctx): Audio {
 
   on('egg:grab', (e) => { if (isPlayer(e.who)) S(fx.grab) })
   on('hatch:begin', (e) => {
-    S(fx.wobble)
-    if (e.mutation === 'prism') { S(fx.prismRise); duckMusic() }
+    // an egg that hid on the way home knocks twice before the usual wobble
+    const lead = knockLead(ctx.state.incubators[e.slot]?.egg)
+    S((t) => {
+      if (lead) for (const k of KNOCKS) fx.knock(t + k)
+      fx.wobble(t + lead)
+    })
+    if (e.mutation === 'prism') { S((t) => fx.prismRise(t + lead)); duckMusic() }
   })
   on('coin:collect', () => {
     if (!ac) return
@@ -410,6 +432,7 @@ export function createAudio(ctx: Ctx): Audio {
   on('guardian:notice', (e) => {
     if (!isPlayer(e.target)) return
     noticeUntil = (ctx.time ?? 0) + 2.5
+    noticeId = e.guardianId; noticeAt = ctx.time ?? 0
     S(fx.notice)
   })
   on('guardian:chase', (e) => {
@@ -417,8 +440,11 @@ export function createAudio(ctx: Ctx): Audio {
     if (!chasing.size) beatT = 0
     chasing.set(e.guardianId, ctx.time ?? 0)
     napping.delete(e.guardianId)
-    S(fx.chase)
+    // after a startle, notice and chase land in the same frame: let the sting finish its first beat
+    const late = noticeId === e.guardianId && (ctx.time ?? 0) - noticeAt < 0.05 ? 0.12 : 0
+    S((t) => fx.chase(t + late))
   })
+  on('villager:talk', (e) => { if (e.bell) S((t) => run([84, 88, 84], t, 0.35, 0.5, 'bell')) })
   on('guardian:lost', (e) => { if (chasing.delete(e.guardianId)) S(fx.phew) })
   on('guardian:catch', (e) => {
     chasing.delete(e.guardianId)
@@ -457,8 +483,14 @@ export function createAudio(ctx: Ctx): Audio {
     vibrate(ctx, [30, 40, 30, 40, 70])
   })
   on('creature:pat', (e) => S((t) => fx.pat(t, e.bondLevelUp)))
-  on('coins', (e) => { if (e.delta > 0 && ac && ac.currentTime - lastCollect > 0.15 && coinGate(ac.currentTime)) S(fx.coins) })
-  on('creature:retire', () => S(fx.coins))
+  // decided a microtask later: a retirement pays its coins just before 'creature:retire' says so
+  on('coins', (e) => { if (e.delta > 0) queueMicrotask(() => { if (!retiring && ac && ac.currentTime - lastCollect > 0.15 && coinGate(ac.currentTime)) S(fx.coins) }) })
+  on('creature:retire', () => {
+    retiring = true
+    queueMicrotask(() => { retiring = false })
+    S(fx.goodbye)
+  })
+  on('bond:up', () => S(fx.bondUp))
   on('incubator:ready', () => S(fx.ding))
   on('upgrade', () => S(fx.good))
   on('project:funded', () => S((t) => fx.hatch(t, false)))

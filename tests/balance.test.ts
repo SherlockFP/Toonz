@@ -6,8 +6,8 @@ import { GUARDIANS } from '../src/data/creatures'
 import { MOVE } from '../src/data/economy'
 import type { GuardianDef } from '../src/data/types'
 import { QUIRK } from '../src/systems/home'
-import { effectiveRange, noticeRate, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
-import { BIOME_LAYOUT, lineOfSight, moveWithin, type Access, type Pt } from '../src/game/layout'
+import { effectiveRange, HIDDEN_SEE_RANGE, noticeRate, STARTLE, startleSeconds, stepNotice, turnToward, visibleGeom, yawOf } from '../src/entities/aiCore'
+import { BIOME_LAYOUT, inHidingCover, lineOfSight, moveWithin, type Access, type Pt } from '../src/game/layout'
 
 const DT = 1 / 60
 const KEEPER_GAP = 0.9
@@ -20,10 +20,12 @@ const MAX_T = 45
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
 
 type Route = 'exposed' | 'covered'
-interface Scenario { route: Route; berry: boolean }
+/** sneak: walk (hidden) inside tall cover unless chased, run elsewhere */
+interface Scenario { route: Route; berry: boolean; sneak?: boolean }
 /** sprint: none, 'start' = dash the moment the egg is grabbed (doubles notice), 'chase' = dash when the guardian starts chasing */
 interface Runner { sneakers: number; sprint: 'none' | 'start' | 'chase'; /** carrying a heavy egg: slower carry, guardian sees it from further */ heavy?: boolean }
-interface Result { caught: boolean; t: number }
+/** chase = seconds spent in chase (a 'real chase' lasts a beat, not a point-blank bonk) */
+interface Result { caught: boolean; t: number; chase: number }
 
 /** nest -> straight to the route's field end -> back along the route to the fork */
 function pathFor(def: GuardianDef, route: Route): Pt[] {
@@ -44,7 +46,8 @@ function pointAt(path: Pt[], s: number): { p: Pt; dir: Pt } {
   throw new Error('unreachable')
 }
 
-function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, catchR: number, pl: Runner): Result | null {
+/** startle: seconds a guardian within STARTLE.r of the grab stands startled before chasing (0 = the old instant notice) */
+function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, catchR: number, pl: Runner, startle = 0): Result | null {
   const b = BIOME_LAYOUT[def.biome]
   const nest = b.nest
   const path = pathFor(def, sc.route)
@@ -52,7 +55,9 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
   const g = { x: nest.x + Math.cos(behind) * d0, z: nest.z + Math.sin(behind) * d0, facing: 0 }
   const range = effectiveRange(def, 'day') * (pl.heavy ? QUIRK.heavy.notice : 1)
   g.facing = yawOf(nest.x - g.x, nest.z - g.z)
-  let state: 'notice' | 'chase' | 'distracted' | 'return' = 'notice'
+  let state: 'notice' | 'chase' | 'distracted' | 'return' | 'startled' = startle > 0 && d0 <= STARTLE.r ? 'startled' : 'notice'
+  let startleT = startle
+  let chaseDur = 0
   let notice = 0
   let s = 0
   let noLos = 0
@@ -75,7 +80,8 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
     const sprinting = pl.sprint === 'start' ? t < SPRINT.dur : pl.sprint === 'chase' && chaseT >= 0 && t - chaseT < SPRINT.dur
     const st0 = pl.sprint === 'start' ? 0 : chaseT
     const stumbling = !sprinting && pl.sprint !== 'none' && st0 >= 0 && t - st0 >= SPRINT.dur && t - st0 < SPRINT.dur + SPRINT.stumble
-    const spd = MOVE.run * (1 + SNEAKERS_PER_LEVEL * pl.sneakers) * (chased ? CHASED_CARRY : MOVE.carryFactor) * (pl.heavy ? QUIRK.heavy.carry / MOVE.carryFactor : 1) * (sprinting ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1)
+    const hid = !!sc.sneak && state !== 'chase' && inHidingCover(player.x, player.z) // once chased, run
+    const spd = (hid ? MOVE.walk : MOVE.run) * (1 + SNEAKERS_PER_LEVEL * pl.sneakers) * (chased ? CHASED_CARRY : MOVE.carryFactor) * (pl.heavy ? QUIRK.heavy.carry / MOVE.carryFactor : 1) * (sprinting ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1)
     s += spd * DT
     const pa = pointAt(path, s)
     player = pa.p
@@ -124,7 +130,7 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
 
     // ---- guardian
     if (state === 'notice' || state === 'return') {
-      const seen = dist(player, nest) <= def.leash && visibleGeom(g, g.facing, player, range, def.viewAngleDeg, false) && lineOfSight(g.x, g.z, player.x, player.z)
+      const seen = dist(player, nest) <= def.leash && visibleGeom(g, g.facing, player, range, def.viewAngleDeg, hid) && lineOfSight(g.x, g.z, player.x, player.z)
       if (seen) {
         state = 'notice'
         notice = stepNotice(notice, DT, true, noticeRate(def.noticeSeconds, 0, true, pd, range) * (pl.sprint === 'start' && sprinting ? SPRINT.notice : 1))
@@ -138,13 +144,14 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
         }
       } else {
         notice = stepNotice(notice, DT, false, 0)
-        if (notice <= 0 && (state === 'notice' || dist(player, nest) > def.leash)) return { caught: false, t } // never noticed / re-notice impossible
+        if (notice <= 0 && (state === 'notice' || dist(player, nest) > def.leash)) return { caught: false, t, chase: chaseDur } // never noticed / re-notice impossible
       }
     } else if (state === 'chase') {
-      if (pd < catchR) return { caught: true, t }
-      if (dist(player, nest) > def.leash || dist(g, nest) > def.leash * 1.15) return { caught: false, t }
+      if (pd < catchR) return { caught: true, t, chase: chaseDur }
+      chaseDur += DT
+      if (dist(player, nest) > def.leash || dist(g, nest) > def.leash * 1.15) return { caught: false, t, chase: chaseDur }
       if (lineOfSight(g.x, g.z, player.x, player.z)) noLos = 0
-      else if ((noLos += DT) > 1.5) return { caught: false, t }
+      else if ((noLos += DT) > 1.5) return { caught: false, t, chase: chaseDur }
       if (def.trait !== 'charger') walkTo(player.x, player.z, def.speed, 7)
       else if (recover > 0) { if ((recover -= DT) <= 0) wind = 0.4 }
       else if (wind > 0) {
@@ -160,15 +167,27 @@ function simulate(def: GuardianDef, d0: number, offset: number, sc: Scenario, ca
         dash -= moved
         if (dash <= 0 || moved < step * 0.3) { dashing = false; recover = 0.9 }
       } else wind = 0.4
+    } else if (state === 'startled') {
+      // guardian.ts updateStartle: stands, no catch; then chases if it can still see the carrier, else searches
+      g.facing = turnToward(g.facing, yawOf(player.x - g.x, player.z - g.z), 4 * DT)
+      if ((startleT -= DT) <= 0) {
+        if (dist(player, nest) <= def.leash && (!hid || pd < HIDDEN_SEE_RANGE) && lineOfSight(g.x, g.z, player.x, player.z)) {
+          state = 'chase'
+          chased = true
+          chaseT = t
+          noLos = 0
+          if (def.trait === 'charger') { dashing = true; dash = Math.min(pd + 5, 16) } // the startle was the wind-up
+        } else { state = 'return'; notice = 0 }
+      }
     } else if (state === 'distracted') {
       if (travel > 0) {
         travel -= DT
         if (walkTo(eatAt.x, eatAt.z, Math.max(4, def.speed * 0.8), 6) < 1.4) travel = 0
       } else if ((eat -= DT) <= 0) { state = 'return'; notice = 0 }
     }
-    if (dist(player, nest) > def.leash + 3 && state !== 'chase') return { caught: false, t }
+    if (dist(player, nest) > def.leash + 3 && state !== 'chase') return { caught: false, t, chase: chaseDur }
   }
-  return { caught: false, t: MAX_T }
+  return { caught: false, t: MAX_T, chase: chaseDur }
 }
 
 const SCENARIOS: Record<string, Scenario> = {
@@ -256,3 +275,49 @@ describe('heavy egg risk', () => {
   }, 60000)
 })
 
+
+describe('heist middle (startle)', () => {
+  // a grab within STARTLE.r of the guardian: it startles (no catch) before the chase. Before: notice-to-catch under 1 s.
+  const SC: Record<string, Scenario> = { 'exposed run': SCENARIOS['exposed run'], 'exposed+berry': SCENARIOS['exposed+berry'], 'reeds (walk in cover)': { route: 'covered', berry: false, sneak: true } }
+  const REAL = 1.5 // s of chase that reads as a chase, not a bonk
+  const runner: Runner = { sneakers: 0, sprint: 'none' }
+  const NEAR = [2, 3]
+  const cell = (def: GuardianDef, d0s: number[], sc: Scenario, on: boolean) => {
+    let c = 0
+    let real = 0
+    let n = 0
+    let len = 0
+    for (const d0 of d0s) for (let i = 0; i < ANGLES; i++) {
+      const r = simulate(def, d0, ((i - (ANGLES - 1) / 2) * Math.PI) / 12, sc, 1.3, runner, on ? startleSeconds(def) : 0)
+      if (!r) continue
+      n++
+      if (r.caught) c++
+      if (r.chase >= REAL) real++
+      len += r.chase
+    }
+    return { caught: c / Math.max(1, n), real: real / Math.max(1, n), len: len / Math.max(1, n) }
+  }
+  const mean = (sc: Scenario, on: boolean, key: 'caught' | 'real', defs = GUARDIANS) => defs.reduce((a, d) => a + cell(d, NEAR, sc, on)[key], 0) / defs.length
+
+  it('turns a close grab into a real chase that fast guardians still usually win', () => {
+    const out: string[] = []
+    for (const on of [false, true]) {
+      out.push('', `${on ? 'LIVE startle' : 'NO startle (before)'}, grab with the guardian 2-3 m away, sneakers 0: catch% / chase>=${REAL}s% / mean chase s`)
+      out.push('guardian        startle | ' + Object.keys(SC).join('         | '))
+      for (const def of GUARDIANS) for (const d0 of NEAR) {
+        const cells = Object.values(SC).map((sc) => {
+          const r = cell(def, [d0], sc, on)
+          return `${String(Math.round(r.caught * 100)).padStart(3)}% ${String(Math.round(r.real * 100)).padStart(3)}% ${r.len.toFixed(1).padStart(4)}s`
+        })
+        out.push(`${def.id.padEnd(14)} ${d0} ${(on ? startleSeconds(def) : 0).toFixed(2)}s | ${cells.join(' | ')}`)
+      }
+    }
+    console.log(out.join(String.fromCharCode(10)))
+    const ex = SC['exposed run']
+    expect(mean(ex, false, 'real')).toBeLessThan(0.5) // the play-feel bug: mostly bonks
+    expect(mean(ex, true, 'real')).toBeGreaterThanOrEqual(0.75)
+    expect(mean(ex, true, 'caught')).toBeGreaterThanOrEqual(0.5)
+    expect(mean(ex, true, 'caught', GUARDIANS.filter((g) => g.speed >= 9))).toBeGreaterThanOrEqual(0.5)
+    expect(mean(SC['exposed+berry'], true, 'caught')).toBeLessThanOrEqual(0.25)
+  }, 60000)
+})

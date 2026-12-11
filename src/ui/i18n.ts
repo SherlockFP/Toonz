@@ -10,7 +10,7 @@ const en = {
   safe: 'Safe!', clean: 'Clean run!', village: 'Nook Village',
   caught: ['Caught! Back to the fork.'],
   noRequests: 'No requests right now. Check back after a hatch.', fund: 'Fund', done: 'Done', maxed: 'Maxed', buy: 'Buy',
-  retire: 'Retire', sure: 'Sure?', yes: 'Yes', no: 'No', emptyYard: 'No creatures yet. Hatch an egg!',
+  retire: 'Retire', emptyYard: 'No creatures yet. Hatch an egg!',
   porch: 'Waiting on the porch', reqDone: 'Request done!', away: 'While you were away',
   berryShop: 'Berries distract guardians for a few seconds.', buyBerry: 'Buy a berry', unknown: '???',
   action: 'Action', berries: 'Berries', full: 'Full', open: 'Open',
@@ -95,7 +95,7 @@ const en = {
   dareBanner: (biome: string) => `Ribbon egg in the ${biome}. Bank it first.`,
   dareWon: 'Dare won!', dareLost: (who: string) => `${who} got there first`,
   dareWonSub: (who: string) => `${who} says it was practice. It was not.`,
-  dareLostSub: 'Nothing lost. She will bring it up later, nicely.',
+  dareLostSub: (who: string) => `Nothing lost. ${who} will bring it up later, nicely.`,
   tapOn: 'Tap to go on', tapClose: 'Tap to close',
   bookCount: (a: number, b: number) => `Book ${a}/${b}`, stampCount: (n: number) => `Stamps ${n}`,
   skip: 'Skip',
@@ -125,6 +125,16 @@ const en = {
   coachEscape: 'Duck into the tall grass, or throw a berry (Q / berry button)', coachDone: "That's how it's done.",
   trialKit: 'Same kit for everyone: no berries, no Swift Sneakers, no buddy boost.', trialNoBerries: 'No berries in a trial. Same pockets for everyone.',
   up: (s: string) => s.toUpperCase(),
+  // memory wave: every hatch is someone, goodbyes, the Sanctuary
+  meet: 'Tap to say hello', later: 'Later',
+  withYou: (n: number) => (n < 1 ? 'Home since today' : `With you ${n} day${n === 1 ? '' : 's'}`),
+  together: (n: number) => (n < 1 ? 'Less than a day together' : `${n} day${n === 1 ? '' : 's'} together`),
+  goodbyeLead: 'Off to the Sanctuary, where the grass is long and nobody counts eggs.',
+  giftOf: 'Leaves you a gift of', sayGoodbye: 'Say goodbye',
+  sanctuary: 'Sanctuary',
+  sanctuaryLead: 'Everyone who once lived in your yard. The Sanctuary sends no letters, which is how you know it is going well.',
+  sanctuaryEmpty: 'Nobody here yet. Creatures you retire, and the ones who fly south on a Migration, are remembered here.',
+  howRetired: 'Retired to the Sanctuary', howFlew: (n: number) => `Flew south on Migration ${n}`,
 }
 
 type Dict = typeof en
@@ -137,7 +147,7 @@ const tr: Dict = {
   safe: 'Güvende!', clean: 'Tertemiz kaçış!', village: 'Köşe Köyü',
   caught: ['Yakalandın! Çatala geri dön.'],
   noRequests: 'Şu an istek yok. Bir kuluçkadan sonra tekrar bak.', fund: 'Destekle', done: 'Tamam', maxed: 'Son seviye', buy: 'Al',
-  retire: 'Emekli et', sure: 'Emin misin?', yes: 'Evet', no: 'Hayır', emptyYard: 'Henüz yaratık yok. Bir yumurta çıkar!',
+  retire: 'Emekli et', emptyYard: 'Henüz yaratık yok. Bir yumurta çıkar!',
   porch: 'Verandada bekliyor', reqDone: 'İstek tamam!', away: 'Sen yokken',
   berryShop: 'Böğürtlen, bekçilerin dikkatini birkaç saniye dağıtır.', buyBerry: 'Böğürtlen al', unknown: '???',
   action: 'Eylem', berries: 'Böğürtlenler', full: 'Dolu', open: 'Açık',
@@ -216,7 +226,7 @@ const tr: Dict = {
   dareBanner: (biome) => `Kurdelalı yumurta ${biome} bölgesinde. Önce sen eve götür.`,
   dareWon: 'Meydan okuma kazanıldı!', dareLost: (who) => `${who} önce davrandı`,
   dareWonSub: (who) => `${who} idman yaptığını söylüyor. Yapmamıştı.`,
-  dareLostSub: 'Bir şey kaybetmedin. Sonra nazikçe hatırlatacak.',
+  dareLostSub: (who) => `Bir şey kaybetmedin. ${who} sonra nazikçe hatırlatacak.`,
   tapOn: 'Devam için dokun', tapClose: 'Kapatmak için dokun',
   bookCount: (a, b) => `Defter ${a}/${b}`, stampCount: (n) => `Pullar ${n}`,
   skip: 'Geç',
@@ -244,6 +254,15 @@ const tr: Dict = {
   coachEscape: 'Uzun otların içine dal ya da bir böğürtlen at (Q / böğürtlen düğmesi)', coachDone: 'İşte böyle yapılır.',
   trialKit: 'Herkes aynı donanımla koşar: böğürtlen yok, Çevik Ayakkabılar yok, dost desteği yok.', trialNoBerries: 'Yarışta böğürtlen yok. Herkesin cebi aynı.',
   up: (s) => s.toLocaleUpperCase('tr'),
+  meet: 'Merhaba demek için dokun', later: 'Sonra',
+  withYou: (n) => (n < 1 ? 'Bugün geldi' : `${n} gündür seninle`),
+  together: (n) => (n < 1 ? 'Bir günden az birlikte' : `${n} gün birlikte`),
+  goodbyeLead: 'Barınağa gidiyor: otlar uzun, kimse yumurta saymıyor.',
+  giftOf: 'Sana bir hediye bırakıyor:', sayGoodbye: 'Veda et',
+  sanctuary: 'Barınak',
+  sanctuaryLead: 'Bir zamanlar bahçende yaşayan herkes. Barınaktan mektup gelmez; işlerin yolunda gittiğini buradan anlarsın.',
+  sanctuaryEmpty: 'Burada henüz kimse yok. Emekli ettiğin ve Göç ile güneye uçan yaratıklar burada anılır.',
+  howRetired: 'Barınağa emekli oldu', howFlew: (n) => `${n}. Göç ile güneye uçtu`,
 }
 
 export const S: Dict = LANG === 'tr' ? tr : en

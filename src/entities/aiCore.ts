@@ -52,6 +52,18 @@ export function noticeRate(noticeSeconds: number, paws: number, running: boolean
   return base * near * (running ? 1.5 : walking ? 0.7 : 1)
 }
 
+/** Heist middle: a grab under a guardian's nose (within r metres, or while it is already watching the grabber) startles it
+ *  for s seconds (no catching) before the chase, so a close grab becomes a chase instead of a bonk (tuned in tests/balance.test.ts). */
+export const STARTLE = { s: 1.2, r: 3.5 }
+/** slower runners get a shorter startle, else a close grab would be safer than a far one */
+export const startleSeconds = (def: Pick<GuardianDef, 'speed'>): number => (def.speed < 9 ? 0.75 : STARTLE.s)
+/** Does a grab startle the nest's guardian? dGrab: guardian to grabber, dNest: grabber to nest, watching: it was noticing / shooing the grabber. */
+export function startles(state: string, watching: boolean, dGrab: number, dNest: number): boolean {
+  // a napping guardian sleeps through a quiet grab: sneaking up on a nap is the reward for patience
+  if (dNest > STARTLE.r || state === 'chase' || state === 'distracted' || state === 'startled' || (state === 'nap' && !watching)) return false
+  return watching || dGrab <= STARTLE.r
+}
+
 export const NOTICE_DRAIN = 0.6
 export function stepNotice(n: number, dt: number, visible: boolean, rate: number): number {
   return visible ? Math.min(1, n + rate * dt) : Math.max(0, n - NOTICE_DRAIN * dt)

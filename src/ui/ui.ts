@@ -1,10 +1,10 @@
 // DOM UI: title, HUD, panels, event feedback. Everything is plain DOM over the canvas (see ui.css).
 import * as THREE from 'three'
 import type { GameEvents } from '../core/events'
-import { BIOME_DEFS, CREATURE_BY_ID, MUTATION_DEFS } from '../data/creatures'
+import { BIOME_DEFS, CREATURE_BY_ID, GUARDIANS, MUTATION_DEFS } from '../data/creatures'
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
 import * as Text from '../data/text'
-import type { HatKind, MutationId, ProjectId, RivalId, UpgradeId } from '../data/types'
+import type { CreatureInstance, HatKind, Origin, MutationId, ProjectId, RivalId, UpgradeId } from '../data/types'
 import { BIOMES, MUTATIONS } from '../data/types'
 import type { Ctx, Interaction, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, BOARD, YARDS } from '../game/layout'
@@ -20,6 +20,9 @@ import { fmt, initial, rate } from './format'
 import { createQuest, questTarget } from './quest'
 import { createWaveB } from './waveB'
 import { createWaveC } from './waveC'
+import { daysWith, farewellCast } from './memory'
+import { toastQueue } from './toasts'
+import { originLine, traitLine } from '../systems/book'
 import './ui.css'
 
 export interface UI extends System {
@@ -631,7 +634,6 @@ epicChip.hidden = true
   let kind: PanelKind = 'board'
   const tab: Record<PanelKind, string> = { board: 'requests', book: 'book', settings: '', wardrobe: '' }
   let bookDetail: string | null = null
-  let confirmUid: string | null = null
   let editUid: string | null = null
   let resetStep = 0
   let body: HTMLElement
@@ -646,7 +648,7 @@ epicChip.hidden = true
 
   const TABS: Record<PanelKind, [string, string][]> = {
     board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop], ['trials', T.trials], ['migration', T.migration]],
-    book: [['book', T.book], ['stamps', T.stamps], ['milestones', T.milestones], ['finds', T.finds], ['yard', T.yard]],
+    book: [['book', T.book], ['stamps', T.stamps], ['milestones', T.milestones], ['finds', T.finds], ['yard', T.yard], ['sanctuary', T.sanctuary]],
     settings: [],
     wardrobe: [],
   }
@@ -655,7 +657,7 @@ epicChip.hidden = true
     if (panel) panel.close()
     kind = k
     if (tb) tab[k] = tb
-    bookDetail = null; confirmUid = null; editUid = null; resetStep = 0; migConfirm = false
+    bookDetail = null; editUid = null; resetStep = 0; migConfirm = false
     const card = h('div', `panel${k === 'settings' ? ' narrow' : k === 'wardrobe' ? ' narrow wardpanel' : ' fixed'}`)
     titleEl = h('h2')
     tabsEl = h('div', 'tabs')
@@ -678,6 +680,14 @@ epicChip.hidden = true
   }
 
   const goBook = (id: string | null) => { bookDetail = id; renderPanel(true) }
+  /** tabs that do not fit beside the title (a season title, six Book tabs, longer Turkish labels) get their own row */
+  const stackTabs = () => {
+    const head = tabsEl.parentElement
+    if (!head) return
+    head.classList.remove('stack')
+    head.classList.toggle('stack', tabsEl.scrollWidth > tabsEl.clientWidth + 1)
+  }
+  window.addEventListener('resize', () => { if (panel) stackTabs() })
 
   function renderPanel(resetScroll = false) {
     if (!panel) return
@@ -686,15 +696,16 @@ epicChip.hidden = true
     tabsEl.replaceChildren(
       ...TABS[kind].map(([id, label]) => {
         const b = h('button', `tab${tab[kind] === id ? ' on' : ''}`, label)
-        b.addEventListener('click', () => { tab[kind] = id; bookDetail = null; confirmUid = null; migConfirm = false; renderPanel(true) })
+        b.addEventListener('click', () => { tab[kind] = id; bookDetail = null; migConfirm = false; renderPanel(true) })
         return b
       }),
     )
+    stackTabs()
     wallet.hidden = kind === 'settings' || kind === 'wardrobe'
     const t = tab[kind]
     const content =
       kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : t === 'migration' ? viewMigration() : t === 'trials' ? waveC.viewTrials() : viewShop())
-      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : t === 'milestones' ? viewMilestones() : t === 'finds' ? wave.viewFinds() : viewYard())
+      : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : t === 'milestones' ? viewMilestones() : t === 'finds' ? wave.viewFinds() : t === 'sanctuary' ? viewSanctuary() : viewYard())
       : kind === 'wardrobe' ? viewWardrobe()
       : viewSettings()
     body.replaceChildren(content)
@@ -710,7 +721,7 @@ epicChip.hidden = true
     return [
       afford, st.berries, st.projects.length, st.requests.map((r) => r.id + r.have).join(), JSON.stringify(st.upgrades),
       st.pens.map((p) => p.uid + p.bond).join(), st.porch.length, Object.keys(st.book).length, st.stamps.length, st.stats.hatches, st.milestones.length, st.stats.pats,
-      st.feathers, st.season, st.buddy, Object.keys(st.finds).length, st.decor.owned.length, st.decor.placed.length, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length,
+      st.feathers, st.season, st.buddy, Object.keys(st.finds).length, st.decor.owned.length, st.decor.placed.length, st.wardrobe.hat, st.wardrobe.colour, st.wardrobe.owned.length, st.album.length,
     ].join('|')
   }
 
@@ -837,7 +848,7 @@ epicChip.hidden = true
     go.addEventListener('click', () => {
       if (!migConfirm) { migConfirm = true; renderPanel(); return }
       migConfirm = false
-      farewellIds = st.pens.map((p) => p.defId)
+      flock = farewellCast([...st.pens, ...st.porch], st.buddy)
       mig.migrate()
     })
     const no = h('button', 'btn cream sm', T.notYet)
@@ -847,21 +858,22 @@ epicChip.hidden = true
   }
 
   // ---- farewell
-  let farewellIds: string[] = []
+  let flock: CreatureInstance[] = []
   ev.on('migrate', ({ feathers, season }) => {
     panel?.close()
-    const ids = [...new Set(farewellIds.length ? farewellIds : Object.keys(CREATURE_BY_ID).slice(0, 8))].slice(0, 10)
-    farewellIds = []
+    const cast = flock.filter((c) => CREATURE_BY_ID[c.defId])
+    flock = []
     const sky = h('div', 'farewell')
-    ids.forEach((id, i) => {
-      const c = img(`creatures/${id}.webp`)
-      c.className = 'fw-c'
-      c.style.setProperty('--i', String(i))
-      sky.append(c)
+    cast.forEach((c, i) => {
+      const def = CREATURE_BY_ID[c.defId]
+      const el = h('div', 'fw-c', img(`creatures/${def.id}.webp`, def.name), h('span', '', c.nick ?? def.name))
+      el.style.setProperty('--i', String(i))
+      sky.append(el)
     })
     const lines = h('div', 'fw-lines', ...FAREWELL_LINES.map((l, i) => { const p = h('p', '', l); p.style.animationDelay = `${1.2 + i * 1.6}s`; return p }))
     const ok = h('button', 'btn sun', T.backToYard)
-    const done = h('div', 'fw-card', h('h2', '', T.seasonBegins(season)), h('p', '', T.featherPocket(feathers)), ok)
+    const names = cast.map((c) => c.nick ?? CREATURE_BY_ID[c.defId].name).join(', ')
+    const done = h('div', 'fw-card', h('h2', '', T.seasonBegins(season)), names && h('p', 'fw-names', names), h('p', '', T.featherPocket(feathers)), ok)
     sky.append(lines, done)
     overlays++; syncModal()
     root.append(sky)
@@ -978,27 +990,59 @@ epicChip.hidden = true
     const pen = !porch && editUid !== c.uid && h('button', 'pencil', '✎')
     if (pen) { pen.setAttribute('aria-label', T.renameIt); pen.addEventListener('click', () => { editUid = c.uid; renderPanel() }) }
     const info = h('div', 'info', nameKid, pen, ' ', isBuddy && h('span', 'badge buddy', T.buddy), ' ', c.mutation !== 'plain' && mutBadge(c.mutation),
-      h('div', 'bondrow', hearts, h('span', 'small', T.bondN(lvl))),
+      h('div', 'bondrow', hearts, h('span', 'small', `${T.bondN(lvl)} · ${T.withYou(daysWith(c.bornAt))}`)),
+      ...memoryLines(c, 'div', 'small mem'),
       h('div', 'small', porch ? T.resting : `${rate(inc)}${T.perSec}`),
       !porch && h('div', 'small perk', lvl >= 2 ? BUDDY_PERK[def.biome] : T.needBond2))
     const row = h('div', 'yrow', h('div', 'portrait', img(`creatures/${def.id}.webp`)), info)
-    if (confirmUid === c.uid) {
-      const yes = h('button', 'btn sm pink', `${T.yes} +${fmt(inc * BASE.retireIncomeSeconds)}`)
-      const no = h('button', 'btn sm cream', T.no)
-      yes.addEventListener('click', () => { confirmUid = null; home.retire(c.uid); renderPanel() })
-      no.addEventListener('click', () => { confirmUid = null; renderPanel() })
-      row.append(h('b', '', T.sure), yes, no)
-    } else {
-      if (!porch && (isBuddy || home.canBuddy(c.uid))) {
-        const bb = h('button', `btn sm ${isBuddy ? 'cream' : 'leaf'}`, isBuddy ? T.leaveHome : T.makeBuddy)
-        bb.addEventListener('click', () => { home.setBuddy(isBuddy ? null : c.uid); renderPanel() })
-        row.append(bb)
-      }
-      const b = h('button', 'btn sm cream', T.retire)
-      b.addEventListener('click', () => { confirmUid = c.uid; renderPanel() })
-      row.append(b)
+    if (!porch && (isBuddy || home.canBuddy(c.uid))) {
+      const bb = h('button', `btn sm ${isBuddy ? 'cream' : 'leaf'}`, isBuddy ? T.leaveHome : T.makeBuddy)
+      bb.addEventListener('click', () => { home.setBuddy(isBuddy ? null : c.uid); renderPanel() })
+      row.append(bb)
     }
+    const b = h('button', 'btn sm cream', T.retire)
+    b.addEventListener('click', () => goodbye(c))
+    row.append(b)
     return row
+  }
+  /** retiring is a goodbye: who they are, how long you had them, then the gift */
+  function goodbye(c: CreatureInstance) {
+    const def = CREATURE_BY_ID[c.defId]
+    const yes = h('button', 'btn sm pink', T.sayGoodbye)
+    const no = h('button', 'btn sm cream', T.notYet)
+    const card = h('div', 'panel narrow meet bye',
+      h('div', 'portrait', img(`creatures/${def.id}.webp`, def.name)),
+      h('h2', '', c.nick ?? def.name),
+      h('p', 'line', T.withYou(daysWith(c.bornAt))),
+      c.origin && h('p', 'line small mem', originOf(c)),
+      h('p', 'line small', T.goodbyeLead),
+      h('div', 'gift small', T.giftOf + ' ', icon('coin'), ` ${fmt(Math.round(incomeOf(c) * BASE.retireIncomeSeconds))}`),
+      h('div', 'meetact', yes, no))
+    overlays++; syncModal()
+    const { close } = showCard(card, () => { overlays--; syncModal() })
+    yes.addEventListener('click', () => { home.retire(c.uid); close(); panel?.close() }) // the send-off walks across the yard: leave it in view
+    no.addEventListener('click', close)
+  }
+  /** [trait, origin] lines a creature carries; missing ones are skipped */
+  const memoryLines = (c: CreatureInstance, tag: string, cls: string) =>
+    [traitLine(c), originOf(c)].filter(Boolean).map((t) => h(tag, cls, t))
+  /** the run that brought it home, told with its own name; '' for starters, basket and bought eggs */
+  const originOf = (c: { uid: string; defId: string; nick?: string; origin?: Origin }) =>
+    c.origin ? originLine(c.origin, c.nick ?? CREATURE_BY_ID[c.defId].name, GUARDIANS.find((g) => g.biome === c.origin?.biome)?.name ?? '', c.uid) : ''
+  function viewSanctuary() {
+    const wrap = h('div', 'sanct')
+    if (!st.album.length) { wrap.append(h('div', 'empty', T.sanctuaryEmpty)); return wrap }
+    wrap.append(h('p', 'small sanctlead', T.sanctuaryLead))
+    for (const a of st.album) {
+      const def = CREATURE_BY_ID[a.defId]
+      if (!def) continue
+      wrap.append(h('div', 'yrow', h('div', 'portrait', img(`creatures/${def.id}.webp`, def.name)),
+        h('div', 'info', h('b', '', a.nick ?? def.name), ' ', a.nick && h('span', 'small', def.name), ' ', a.mutation !== 'plain' && mutBadge(a.mutation),
+          h('div', 'small', a.how === 'migration' ? T.howFlew(a.season + 1) : T.howRetired),
+          h('div', 'small', T.together(a.days)),
+          a.origin && h('div', 'small mem', originOf(a)))))
+    }
+    return wrap
   }
   function viewYard() {
     const wrap = h('div')
@@ -1185,7 +1229,7 @@ epicChip.hidden = true
     const banner = h('div', 'rv-banner rv-in', mut ? S.up(MUTATION_DEFS[m].name) + '! ' : '', S.up(T.rarity[def.rarity] ?? def.rarity))
     banner.style.setProperty('--b', mut ? tint : (RAR[def.rarity] ?? '#fff'))
     const prism = m === 'prism'
-    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', prism ? T.prismLine : pick(Text.HATCH_LINES)), nameIn, ok)
+    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), ...memoryLines(c, 'p', 'line small mem rv-in'), h('p', 'line small rv-in', prism ? T.prismLine : pick(Text.HATCH_LINES)), nameIn, ok)
     const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : '') + (prism ? ' prism' : '') + (def.rarity === 'epic' ? ' epic' : ''),
       h('div', 'rays'), banner, r.first && h('span', 'new rv-in', T.newInBook), h('div', 'rv-main', stage, text))
     card.style.setProperty('--tint', tint)
@@ -1208,12 +1252,30 @@ epicChip.hidden = true
     if (!def) return
     const m = r.creature.mutation
     const where = st.porch.some((x) => x.uid === r.creature.uid) ? T.wherePorch : T.wherePen
-    transient(h('div', 'note dup', img(`creatures/${def.id}.webp`, def.name), h('span', '', T.another(m === 'plain' ? '' : MUTATION_DEFS[m].name, def.name, where))), notes, 2500)
+    const n = transient(h('button', 'note dup tap', img(`creatures/${def.id}.webp`, def.name), h('span', '', T.another(m === 'plain' ? '' : MUTATION_DEFS[m].name, def.name, where), h('small', '', T.meet))), notes, 5000)
+    n.style.animationDuration = '5s'
+    n.addEventListener('click', () => { n.remove(); meet(r.creature) }, { once: true })
   })
-  ev.on('toast', ({ text, tone }) => {
-    while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
-    transient(h('div', `toast ${tone ?? 'info'}`, text), toasts, 2900)
-  })
+  /** light card for a duplicate hatch: still someone, still gets a name */
+  const meet = (c: CreatureInstance) => {
+    const def = CREATURE_BY_ID[c.defId]
+    const ok = h('button', 'btn leaf sm', T.welcomeHome)
+    const later = h('button', 'btn cream sm', T.later)
+    const nameIn = nickInput(c, T.nameIt, () => ok.click())
+    const card = h('div', 'panel narrow meet',
+      h('div', 'portrait', img(`creatures/${def.id}.webp`, def.name)),
+      h('h2', '', c.mutation === 'plain' ? def.name : `${MUTATION_DEFS[c.mutation].name} ${def.name}`),
+      ...memoryLines(c, 'p', 'line small mem'),
+      h('p', 'line small', pick(Text.HATCH_LINES)),
+      nameIn, h('div', 'meetact', ok, later))
+    overlays++; syncModal()
+    const { close } = showCard(card, () => { overlays--; syncModal() })
+    ok.addEventListener('click', () => { if (nameIn.value.trim()) setNick(c, nameIn.value); close() })
+    later.addEventListener('click', close)
+    setTimeout(() => nameIn.focus(), 0)
+  }
+  const queueToast = toastQueue<HTMLElement>((el, ms) => transient(el, toasts, ms))
+  ev.on('toast', ({ text, tone }) => queueToast(h('div', `toast ${tone ?? 'info'}`, text), 2900))
 
   const bumpPill = () => { coinPill.classList.remove('bump'); void coinPill.offsetWidth; coinPill.classList.add('bump') }
   /** floater sized by amount: <100 white, >=100 gold 1.25x, >=1000 outlined 1.5x */
@@ -1314,10 +1376,9 @@ epicChip.hidden = true
 
   // ---- unlocks, dares, story beats
   ev.on('unlock', ({ label }) => {
-    while (toasts.children.length >= 3) toasts.firstElementChild?.remove()
     const t = h('button', 'toast good tap hit', T.newUnlock(label))
     t.addEventListener('click', () => { t.remove(); openPanel('wardrobe') })
-    transient(t, toasts, 5200)
+    queueToast(t, 5200)
   })
 
   const rivalName = (id: RivalId) => Text.RIVAL_INFO[id].name
@@ -1344,7 +1405,7 @@ epicChip.hidden = true
     const name = rivalName(by)
     const c = transient(h('div', `darecard ${playerWon ? 'win' : 'lose'}`,
       h('b', '', playerWon ? T.dareWon : T.dareLost(name)),
-      h('span', '', playerWon ? T.dareWonSub(name) : T.dareLostSub)), root, 3800)
+      h('span', '', playerWon ? T.dareWonSub(name) : T.dareLostSub(name))), root, 3800)
     c.style.setProperty('--c', RIVAL_COL[by])
     if (playerWon) confetti(c, 30)
   })
@@ -1423,7 +1484,10 @@ epicChip.hidden = true
           setTimeout(() => el.remove(), 600)
           resolve()
         }
-        if (ctx.state.tutorial === 0 && ctx.state.stats.hatches === 0) intro().then(finish)
+        const fresh = !st.counters.introSeen && st.tutorial === 0 && st.stats.hatches === 0
+        st.counters.introSeen = 1
+        ev.emit('save', {})
+        if (fresh) intro().then(finish)
         else finish()
       }, { once: true })
     })
@@ -1459,7 +1523,7 @@ epicChip.hidden = true
     })
 
   const welcomeBack = (r: OfflineReport) => {
-    const letter = Text.LETTER(r)
+    const letter = Text.LETTER(r, st.pens.map((c) => ({ name: c.nick ?? CREATURE_BY_ID[c.defId]?.name ?? '', defId: c.defId })))
     const mins = Math.round(r.seconds / 60)
     const away = mins >= 90 ? `${Math.round(mins / 60)} ${T.perUnit.hour}` : `${mins} ${T.perUnit.min}`
     const chips = h('div', 'chips', h('span', 'pill', '⏰ ' + away))

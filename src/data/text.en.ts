@@ -274,6 +274,154 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
   },
 }
 
+/** Once a rival has told you some of her story (beat 3+), these replace the base pool for the same key. */
+export const RIVAL_LINES_MID: Record<RivalId, Partial<Record<RivalLineKey, string[]>>> = {
+  tansy: {
+    greet: [
+      'You again! Good. I need someone to beat. Nicely.',
+      'I practised the whistle on the cat. The cat left.',
+      'Grandma asked about you. I said fast. Fast-ish.',
+      'Eleven is on the shed door. I look at it every morning.',
+      '*one bright note* That one meant nervous. Hello.',
+      'Morning! I ran here. Obviously.',
+    ],
+    idle: [
+      '*whistles one bright note* Shh. That one was for me.',
+      'I am not tired. My shoes are tired.',
+      'I keep counting eggs in my head. I always stop at eleven.',
+      'Ten and three quarters. The quarter is doing its best.',
+      'Grandma says whistle when it is clear. It is clear. Ish.',
+    ],
+    bank: [
+      'Home! Chalk it up. Not literally. Yet.',
+      'Banked! The shed door is going to need more room.',
+      'Safe. I whistled the whole way. Quietly.',
+      'Another one. Grandma, are you counting?',
+      'In! Do not tell my knees how fast that was.',
+    ],
+  },
+  bram: {
+    greet: [
+      'Oh, hello. I only jumped a little. That is progress.',
+      'Good morning. I measured my nerves. Slightly smaller.',
+      'Nell says going while scared counts. So I am going.',
+      'Sorry. Hello. Mostly hello.',
+      'I took the wide path here. It is still wide. Good.',
+    ],
+    idle: [
+      'I am standing still bravely. It counts. Nell said.',
+      'I jumped three inches today. Down from four.',
+      'Going while scared. Going while scared. Okay.',
+      'Measuring the short way. Only measuring. For now.',
+      'I am practising not apologising. Sorry. Again.',
+    ],
+    bank: [
+      'Home. Scared the whole way. Went anyway.',
+      'Banked. My hands only shook at the start.',
+      'Delivered. 296 paces. Sixteen braver than before.',
+      'Safe. I would like that written down. Gently.',
+      'Home! I did not look back once. Twice.',
+    ],
+  },
+  nell: {
+    greet: [
+      'You. Page twelve is getting crowded.',
+      'Morning. I added a column. Do not ask what for.',
+      'Rematch count: still owed. Hello.',
+      'Your last escape went in blue. They all go in blue.',
+      'Hm. You came back. I wrote that I expected it.',
+    ],
+    idle: [
+      '*writes your name, crosses it out, writes it again*',
+      'Best of five. I have been thinking about it. Constantly.',
+      'Stop looking at page twelve. There is nothing on it.',
+      'I study you. That is different from watching. Barely.',
+      'A very consistent fluke is still a fluke. Mostly.',
+    ],
+    bank: [
+      'Noted. In blue, unfortunately.',
+      'Banked. Bring that up at the rematch. I will.',
+      'Home. Column updated. Neatly.',
+      'Done. That goes on page thirteen. Twelve is full.',
+      'Delivered. I had a theory. The theory held.',
+    ],
+  },
+}
+
+/** After the finale (beat 5) the rivals talk like people who finished something. Replaces MID and base pools for these keys. */
+export const RIVAL_LINES_AFTER: Record<RivalId, Partial<Record<RivalLineKey, string[]>>> = {
+  tansy: {
+    greet: [
+      'Morning! My chalk mark is still there. I checked twice.',
+      'Under Grandma\'s, not over. That was the deal.',
+      'Twelve. That is the new number. Do not tell Grandma.',
+      'Hello, rival. Friend-rival. Rival-friend.',
+      'Grandma says the tie looks good on the door. It does.',
+      '*one bright note* That was the happy one.',
+    ],
+    idle: [
+      'I go and look at the chalk sometimes. Just to look.',
+      'Twelve is one more than a tie. I did the maths.',
+      'Grandma taught me the whistle. I taught her my route.',
+      'It rained on the shed door. The chalk held. Good chalk.',
+      'Racing is better now. Do not ask me why. I know why.',
+    ],
+    bank: [
+      'Banked! That one is for twelve.',
+      'Home. One more step toward a second chalk mark.',
+      'Safe! The shed door would be proud. Doors cannot be.',
+      'Delivered. Grandma can keep her half of the door.',
+      'In! Twelve is not going to know what hit it.',
+    ],
+  },
+  bram: {
+    greet: [
+      'Hello! I brought the stick. Still one stick tall.',
+      'Good morning. I took the short way. On purpose.',
+      'Oh, it is you. I only jumped to be polite.',
+      'I stood next to the stick again this morning. Same. Good.',
+      'Hello. Sorry. No. Not sorry. Hello.',
+    ],
+    idle: [
+      'The stick lives by my door. I check it before races.',
+      'Still scared. Still going. Both are fine.',
+      'I apologised to the guardian again. It nodded this time.',
+      'One stick tall. Some days a stick and a bit.',
+      'I walk past the big one now. Slowly. Respectfully.',
+    ],
+    bank: [
+      'Home. Short way. I did not even measure it.',
+      'Banked. A small round of applause, please. Small.',
+      'Delivered. My stomach has stopped arguing with me.',
+      'Safe. One stick of courage, fully used.',
+      'Home! I said sorry to nobody that time. Strange.',
+    ],
+  },
+  nell: {
+    greet: [
+      'You. Did you keep the page? Do not answer. Good.',
+      'Second notebook. Page one is you. Coincidence.',
+      'Morning. I brought two pencils. One is yours.',
+      'Hello. I said good race once. It still stands.',
+      'You look rested. I have stopped writing that down. Mostly.',
+    ],
+    idle: [
+      'New notebook. It still falls open on your name.',
+      'The last page said good race. I meant it. Once.',
+      'I write less now. I watch more. It is worse.',
+      'Tansy has her chalk. Bram has his stick. I have page one.',
+      'Rematch tomorrow. That is a standing entry.',
+    ],
+    bank: [
+      'Noted. In the new book.',
+      'Banked. That goes next to your name. Not under it.',
+      'Home. I would call that a good race. On paper.',
+      'Done. Bring a pencil next time. You know why.',
+      'Delivered. The new notebook approves. Quietly.',
+    ],
+  },
+}
+
 export const RIVAL_STORY: Record<RivalId, { title: string; lines: string[] }[]> = {
   tansy: [
     { title: 'Grandma\'s Record', lines: ['Grandma got eleven eggs in one day.', 'It is on the shed door. In chalk.', 'I am going to beat it. I have a plan.', 'The plan is running. Fast.'] },
@@ -301,7 +449,7 @@ export const RIVAL_STORY: Record<RivalId, { title: string; lines: string[] }[]> 
 export const GUARDIAN_LINES: Record<string, Record<GuardianLineKey, string[]>> = {
   motherClover: {
     notice: ['One... two... was that three?', 'Who is counting my eggs? Besides me?', 'I count nine. I should count ten.', 'Little thief? Little... visitor?', 'My clover is shaking. Mm.', 'Stay where I can count you.'],
-    chase: ['Back! Put back! Back, back, back!', 'Eleven, twelve, you are on my list!', 'Those are mine, and also the eggs!', 'Slow down so I can count you!', 'Come here, dear. I need to count you.', 'I just want the egg back!'],
+    chase: ['Back! That one was counted! Put it back!', 'Eleven, twelve, you are on my list!', 'That one is on my list! Near the top!', 'Slow down so I can count you!', 'Come here, dear. I need to count you.', 'Stop! Now I have to start again from one!'],
     lost: ['Where did you go? Eleven... twelve...', 'Never mind. I will count again.', 'One, two, three... who was I chasing?', 'Hm. The clover knows. It is not telling.'],
     catch: ['Got you. And one more for the count.', 'Gently now. Put the egg back, dear.', 'Counted. Back to the fork with you.', 'There. I knew it was nine.'],
     nap: ['One sheep, two sheep... eggs, eggs...', 'Just a small count. Very small.', '*snore* ...ten... *snore*', 'I am not asleep. I am thinking in order.'],
@@ -347,6 +495,19 @@ export const VILLAGERS: { id: string; name: string; who: string }[] = [
   { id: 'marlow', name: 'Aunt Marlow', who: 'Keeper of the lost-and-found. Everything in it is hers somehow.' },
   { id: 'tibb', name: 'Tibb', who: 'Lamp-lighter. Afraid of the dark. Excellent at it anyway.' },
 ]
+
+/** Wren after the boardwalk is funded: one bell, then a regular spot at the water and these instead of her phase lines */
+export const WREN_FERRY: { bell: string; river: string[] } = {
+  bell: '*rings the ferry bell*\nThere. I have wanted to do that.',
+  river: [
+    'This is my spot now. The boat\nlikes to see where it is going.',
+    'The marsh is not a river. The\nboat has decided not to mind.',
+    'Rowed out to the third post\nand back. A whole voyage.',
+    'Pondmaw watched me row past.\nNeither of us said a thing. Nice.',
+    'I ring the bell at every\ncrossing. Nobody has to answer.',
+    'Water is up two planks. I wrote\nit down. Someone asked, this time.',
+  ],
+}
 
 // Variant picked by need so the same request always reads the same
 const pick = (v: string[], n: number) => v[Math.abs(n) % v.length]
@@ -446,15 +607,37 @@ export const HATCH_LINES: string[] = [
 
 const LETTER_OPEN: ((t: string) => string)[] = [
   (t) => `You were gone about ${t}. The house stayed in one piece, mostly.`,
-  (t) => `${t} passed while you were away. Nobody noticed. The creatures did.`,
+  (t) => `${t} passed while you were away. The house noticed.`,
   (t) => `After ${t}, the mat has grown quite attached to your absence.`,
 ]
 const LETTER_FROM = ['Grandpa Hollis', 'Wren', 'Mayor Pim', 'Dottie Quill', 'Aunt Marlow']
+// one of your creatures doing its quirk while you were out; time-neutral so it is true for 10 minutes or 10 hours
+const LETTER_PAL: Record<string, (n: string) => string> = {
+  buttonback: (n) => `${n} swept the fallen petals into one tidy pile and sat on it.`,
+  tasselhop: (n) => `${n} patted its spot twice, lay down, then patted it once more to be sure.`,
+  cloverhorn: (n) => `${n} set off to check on something and stopped to smell the clover. It is still on the way.`,
+  siltpuff: (n) => `${n} answered every drip from the eave. None of them were questions.`,
+  cupbill: (n) => `${n} rinsed a pebble until it was the cleanest one. It is under its wing, if you ask.`,
+  lanternfin: (n) => `${n} dimmed its sail for a nap and forgot to turn it back on.`,
+  spooltail: (n) => `${n} wrapped itself up in its own tail and stayed that way. It was not cold.`,
+  needleowl: (n) => `${n} heard a fern rustle and tilted its head. It still does not know what it was.`,
+  duskloom: (n) => `${n} hid its face from the light for a while, then forgave it.`,
+  pebbletoe: (n) => `${n} tested two rocks and napped on the warmer one. You can tell which.`,
+  fanram: (n) => `${n} waited a long time for a breeze to lean into. One came.`,
+  kitecrest: (n) => `${n} practised three little hops before a glide. It did the hops.`,
+  mistlewick: (n) => `${n} shook dew onto the mat and looked very proud of it.`,
+  puddlequill: (n) => `${n} found a puddle and called it a bath.`,
+  lanterncub: (n) => `${n} followed a light around the yard. It may have been the moon.`,
+  starhoof: (n) => `${n} checked its spots against the sky. They still match.`,
+}
 
-export const LETTER = (r: { seconds: number; coins: number; readyEggs: number }): { from: string; body: string } => {
+/** pals: the creatures in your pens (display name + species); an empty yard gets no creature line */
+export const LETTER = (r: { seconds: number; coins: number; readyEggs: number }, pals: { name: string; defId: string }[] = []): { from: string; body: string } => {
   const mins = Math.max(1, Math.round(r.seconds / 60))
   const t = mins >= 90 ? `${Math.round(mins / 60)} hours` : `${mins} minute${s(mins)}`
   const open = LETTER_OPEN[(mins + r.readyEggs) % LETTER_OPEN.length](t)
+  const p = pals.length ? pals[mins % pals.length] : null
+  const pal = p ? ' ' + (LETTER_PAL[p.defId]?.(p.name) ?? `${p.name} kept the yard company.`) : ''
   const coins = r.coins <= 0
     ? 'Nothing to report in coins, which is also information.'
     : r.coins < 50
@@ -462,8 +645,8 @@ export const LETTER = (r: { seconds: number; coins: number; readyEggs: number })
       : `Your friends earned ${r.coins} coins. They are quietly proud.`
   const eggs = r.readyEggs > 0
     ? `${r.readyEggs} egg${s(r.readyEggs)} ${r.readyEggs > 1 ? 'are' : 'is'} ready and waiting politely.`
-    : 'No eggs are ready yet, but they are working on it.'
-  return { from: LETTER_FROM[(mins + r.coins) % LETTER_FROM.length], body: `${open} ${coins} ${eggs}` }
+    : 'No eggs are ready yet. Nothing hatched without you.'
+  return { from: LETTER_FROM[(mins + r.coins) % LETTER_FROM.length], body: `${open}${pal} ${coins} ${eggs}` }
 }
 
 export const STAMPS: Record<string, string> = {
@@ -664,6 +847,21 @@ export interface SysText {
     unlocked: (name: string) => string
   }
   pets: { giftCoins: (name: string, n: number) => string; giftFlower: (name: string) => string }
+  /** yard moments (src/world/yardView.ts): bond level-up in each species' own voice (by creature id), level 5, growing up */
+  yardMoments: {
+    bond: Record<string, (name: string) => string>
+    bondAny: (name: string) => string
+    five: (name: string) => string
+    grew: (name: string, stage: number) => string
+  }
+  /** memory: how a creature came home (book.ts originLine) and its own small habit (traitLine), 4 per species */
+  memory: {
+    when: Record<DayPhase, string>
+    where: Record<'meadow' | 'marsh' | 'woods' | 'bluffs', string>
+    origin: Record<'tagged' | 'hidden' | 'clean' | 'chasedBerry' | 'chased' | 'berry' | 'seen',
+      ((f: { c: string; g: string; r: string; day: number; when: string; where: string }) => string)[]>
+    traits: Record<string, [string, string, string, string]>
+  }
   /** egg quirks: names, carry-chip hints, toasts */
   quirks: {
     heavy: string; shiny: string; wobbly: string
@@ -671,6 +869,12 @@ export interface SysText {
     unseen: (pct: number) => string
     bonus: (kind: string, coins: number) => string
     wobbleDrop: string
+  }
+  /** heist beats (src/entities/guardian.ts, buddy.ts): startle recount and once-a-day comfort lines by guardian id; buddy saves by the buddy's biome (buddy name, guardian name) */
+  heist: {
+    startle: Record<string, string[]>
+    comfort: Record<string, string[]>
+    buddy: Record<'meadow' | 'marsh' | 'woods' | 'bluffs', ((buddy: string, guardian: string) => string)[]>
   }
 }
 export const SYS: SysText = {
@@ -886,9 +1090,106 @@ export const SYS: SysText = {
     dottie: ['Your yard went all colours and\nmy dough rose early. Coincidence.', 'A {c} in every colour. I am\nnot naming a loaf. I might.'],
     marlow: ['Colours over your lawn. Nobody\nhas ever lost one of those.', 'If that {c} gets lost, it will\nnot be in my crate. I checked.'],
   },
+  memory: {
+    when: { dawn: 'at first light', day: 'in broad daylight', shower: 'in the rain', dusk: 'at dusk', night: 'in the dark' },
+    where: { meadow: 'through the clover', marsh: 'through the reeds', woods: 'under the pines', bluffs: 'down the cliff path' },
+    origin: {
+      tagged: [
+        (f) => `${f.r} tagged you for this one on day ${f.day}. You went back.`,
+        (f) => `${f.r} knocked this egg out of your hands ${f.when}. You picked it up again.`,
+        (f) => `Dropped once, when ${f.r} caught up. Carried home anyway.`,
+      ],
+      hidden: [
+        (f) => `Carried ${f.where} ${f.when}, low and quiet. ${f.g} never knew.`,
+        (f) => `You waited in cover with ${f.c} until the path was clear.`,
+        (f) => `${f.c} came home hidden, one patch of cover at a time.`,
+      ],
+      clean: [
+        (f) => `Came home unseen ${f.when}. ${f.g} never looked up.`,
+        (f) => `Walked out ${f.where} like it was yours. ${f.g} never turned around.`,
+        (f) => `Nobody saw this one leave. Day ${f.day}, ${f.when}, not a sound.`,
+      ],
+      chasedBerry: [
+        (f) => `Carried ${f.where} ${f.when}, ${f.g} behind you and one berry lighter.`,
+        (f) => `${f.g} chased you for this one. A berry bought you the last few steps.`,
+        (f) => `Day ${f.day}: one berry, one long run, ${f.g} close enough to hear.`,
+      ],
+      chased: [
+        (f) => `${f.g} chased you ${f.where}, all the way to the edge. You did not drop it.`,
+        (f) => `Brought home at a run ${f.when}, ${f.g} on your heels.`,
+        (f) => `${f.g} saw you, then ran. You ran faster. Day ${f.day}.`,
+      ],
+      berry: [
+        (f) => `Carried ${f.where} ${f.when}. A berry went the other way.`,
+        (f) => `You threw a berry and walked home. ${f.g} is still looking at the berry.`,
+      ],
+      seen: [
+        (f) => `${f.g} saw you take it ${f.when} and decided not to make a thing of it.`,
+        (f) => `Spotted on the way out, but nobody ran. ${f.g} let this one go.`,
+        (f) => `${f.g} watched you all the way out. Neither of you said anything.`,
+      ],
+    },
+    traits: {
+      buttonback: ['Sleeps with one button undone.', 'Keeps a spare petal under its shell, for emergencies.',
+        'Straightens the other piles in the yard when nobody is looking.', 'Scoots backwards when it is embarrassed. It is often embarrassed.'],
+      tasselhop: ['Pats its spot four times when it rains. Nobody knows what four means.', 'Flicks one tassel at a time, never both.',
+        'Pats your foot twice before sitting on it.', 'Hops in place when it hears its name. Also other names.'],
+      cloverhorn: ['Has found three four-leaf clovers. Ate two.', 'Lets bees rest on its antlers and will not move until they leave.',
+        'Takes the long way to everything, on principle.', 'Sniffs every new egg in the yard, then nods.'],
+      siltpuff: ['Croaks back at the kettle.', 'Sleeps with its pouch half full, just in case.',
+        'Once argued with a leaky gutter for an hour. Won.', 'Croaks twice when you come back. Once is for the gate.'],
+      cupbill: ['Has a favourite pebble. It is not the cleanest one. It knows.', 'Rinses its bill after every meal, then once more for luck.',
+        'Offers you a pebble, then takes it back to rinse it again.', 'Sorts its pebbles by colour when nobody is watching.'],
+      lanternfin: ['Glows a little brighter when you say goodnight.', 'Leaves its sail dimmed for days. Calls it saving.',
+        'Flickers in its sleep. Possibly dreaming about light.', 'Points its sail at whoever is talking.'],
+      spooltail: ['Unrolls its tail exactly one turn for people it trusts.', 'Tried to share its tail with a pen mate once. It did not go well.',
+        'Sleeps rolled so tight it looks like a bun.', 'Counts the turns in its tail before bed. Gets a different number every night.'],
+      needleowl: ['Tilts its head the other way, just for you.', 'Has a theory about the ferns. Keeps it private.',
+        'Turns all the way round when someone says its name behind it.', 'Stares at the same fern every morning. Still nothing.'],
+      duskloom: ['Peeks out from one wing for you. Only one.', 'Unfolds at dusk like it has been waiting all day to be right.',
+        'Hums very quietly when the lanterns come on.', 'Sulks through sunny mornings. Forgives the afternoon.'],
+      pebbletoe: ['Keeps a second warm rock in reserve, in case the first one cools.', 'Has tested your hand. You passed.',
+        'Turns its rock over at noon so both sides warm evenly.', 'Lends its second-best rock to whoever looks cold.'],
+      fanram: ['Stands at the top of the yard on windy days like it ordered the weather.', 'Has learned to lean on the fence instead. Still prefers wind.',
+        'Turns its horns toward any breeze, even a sneeze.', 'Waited a whole afternoon for wind once. It came. It was worth it.'],
+      kitecrest: ['Has glided twice. Talks about both.', 'Does its three hops when it is happy, with no plan to glide.',
+        'Practises glides off the porch step. The porch step is very low.', 'Lands facing the way it came, to check.'],
+      mistlewick: ['Saves the biggest dewdrop for you.', 'Gets up before the sun to be first. Is always first.',
+        'Looks put out when the dew is dry. Pretends it meant that.', 'Shakes off the rain too, but with less pride.'],
+      puddlequill: ['Stands in the water bowl and calls it a holiday.', 'Checks the sky every morning and sighs at the sun.',
+        'Has a favourite puddle. Visits the spot after it dries up.', 'Fluffs its quills before rain. It is right every time.'],
+      lanterncub: ['Follows the fireflies to the fence, then comes back to report.', 'Sleeps with its tail tucked under its chin like a night light.',
+        'Has tried to follow the moon three times. Made it to the gate.', 'Glows a little warmer on Lantern Night. It remembers.'],
+      starhoof: ['Has one spot the sky does not. It is keeping an eye on it.', 'Lies on its back on clear nights to compare.',
+        'Gets restless on cloudy nights. It cannot check.', 'Taps a hoof for every star it can name. Taps a lot.'],
+    },
+  },
   pets: {
     giftCoins: (name, n) => `${name} found ${n} coins in the hedge and brought them over.`,
     giftFlower: (name) => `${name} brought you a flower. It is slightly squashed.`,
+  },
+  yardMoments: {
+    bond: {
+      buttonback: (n) => `${n} moved its petal pile closer to where you stand.`,
+      tasselhop: (n) => `${n} patted the grass next to it twice. That spot is yours.`,
+      cloverhorn: (n) => `${n} stopped to smell you on the way to the clover. You came first.`,
+      siltpuff: (n) => `${n} croaks back at your footsteps now, in case they were a question.`,
+      cupbill: (n) => `${n} showed you its cleanest pebble. It did not give it to you. Yet.`,
+      lanternfin: (n) => `${n} keeps its sail lit a little longer when you are near.`,
+      spooltail: (n) => `${n} left one corner of its tail blanket free. It is for you.`,
+      needleowl: (n) => `${n} tilts its head at your footsteps now. It knows what those are.`,
+      duskloom: (n) => `${n} kept its wings open for you. The morning still has to earn it.`,
+      pebbletoe: (n) => `${n} tested two rocks and left you the warmer one.`,
+      fanram: (n) => `${n} leans on you now when there is no wind.`,
+      kitecrest: (n) => `${n} did its three little hops in your direction. That counts as a glide.`,
+      mistlewick: (n) => `${n} shook its dew onto you on purpose. It looks very proud.`,
+      puddlequill: (n) => `${n} saved you a spot in the next puddle.`,
+      lanterncub: (n) => `${n} followed you instead of a lamp for a while. That is a lot.`,
+      starhoof: (n) => `${n} checked its spots, then checked on you. Both still fine.`,
+    },
+    bondAny: (n) => `${n} trusts you a little more.`,
+    five: (n) => `${n} will wait for you at the mat now, whenever you bring an egg home.`,
+    grew: (n, stage) => (stage >= 2 ? `${n} grew a little more. That might be all of it.` : `${n} grew a little.`),
   },
   quirks: {
     heavy: 'Heavy egg', shiny: 'Shiny egg', wobbly: 'Wobbly egg',
@@ -898,5 +1199,25 @@ export const SYS: SysText = {
     unseen: (pct) => `Unseen +${pct}%`,
     bonus: (kind, coins) => `${kind} bonus: +${coins} coins`,
     wobbleDrop: 'The egg wriggled right out of your hands.',
+  },
+  heist: {
+    startle: {
+      motherClover: ['One, two, th-- One. One, two...', 'Hold on. I had four. Did I have four?', 'That is not the number I left.'],
+      oldPondmaw: ['Hm. The nest is lighter. I can tell.', 'One... fewer. One fewer.'],
+      hushwing: ['I was awake. Why is there a gap?', 'Who moved that. I saw. Nearly.'],
+      grumbleram: ['Sorry, nest, I-- wait. Wait.', 'Excuse me. That was an egg.'],
+    },
+    comfort: {
+      motherClover: ['Someone left a pebble where the egg was. It is a nice pebble.', 'I counted again. Still plenty. Good.'],
+      oldPondmaw: ['There is a dent in the nest. I have decided it is a feature.', 'The pond says eggs travel. I said fine.'],
+      hushwing: ['Someone left a feather in the nest. Not mine. I am keeping it.', 'One fewer to watch. I will watch the rest harder.'],
+      grumbleram: ['There is a gap in the nest. I have apologised to it.', 'The nest has more room now. The rock and I agree.'],
+    },
+    buddy: {
+      meadow: [(b, g) => `${b} kept pace. ${g} came up one step short.`, (b, g) => `${b} ran the whole way with you. ${g} ran out of meadow.`],
+      marsh: [(b, g) => `${b} croaked. ${g} looked the other way.`, (b, g) => `${b} made a small noise in the reeds. ${g} went to check on it.`],
+      woods: [(b, g) => `${b} held very still. ${g} walked right past you both.`, (b, g) => `${b} kept quiet in the ferns. ${g} did not look down.`],
+      bluffs: [(b, g) => `${b} had one more berry. ${g} took it.`, (b, g) => `That last berry was ${b}'s idea. ${g} agreed with it.`],
+    },
   },
 }

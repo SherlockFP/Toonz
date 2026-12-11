@@ -61,7 +61,7 @@ export interface GameEvents {
   'find': { id: string; label: string; at: Vec2 }
   'decor': { owned: string[] }
   'daily': { reward: string }
-  'villager:talk': { id: string; line: string; at: Vec2 }
+  'villager:talk': { id: string; line: string; at: Vec2; bell?: boolean }
   'stand:buy': { tier: string; cost: number }
   'trial:start': { biome: string }
   'trial:end': { biome: string; ms: number; beat: string[]; best: boolean }

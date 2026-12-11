@@ -5,9 +5,10 @@ import { BIOME_DEFS, CREATURE_BY_ID, GUARDIANS, CREATURES, MUTATION_DEFS } from 
 import { BASE, PROJECTS, UPGRADES, bondLevel } from '../data/economy'
 import { LANG, STAMPS, SYS, TUTORIAL } from '../data/text'
 import { BIOMES } from '../data/types'
-import type { CreatureInstance, EggData, HatKind, ProjectId, UpgradeId } from '../data/types'
+import type { AlbumEntry, CreatureInstance, EggData, HatKind, ProjectId, UpgradeId } from '../data/types'
 import type { GameState } from '../game/state'
 import { YARDS } from '../game/layout'
+import { traitIndex } from './book'
 import { Requests } from './requests'
 
 export interface OfflineReport { seconds: number; coins: number; readyEggs: number }
@@ -34,6 +35,7 @@ export const FEATHER = { income: 0.05, hatch: 0.02, hedgeAt: 3, twoIncubatorsAt:
 /** seconds of a creature's income its coin bubble can hold; more than that goes straight to the purse */
 export const HELD_SECONDS = 60
 export const MIGRATE_HATCHES = 65
+export const ALBUM_CAP = 200
 const MIGRATE_PROJECTS: ProjectId[] = ['boardwalk', 'lanterns', 'ladder']
 /** stamp id -> wardrobe item it unlocks (the toast label lives in SYS.unlock) */
 const STAMP_UNLOCKS: Record<string, string> = {
@@ -101,6 +103,8 @@ export class Home {
       this.state.basket.push(egg)
       this.fillIncubators(Date.now())
       if (egg.bought) return // a bought egg is not a run: no run stats or clean bonus (the Stand restock lives in stand.ts)
+      const buddy = this.state.pens.find((c) => c.uid === this.state.buddy)
+      if (buddy) this.addBond(buddy, BASE.bondBank)
       this.state.stats.runs++
       if (!clean) this.streak = 0
       if (clean) {
@@ -288,7 +292,9 @@ export class Home {
     inc.hatchMs = 0
     this.notified.delete(egg.id)
 
-    const creature: CreatureInstance = { uid: uid('c'), defId: egg.creatureId, mutation: egg.mutation, bornAt: now, bond: 0 }
+    const id = uid('c')
+    const creature: CreatureInstance = { uid: id, defId: egg.creatureId, mutation: egg.mutation, bornAt: now, bond: 0, trait: traitIndex(id) }
+    if (egg.origin) creature.origin = egg.origin
     ;(s.pens.length < this.penCapacity() ? s.pens : s.porch).push(creature)
     const key = `${creature.defId}:${creature.mutation}`
     const first = !s.book[key]
@@ -323,20 +329,49 @@ export class Home {
 
   // ---------- creatures
 
-  pat(uidStr: string): void {
+  /** first pat of the local day gives BASE.bondFirstPat, later ones BASE.bondPerPat (same cooldown) */
+  pat(uidStr: string, now = Date.now()): void {
     const s = this.state
     const c = s.pens.find((x) => x.uid === uidStr) ?? s.porch.find((x) => x.uid === uidStr)
     if (!c) return
     const last = this.lastPat.get(uidStr)
     if (last !== undefined && this.clock - last < PAT_COOLDOWN) return
     this.lastPat.set(uidStr, this.clock)
-    const before = bondLevel(c.bond)
-    c.bond += BASE.bondPerPat
-    const after = bondLevel(c.bond)
+    const day = localDay(now)
+    const first = c.patDay !== day
+    c.patDay = day
+    const up = this.addBond(c, first ? BASE.bondFirstPat : BASE.bondPerPat)
     s.stats.pats++
-    if (after >= 5) this.addStamp('bond5')
     if (s.tutorial === 4) s.tutorial = -1
-    this.events.emit('creature:pat', { uid: uidStr, bondLevelUp: after > before })
+    this.events.emit('creature:pat', { uid: uidStr, bondLevelUp: up })
+  }
+
+  /** the player took this creature's gift in the yard */
+  bondGift(uidStr: string): void {
+    const c = this.state.pens.find((x) => x.uid === uidStr) ?? this.state.porch.find((x) => x.uid === uidStr)
+    if (c) this.addBond(c, BASE.bondGift)
+  }
+
+  /** bond only grows; emits 'bond:up' when the level rises. Returns whether it did. */
+  private addBond(c: CreatureInstance, n: number): boolean {
+    const before = bondLevel(c.bond)
+    c.bond += n
+    const after = bondLevel(c.bond)
+    if (after >= 5) this.addStamp('bond5')
+    if (after > before) this.events.emit('bond:up', { uid: c.uid, level: after })
+    return after > before
+  }
+
+  /** write goodbyes to the album, newest first, keeping ALBUM_CAP */
+  private remember(list: CreatureInstance[], how: AlbumEntry['how'], now: number): void {
+    const s = this.state
+    s.album.unshift(...list.map((c) => {
+      const a: AlbumEntry = { uid: c.uid, defId: c.defId, mutation: c.mutation, bond: c.bond, days: Math.max(0, Math.floor((now - c.bornAt) / 86_400_000)), season: s.season, how, at: now }
+      if (c.nick) a.nick = c.nick
+      if (c.origin) a.origin = c.origin
+      return a
+    }))
+    s.album.splice(ALBUM_CAP)
   }
 
   canBuddy(uidStr: string): boolean {
@@ -362,8 +397,13 @@ export class Home {
     return true
   }
 
-  retire(uidStr: string): void {
+  /** Send a creature to the Sanctuary: album entry and 'goodbye' first (the UI's send-off), then the coins. */
+  retire(uidStr: string, now = Date.now()): void {
     const s = this.state
+    const gone = s.pens.find((x) => x.uid === uidStr) ?? s.porch.find((x) => x.uid === uidStr)
+    if (!gone) return
+    this.remember([gone], 'sanctuary', now)
+    this.events.emit('goodbye', { uid: uidStr, how: 'sanctuary' })
     let i = s.pens.findIndex((x) => x.uid === uidStr)
     const list = i >= 0 ? s.pens : s.porch
     if (i < 0) i = s.porch.findIndex((x) => x.uid === uidStr)
@@ -466,10 +506,14 @@ export class Home {
   }
 
   /** Send the flock off to the far valley. Returns false when not available. */
-  migrate(): boolean {
+  migrate(now = Date.now()): boolean {
     const p = this.migrationPreview()
     if (!p.available) return false
     const s = this.state
+    // the flock flies off: every pen and porch creature goes in the album (with the season it lived in) before the wipe
+    const flock = [...s.pens, ...s.porch]
+    this.remember(flock, 'migration', now)
+    for (const c of flock) this.events.emit('goodbye', { uid: c.uid, how: 'migration' })
     s.feathers += p.feathersGain
     s.season++
     s.coins = 0
@@ -554,6 +598,12 @@ function coinGoal(name: string, coins: number, cost: number): Goal {
   const fund = coins >= cost
   const cur = Math.min(Math.floor(coins), cost)
   return { text: `${name}: ${cur}/${cost} ${G.coins}${fund ? G.toFund : ''}`, short: `${name} ${cur}/${cost}`, progress: Math.min(1, coins / cost), fund }
+}
+
+/** local calendar date YYYY-MM-DD (the 'first pat of the day' key) */
+export function localDay(t: number): string {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 const cap = (x: string): string => x[0].toLocaleUpperCase(LANG) + x.slice(1)

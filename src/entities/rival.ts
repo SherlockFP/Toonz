@@ -3,6 +3,8 @@
 import * as THREE from 'three'
 import { MOVE } from '../data/economy'
 import { LANG, RIVAL_LINES, type RivalLineKey } from '../data/text'
+import { RIVAL_LINES_AFTER as AFTER_EN, RIVAL_LINES_MID as MID_EN } from '../data/text.en'
+import { RIVAL_LINES_AFTER as AFTER_TR, RIVAL_LINES_MID as MID_TR } from '../data/text.tr'
 import type { BiomeId, RivalId } from '../data/types'
 import { BIOMES, RIVALS } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
@@ -153,6 +155,13 @@ const DARE_END: Record<RivalId, Record<'en' | 'tr', { lose: string; win: string 
   },
 }
 
+/** The line pool for a rival at her story beat: the finale pool from beat 5, the mid pool from beat 3, else the base pool. */
+export function rivalLines(id: RivalId, key: RivalLineKey, beat: number): string[] {
+  const after = (LANG === 'tr' ? AFTER_TR : AFTER_EN)[id][key]
+  const mid = (LANG === 'tr' ? MID_TR : MID_EN)[id][key]
+  return (beat >= 5 && after) || (beat >= 3 && mid) || RIVAL_LINES[id][key]
+}
+
 export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   const { events, rng, state } = ctx
   const player = ctx.player
@@ -175,7 +184,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
 
   const say = (b: Brain, key: RivalLineKey, force = false, line?: string) => {
     if (!force && ctx.time - b.sayAt < 3) return
-    const lines = line ? [line] : RIVAL_LINES[b.id][key]
+    const lines = line ? [line] : rivalLines(b.id, key, state.rivals[b.id].beat)
     if (!lines?.length) return
     b.sayAt = ctx.time
     events.emit('rival:say', { who: b.id, line: rng.pick(lines) })
@@ -504,9 +513,10 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
     if (k.stunned <= 0) {
       const dp = dist(k.pos, player.pos)
       if (!k.carrying && dp < 5 && ctx.time - b.greetAt > 30 && b.state !== 'tag') {
+        const again = b.greetAt >= 0 && ctx.time - b.greetAt < 120 // still hanging around: chat instead of saying hello twice
         b.greetAt = ctx.time
         b.rig.emote('wave')
-        say(b, 'greet')
+        say(b, again ? 'idle' : 'greet')
         k.facing = turnToward(k.facing, yawOf(player.pos.x - k.pos.x, player.pos.z - k.pos.z), 2)
       }
       if (active && !eggs.festival && canTag(b)) {

@@ -272,6 +272,152 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
   },
 }
 
+export const RIVAL_LINES_MID: Record<RivalId, Partial<Record<RivalLineKey, string[]>>> = {
+  tansy: {
+    greet: [
+      'Yine sen! İyi. Yenecek birine ihtiyacım var. Kibarca.',
+      'Islığı kedinin üstünde denedim. Kedi gitti.',
+      'Anneannem seni sordu. Hızlı dedim. Hızlıca.',
+      'On bir, kulübenin kapısında. Her sabah bakıyorum.',
+      '*tek parlak nota* O tedirginlikti. Merhaba.',
+      'Günaydın! Buraya koşarak geldim. Tabii ki.',
+    ],
+    idle: [
+      '*tek parlak nota ıslık çalar* Şş. O benim içindi.',
+      'Yorgun değilim. Ayakkabılarım yorgun.',
+      'Kafamda yumurta sayıyorum. Hep on birde duruyorum.',
+      'On yaş ve dörtte üç. O çeyrek elinden geleni yapıyor.',
+      'Anneannem yol açıksa ıslık çal der. Açık. Sayılır.',
+    ],
+    bank: [
+      'Evdeyim! Tebeşirle yaz. Mecazen. Şimdilik.',
+      'Teslim! Kulübenin kapısına yer lazım olacak.',
+      'Güvende. Yol boyu ıslık çaldım. Usulca.',
+      'Bir tane daha. Anneanne, sayıyor musun?',
+      'İçeride! Dizlerime ne kadar hızlı olduğunu söyleme.',
+    ],
+  },
+  bram: {
+    greet: [
+      'Ah, merhaba. Sadece azıcık sıçradım. Bu bir ilerleme.',
+      'Günaydın. Sinirlerimi ölçtüm. Biraz küçülmüşler.',
+      'Nell korkarak yürümek de sayılır diyor. Yürüyorum.',
+      'Pardon. Merhaba. Çoğunlukla merhaba.',
+      'Buraya geniş yoldan geldim. Hâlâ geniş. İyi.',
+    ],
+    idle: [
+      'Cesurca yerimde duruyorum. Sayılır. Nell öyle dedi.',
+      'Bugün üç inç sıçradım. Dörtten düştü.',
+      'Korkarak yürü. Korkarak yürü. Tamam.',
+      'Kısa yolu ölçüyorum. Sadece ölçüyorum. Şimdilik.',
+      'Özür dilememeyi çalışıyorum. Pardon. Yine.',
+    ],
+    bank: [
+      'Evdeyim. Yol boyu korktum. Yine de gittim.',
+      'Teslim. Ellerim sadece başta titredi.',
+      'Getirdim. 296 adım. Öncekinden on altı adım cesur.',
+      'Güvende. Bunun yazılmasını isterim. Nazikçe.',
+      'Evdeyim! Bir kez bile arkama bakmadım. İki kez.',
+    ],
+  },
+  nell: {
+    greet: [
+      'Sen. On ikinci sayfa kalabalıklaşıyor.',
+      'Günaydın. Bir sütun ekledim. Ne için diye sorma.',
+      'Rövanş durumu: hâlâ borçlusun. Merhaba.',
+      'Son kaçışın maviyle yazıldı. Hepsi maviyle.',
+      'Hm. Geri geldin. Bekliyordum diye yazmıştım.',
+    ],
+    idle: [
+      '*adını yazar, üstünü çizer, yeniden yazar*',
+      'Beşte üç. Bunu düşünüyorum. Sürekli.',
+      'On ikinci sayfaya bakmayı bırak. Üstünde bir şey yok.',
+      'Seni inceliyorum. İzlemekten farklı. Azıcık.',
+      'Çok tutarlı bir tesadüf yine de tesadüftür. Çoğunlukla.',
+    ],
+    bank: [
+      'Not edildi. Maviyle, maalesef.',
+      'Teslim. Bunu rövanşta aç. Ben açacağım.',
+      'Evdeyim. Sütun güncellendi. Düzgünce.',
+      'Tamam. Bu on üçüncü sayfaya. On iki doldu.',
+      'Getirdim. Bir teorim vardı. Tuttu.',
+    ],
+  },
+}
+
+export const RIVAL_LINES_AFTER: Record<RivalId, Partial<Record<RivalLineKey, string[]>>> = {
+  tansy: {
+    greet: [
+      'Günaydın! Tebeşir izim hâlâ orada. İki kez baktım.',
+      'Anneannemin altına, üstüne değil. Anlaşma buydu.',
+      'On iki. Yeni sayı bu. Anneanneme söyleme.',
+      'Merhaba, rakip. Arkadaş-rakip. Rakip-arkadaş.',
+      'Anneannem beraberlik kapıya yakışmış diyor. Yakışmış.',
+      '*tek parlak nota* O mutlu olanıydı.',
+    ],
+    idle: [
+      'Bazen gidip tebeşire bakıyorum. Sadece bakmak için.',
+      'On iki, beraberlikten bir fazla. Hesapladım.',
+      'Islığı bana anneannem öğretti. Ben ona rotamı öğrettim.',
+      'Kulübenin kapısına yağmur yağdı. Tebeşir dayandı.',
+      'Yarışmak artık daha güzel. Nedenini sorma. Biliyorum.',
+    ],
+    bank: [
+      'Teslim! Bu on iki için.',
+      'Evdeyim. İkinci tebeşir izine bir adım daha.',
+      'Güvende! Kapı gurur duyardı. Kapılar duyamaz.',
+      'Getirdim. Kapının yarısı anneannemde kalsın.',
+      'İçeride! On iki neye uğradığını şaşıracak.',
+    ],
+  },
+  bram: {
+    greet: [
+      'Merhaba! Sopayı getirdim. Hâlâ bir sopa boyundayım.',
+      'Günaydın. Kısa yoldan geldim. Bilerek.',
+      'Ah, sensin. Sadece nezaketen sıçradım.',
+      'Bu sabah yine sopanın yanında durdum. Aynı. İyi.',
+      'Merhaba. Pardon. Hayır. Pardon değil. Merhaba.',
+    ],
+    idle: [
+      'Sopa kapımın yanında duruyor. Yarıştan önce bakarım.',
+      'Hâlâ korkuyorum. Hâlâ yürüyorum. İkisi de olur.',
+      'Bekçiden yine özür diledim. Bu sefer başını salladı.',
+      'Bir sopa boyundayım. Bazı günler bir sopa ve biraz.',
+      'Büyüğün yanından artık geçiyorum. Yavaşça. Saygıyla.',
+    ],
+    bank: [
+      'Evdeyim. Kısa yol. Ölçmedim bile.',
+      'Teslim. Küçük bir alkış lütfen. Küçük.',
+      'Getirdim. Midem artık benimle tartışmıyor.',
+      'Güvende. Bir sopalık cesaret, tamamen kullanıldı.',
+      'Evdeyim! Bu sefer kimseden özür dilemedim. Tuhaf.',
+    ],
+  },
+  nell: {
+    greet: [
+      'Sen. Sayfayı sakladın mı? Cevap verme. İyi.',
+      'İkinci defter. Birinci sayfa sensin. Tesadüf.',
+      'Günaydın. İki kalem getirdim. Biri senin.',
+      'Merhaba. Bir kere güzel yarıştı dedim. Hâlâ geçerli.',
+      'Dinlenmiş görünüyorsun. Bunu yazmayı bıraktım. Sayılır.',
+    ],
+    idle: [
+      'Yeni defter. Yine de senin adında açılıyor.',
+      'Son sayfada güzel yarıştı yazıyordu. Ciddiydim. Bir kere.',
+      'Artık daha az yazıyorum. Daha çok izliyorum. Daha kötü.',
+      'Tansy\'nin tebeşiri, Bram\'ın sopası. Bende birinci sayfa.',
+      'Yarın rövanş. Bu kalıcı bir kayıt.',
+    ],
+    bank: [
+      'Not edildi. Yeni defterde.',
+      'Teslim. Bu senin adının yanına. Altına değil.',
+      'Evdeyim. Buna güzel bir yarış derim. Kâğıt üstünde.',
+      'Tamam. Bir dahakine kalem getir. Nedenini biliyorsun.',
+      'Getirdim. Yeni defter onaylıyor. Sessizce.',
+    ],
+  },
+}
+
 export const RIVAL_STORY: Record<RivalId, { title: string; lines: string[] }[]> = {
   tansy: [
     { title: 'Anneannemin Rekoru', lines: ['Anneannem bir günde on bir yumurta topladı.', 'Kulübenin kapısında yazıyor. Tebeşirle.', 'Onu geçeceğim. Bir planım var.', 'Plan şu: koşmak. Hızlı.'] },
@@ -299,7 +445,7 @@ export const RIVAL_STORY: Record<RivalId, { title: string; lines: string[] }[]> 
 export const GUARDIAN_LINES: Record<string, Record<GuardianLineKey, string[]>> = {
   motherClover: {
     notice: ['Bir... iki... üç müydü o?', 'Yumurtalarımı kim sayıyor? Ben dışında?', 'Dokuz sayıyorum. On olmalıydı.', 'Küçük hırsız? Küçük... misafir?', 'Yoncam titriyor. Mm.', 'Sayabileceğim yerde dur.'],
-    chase: ['Geri! Koy yerine! Geri, geri, geri!', 'On bir, on iki, sen listemdesin!', 'Onlar benim, yumurtalar da!', 'Yavaşla da seni sayayım!', 'Gel buraya, canım. Seni saymam lazım.', 'Ben sadece yumurtamı istiyorum!'],
+    chase: ['Geri! O sayılmıştı! Koy yerine!', 'On bir, on iki, sen listemdesin!', 'O benim listemde! Hem de en üstlerde!', 'Yavaşla da seni sayayım!', 'Gel buraya, canım. Seni saymam lazım.', 'Dur! Şimdi birden başlamam lazım!'],
     lost: ['Nereye gittin? On bir... on iki...', 'Boş ver. Yeniden sayarım.', 'Bir, iki, üç... kimi kovalıyordum?', 'Hm. Yonca biliyor. Söylemiyor.'],
     catch: ['Yakaladım. Sayıma bir tane daha.', 'Nazikçe şimdi. Yumurtayı bırak, canım.', 'Sayıldın. Çatala geri.', 'İşte. Dokuz olduğunu biliyordum.'],
     nap: ['Bir koyun, iki koyun... yumurta, yumurta...', 'Küçük bir sayış. Çok küçük.', '*horultu* ...on... *horultu*', 'Uyumuyorum. Sırayla düşünüyorum.'],
@@ -345,6 +491,18 @@ export const VILLAGERS: { id: string; name: string; who: string }[] = [
   { id: 'marlow', name: 'Marlow Teyze', who: 'Kayıp eşya dolabının bekçisi. İçindeki her şey bir şekilde onun.' },
   { id: 'tibb', name: 'Tibb', who: 'Fener yakıcı. Karanlıktan korkar. Yine de harika yapar.' },
 ]
+
+export const WREN_FERRY: { bell: string; river: string[] } = {
+  bell: '*kayık çanını çalar*\nİşte. Bunu çok istemiştim.',
+  river: [
+    'Burası artık benim yerim. Kayık\nnereye gittiğini görmek istiyor.',
+    'Bataklık nehir değil. Kayık\nbuna aldırmamaya karar verdi.',
+    'Üçüncü direğe kadar kürek çekip\ndöndüm. Koca bir yolculuk.',
+    'Pondmaw geçişimi izledi. İkimiz\nde bir şey demedik. İyiydi.',
+    'Her geçişte çanı çalıyorum.\nKimsenin cevap vermesi gerekmez.',
+    'Su yükseldi, iki tahta kadar.\nYazdım. Bu sefer soran oldu.',
+  ],
+}
 
 // Numbers take no plural in Turkish, and place names stay bare (no case suffix on foreign names)
 const pick = (v: string[], n: number) => v[Math.abs(n) % v.length]
@@ -443,15 +601,35 @@ export const HATCH_LINES: string[] = [
 
 const LETTER_OPEN: ((t: string) => string)[] = [
   (t) => `Yaklaşık ${t} yoktun. Ev bütün kaldı, neredeyse.`,
-  (t) => `Sen yokken ${t} geçti. Kimse fark etmedi. Yaratıklar etti.`,
+  (t) => `Sen yokken ${t} geçti. Ev fark etti.`,
   (t) => `${t} sonra paspas yokluğuna iyice alıştı.`,
 ]
 const LETTER_FROM = ['Hollis Dede', 'Wren', 'Muhtar Pim', 'Dottie Quill', 'Marlow Teyze']
+const LETTER_PAL: Record<string, (n: string) => string> = {
+  buttonback: (n) => `${n} düşen yaprakları derli toplu bir yığın yaptı ve üstüne oturdu.`,
+  tasselhop: (n) => `${n} yerine iki kez pat pat vurdu, yattı, sonra emin olmak için bir kez daha vurdu.`,
+  cloverhorn: (n) => `${n} bir şeye bakmaya çıktı, yolda yoncayı koklamak için durdu. Hâlâ yolda.`,
+  siltpuff: (n) => `${n} saçaktan düşen her damlaya cevap verdi. Hiçbiri soru değildi.`,
+  cupbill: (n) => `${n} bir çakıl taşını en temizi olana kadar yıkadı. Sorarsan, kanadının altında.`,
+  lanternfin: (n) => `${n} şekerleme için yelkenini kıstı ve geri açmayı unuttu.`,
+  spooltail: (n) => `${n} kendi kuyruğuna sarındı ve öyle kaldı. Üşümüyordu.`,
+  needleowl: (n) => `${n} bir eğrelti hışırtısı duydu, başını yana eğdi. Ne olduğunu hâlâ bilmiyor.`,
+  duskloom: (n) => `${n} bir süre yüzünü ışıktan sakladı, sonra ışığı affetti.`,
+  pebbletoe: (n) => `${n} iki taşı denedi, sıcak olanın üstünde uyudu. Hangisi olduğu belli.`,
+  fanram: (n) => `${n} yaslanacak bir esinti için uzun süre bekledi. Biri geldi.`,
+  kitecrest: (n) => `${n} süzülmeden önce üç küçük sıçrayış provası yaptı. Sıçrayışları yaptı.`,
+  mistlewick: (n) => `${n} paspasın üstüne çiy silkeledi ve bununla çok gurur duydu.`,
+  puddlequill: (n) => `${n} bir su birikintisi buldu ve buna banyo dedi.`,
+  lanterncub: (n) => `${n} bahçede bir ışığın peşinden gitti. Ay olabilir.`,
+  starhoof: (n) => `${n} beneklerini gökyüzüyle karşılaştırdı. Hâlâ aynılar.`,
+}
 
-export const LETTER = (r: { seconds: number; coins: number; readyEggs: number }): { from: string; body: string } => {
+export const LETTER = (r: { seconds: number; coins: number; readyEggs: number }, pals: { name: string; defId: string }[] = []): { from: string; body: string } => {
   const mins = Math.max(1, Math.round(r.seconds / 60))
   const t = mins >= 90 ? `${Math.round(mins / 60)} saat` : `${mins} dakika`
   const open = LETTER_OPEN[(mins + r.readyEggs) % LETTER_OPEN.length](t)
+  const p = pals.length ? pals[mins % pals.length] : null
+  const pal = p ? ' ' + (LETTER_PAL[p.defId]?.(p.name) ?? `${p.name} bahçeye arkadaşlık etti.`) : ''
   const coins = r.coins <= 0
     ? 'Para konusunda bildirecek bir şey yok, bu da bir bilgi.'
     : r.coins < 50
@@ -459,8 +637,8 @@ export const LETTER = (r: { seconds: number; coins: number; readyEggs: number })
       : `Arkadaşların ${r.coins} para kazandı. Sessizce gurur duyuyorlar.`
   const eggs = r.readyEggs > 0
     ? `${r.readyEggs} yumurta hazır, kibarca bekliyor.`
-    : 'Henüz hazır yumurta yok, ama üzerinde çalışıyorlar.'
-  return { from: LETTER_FROM[(mins + r.coins) % LETTER_FROM.length], body: `${open} ${coins} ${eggs}` }
+    : 'Henüz hazır yumurta yok. Sensiz hiçbir şey çatlamadı.'
+  return { from: LETTER_FROM[(mins + r.coins) % LETTER_FROM.length], body: `${open}${pal} ${coins} ${eggs}` }
 }
 
 export const STAMPS: Record<string, string> = {
@@ -824,9 +1002,106 @@ export const SYS: SysText = {
     dottie: ['Bahçen renk renk oldu, hamurum\nerken kabardı. Tesadüf.', 'Her renginden bir {c}. Ekmeğe\nad koymayacağım. Belki koyarım.'],
     marlow: ['Çimenin üstünde renkler. Kimse\nböyle bir şey kaybetmedi.', 'O {c} kaybolursa sandığımda\nolmayacak. Baktım.'],
   },
+  memory: {
+    when: { dawn: 'gün doğarken', day: 'güpegündüz', shower: 'yağmurun altında', dusk: 'akşam inerken', night: 'karanlıkta' },
+    where: { meadow: 'yoncaların arasından', marsh: 'sazların arasından', woods: 'çamların altından', bluffs: 'yamaç yolundan' },
+    origin: {
+      tagged: [
+        (f) => `${f.r} bu yumurta için seni ${f.day}. günde ebeledi. Sen geri döndün.`,
+        (f) => `${f.r} bu yumurtayı ${f.when} elinden düşürttü. Sen yine aldın.`,
+        (f) => `${f.r} yetişince bir kez düştü. Yine de eve geldi.`,
+      ],
+      hidden: [
+        (f) => `Eğilerek, sessizce, ${f.when} ${f.where} getirdin. ${f.g} hiç anlamadı.`,
+        (f) => `${f.c} ile bir kuytuda, yol açılana kadar bekledin.`,
+        (f) => `${f.c} eve saklana saklana geldi, bir kuytudan ötekine.`,
+      ],
+      clean: [
+        (f) => `Eve kimseye görünmeden geldi, ${f.when}. ${f.g} başını bile kaldırmadı.`,
+        (f) => `Kendi malınmış gibi ${f.where} yürüyüp çıktın. ${f.g} bir kez bile dönüp bakmadı.`,
+        (f) => `Bunun gidişini kimse görmedi. ${f.day}. gün, ${f.when}, çıt çıkmadan.`,
+      ],
+      chasedBerry: [
+        (f) => `Arkanda ${f.g}, cebinde bir böğürtlen eksik: ${f.when} ${f.where} getirdin.`,
+        (f) => `${f.g} bunun için seni kovaladı. Son birkaç adımı bir böğürtlen kazandırdı.`,
+        (f) => `${f.day}. gün: bir böğürtlen, uzun bir koşu, sesini duyacak kadar yakında ${f.g}.`,
+      ],
+      chased: [
+        (f) => `${f.g} seni ${f.where} ta sınıra kadar kovaladı. Düşürmedin.`,
+        (f) => `Koşa koşa geldi, ${f.when}, ${f.g} hemen arkanda.`,
+        (f) => `${f.g} seni gördü, sonra koştu. Sen daha hızlı koştun. ${f.day}. gün.`,
+      ],
+      berry: [
+        (f) => `Bir böğürtlen öbür yöne gitti, bu yumurta ${f.where} eve geldi.`,
+        (f) => `Bir böğürtlen attın ve eve yürüdün. ${f.g} hâlâ böğürtlene bakıyor.`,
+      ],
+      seen: [
+        (f) => `${f.g} aldığını gördü, ${f.when}, ve olay çıkarmamaya karar verdi.`,
+        (f) => `Çıkarken görüldün ama kimse koşmadı. ${f.g} bu seferlik göz yumdu.`,
+        (f) => `${f.g} seni ta çıkışa kadar izledi. İkiniz de bir şey demediniz.`,
+      ],
+    },
+    traits: {
+      buttonback: ['Bir düğmesi açık uyur.', 'Kabuğunun altında yedek bir yaprak saklar, acil durumlar için.',
+        'Kimse bakmazken bahçedeki öbür yığınları da düzeltir.', 'Utanınca geri geri kayar. Sık sık utanır.'],
+      tasselhop: ['Yağmur yağınca yatağına dört kez vurur. Dördün ne demek olduğunu kimse bilmiyor.', 'Püsküllerini tek tek sallar, ikisini birden asla.',
+        'Ayağının üstüne oturmadan önce ona iki kez pat pat vurur.', 'Adını duyunca yerinde zıplar. Başka adları duyunca da.'],
+      cloverhorn: ['Üç tane dört yapraklı yonca buldu. İkisini yedi.', 'Arılar boynuzlarında dinlenir, gidene kadar kıpırdamaz.',
+        'Her yere uzun yoldan gider, prensip meselesi.', 'Bahçeye gelen her yeni yumurtayı koklar, sonra başını sallar.'],
+      siltpuff: ['Çaydanlığa vraklayarak cevap verir.', 'Kesesi yarı dolu uyur, ne olur ne olmaz.',
+        'Bir keresinde akan bir olukla bir saat tartıştı. Kazandı.', 'Sen dönünce iki kez vraklar. Biri kapı için.'],
+      cupbill: ['Favori bir çakılı var. En temizi o değil. Biliyor.', 'Her yemekten sonra gagasını yıkar, sonra şans için bir kez daha.',
+        'Sana bir çakıl uzatır, sonra tekrar yıkamak için geri alır.', 'Kimse bakmazken çakıllarını renge göre dizer.'],
+      lanternfin: ['İyi geceler deyince biraz daha parlak yanar.', 'Yelkenini günlerce kısık bırakır. Buna tasarruf der.',
+        'Uykusunda titrek titrek yanar. Belki rüyasında ışık görüyordur.', 'Yelkenini kim konuşuyorsa ona çevirir.'],
+      spooltail: ['Güvendiği kişiler için kuyruğunu tam bir tur açar.', 'Bir kere kuyruğunu kulübe arkadaşıyla paylaşmayı denedi. İyi gitmedi.',
+        'O kadar sıkı kıvrılıp uyur ki çöreğe benzer.', 'Yatmadan önce kuyruğundaki turları sayar. Her gece başka bir sayı çıkar.'],
+      needleowl: ['Senin için başını öbür yana eğer.', 'Eğreltiler hakkında bir teorisi var. Kendine saklıyor.',
+        'Arkasından adı söylenince tam bir tur döner.', 'Her sabah aynı eğreltiye bakar. Hâlâ bir şey yok.'],
+      duskloom: ['Senin için bir kanadının arkasından bakar. Yalnız birinin.', 'Akşam olunca açılır, bütün gün haklı çıkmayı beklemiş gibi.',
+        'Fenerler yanınca çok sessizce mırıldanır.', 'Güneşli sabahlar boyunca surat asar. Öğleden sonrayı affeder.'],
+      pebbletoe: ['İlki soğursa diye yedekte ikinci bir sıcak taş tutar.', 'Elini denedi. Geçtin.',
+        'Öğlen taşını çevirir, iki yüzü de eşit ısınsın diye.', 'İkinci en iyi taşını kim üşüyorsa ona ödünç verir.'],
+      fanram: ['Rüzgârlı günlerde bahçenin en yükseğinde durur, havayı kendisi ısmarlamış gibi.', 'Çite yaslanmayı öğrendi. Yine de rüzgârı tercih eder.',
+        'Boynuzlarını her esintiye çevirir, hapşırığa bile.', 'Bir keresinde bütün öğleden sonra rüzgâr bekledi. Geldi. Değdi.'],
+      kitecrest: ['İki kez süzüldü. İkisini de anlatır.', 'Mutlu olunca üç sıçrayışını yapar, süzülmeye hiç niyeti yokken.',
+        'Veranda basamağından süzülme çalışır. Basamak çok alçak.', 'Kontrol etmek için geldiği yöne dönük konar.'],
+      mistlewick: ['En büyük çiy damlasını sana saklar.', 'İlk olmak için güneşten önce kalkar. Hep ilktir.',
+        'Çiy kuruyunca bozulur. Öyle istemiş gibi yapar.', 'Yağmuru da silkeler, ama daha az gururla.'],
+      puddlequill: ['Su kabının içinde durur ve buna tatil der.', 'Her sabah göğe bakar ve güneşe iç çeker.',
+        'Favori bir su birikintisi var. Kuruduktan sonra da yerine uğrar.', 'Yağmurdan önce dikenlerini kabartır. Her seferinde haklı çıkar.'],
+      lanterncub: ['Ateşböceklerinin peşinden çite kadar gider, sonra dönüp anlatır.', 'Kuyruğunu gece lambası gibi çenesinin altına sokup uyur.',
+        'Ayın peşinden üç kez gitmeyi denedi. Kapıya kadar varabildi.', 'Fener Gecesi biraz daha sıcak parlar. Hatırlıyor.'],
+      starhoof: ['Gökte olmayan bir beneği var. Gözünü ondan ayırmıyor.', 'Açık gecelerde karşılaştırmak için sırtüstü yatar.',
+        'Bulutlu gecelerde huzursuzlanır. Kontrol edemiyor.', 'Adını bildiği her yıldız için toynağını bir kez vurur. Çok vurur.'],
+    },
+  },
   pets: {
     giftCoins: (name, n) => `${name} çitin dibinde ${n} altın buldu ve getirdi.`,
     giftFlower: (name) => `${name} sana bir çiçek getirdi. Biraz ezilmiş.`,
+  },
+  yardMoments: {
+    bond: {
+      buttonback: (n) => `${n} yaprak yığınını durduğun yere biraz yaklaştırdı.`,
+      tasselhop: (n) => `${n} yanındaki çimene iki kez vurdu. O yer senin.`,
+      cloverhorn: (n) => `${n} yoncaya giderken durup seni kokladı. Önce sen geldin.`,
+      siltpuff: (n) => `${n} artık adımlarına da vıraklıyor, belki soru sordun diye.`,
+      cupbill: (n) => `${n} en temiz çakılını sana gösterdi. Vermedi. Henüz.`,
+      lanternfin: (n) => `${n} sen yakındayken yelkenini biraz daha uzun yakıyor.`,
+      spooltail: (n) => `${n} kuyruk battaniyesinin bir ucunu boş bıraktı. O uç senin.`,
+      needleowl: (n) => `${n} artık adımlarına başını eğiyor. Ne olduklarını biliyor.`,
+      duskloom: (n) => `${n} kanatlarını senin için açık tuttu. Sabah hâlâ hak etmedi.`,
+      pebbletoe: (n) => `${n} iki taşı denedi, sıcak olanı sana bıraktı.`,
+      fanram: (n) => `${n} rüzgar yokken artık sana yaslanıyor.`,
+      kitecrest: (n) => `${n} üç küçük zıplamasını sana doğru yaptı. Bu süzülme sayılır.`,
+      mistlewick: (n) => `${n} çiyini bilerek senin üstüne silkeledi. Çok gururlu görünüyor.`,
+      puddlequill: (n) => `${n} bir sonraki su birikintisinde sana yer ayırdı.`,
+      lanterncub: (n) => `${n} bir süre fener yerine seni takip etti. Bu çok şey demek.`,
+      starhoof: (n) => `${n} beneklerine baktı, sonra sana. İkisi de yerinde.`,
+    },
+    bondAny: (n) => `${n} sana biraz daha güveniyor.`,
+    five: (n) => `${n} artık eve yumurta getirdiğinde seni paspasta bekleyecek.`,
+    grew: (n, stage) => (stage >= 2 ? `${n} biraz daha büyüdü. Galiba bu kadar.` : `${n} biraz büyüdü.`),
   },
   quirks: {
     heavy: 'Ağır yumurta', shiny: 'Parlak yumurta', wobbly: 'Sallanan yumurta',
@@ -836,5 +1111,25 @@ export const SYS: SysText = {
     unseen: (pct) => `Görünmedin +%${pct}`,
     bonus: (kind, coins) => `${kind} ödülü: +${coins} altın`,
     wobbleDrop: 'Yumurta elinden fırlayıverdi.',
+  },
+  heist: {
+    startle: {
+      motherClover: ['Bir, iki, ü-- Bir. Bir, iki...', 'Dur bakalım. Dört taneydi. Dört müydü?', 'Bıraktığım sayı bu değildi.'],
+      oldPondmaw: ['Hm. Yuva hafifledi. Anlarım.', 'Bir... eksik. Bir eksik.'],
+      hushwing: ['Uyanıktım. Bu boşluk neden var?', 'Onu kim kıpırdattı. Gördüm. Neredeyse.'],
+      grumbleram: ['Pardon, yuva, ben-- dur. Dur.', 'Affedersin. O bir yumurtaydı.'],
+    },
+    comfort: {
+      motherClover: ['Biri yumurtanın yerine bir çakıl bırakmış. Güzel bir çakıl.', 'Yeniden saydım. Hâlâ bol bol. İyi.'],
+      oldPondmaw: ['Yuvada bir çukur var. Bunun bir özellik olduğuna karar verdim.', 'Gölet, yumurtalar gezer, diyor. Peki, dedim.'],
+      hushwing: ['Biri yuvaya bir tüy bırakmış. Benim değil. Saklıyorum.', 'Bir tane eksik. Kalanlara daha dikkatli bakacağım.'],
+      grumbleram: ['Yuvada bir boşluk var. Ondan özür diledim.', 'Yuvada artık daha çok yer var. Kaya da aynı fikirde.'],
+    },
+    buddy: {
+      meadow: [(b, g) => `${b} adımını hiç şaşırmadı. ${g} bir adım geride kaldı.`, (b, g) => `${b} yol boyu yanında koştu. ${g} için çayır bitti.`],
+      marsh: [(b, g) => `${b} vırakladı. ${g} öbür tarafa baktı.`, (b, g) => `${b} sazlıkta ufak bir ses çıkardı. ${g} ona bakmaya gitti.`],
+      woods: [(b, g) => `${b} hiç kıpırdamadı. ${g} ikinizin yanından geçip gitti.`, (b, g) => `${b} eğreltilerin arasında sesini çıkarmadı. ${g} aşağı bakmadı.`],
+      bluffs: [(b, g) => `${b} bir böğürtlen daha getirmişti. ${g} onu aldı.`, (b, g) => `Son böğürtleni ${b} önermişti. ${g} de kabul etti.`],
+    },
   },
 }

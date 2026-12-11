@@ -1,20 +1,20 @@
-// Guardians: one per biome nest. FSM = patrol / nap / notice / chase / search / return / distracted / shoo.
+// Guardians: one per biome nest. FSM = patrol / nap / notice / startled / chase / search / return / distracted / shoo.
 import * as THREE from 'three'
 import { GUARDIANS } from '../data/creatures'
-import { MOVE } from '../data/economy'
-import { GUARDIAN_LINES, type GuardianLineKey } from '../data/text'
+import { BASE, MOVE } from '../data/economy'
+import { GUARDIAN_LINES, SYS, type GuardianLineKey } from '../data/text'
 import { QUIRK } from '../systems/home'
 import type { CreatureLook, GuardianDef, OwnerId } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
 import { BIOME_LAYOUT, lineOfSight, moveWithin, walkable, type Access } from '../game/layout'
 import type { EggSystem } from '../systems/eggs'
-import { effectiveRange, napScale, noticeRate, registerGuardian, stepNotice, turnToward, visibleGeom, yawOf, type P2 } from './aiCore'
-import { buddyBiome, buddyPerk } from './buddy'
+import { effectiveRange, HIDDEN_SEE_RANGE, napScale, noticeRate, registerGuardian, startles, startleSeconds, stepNotice, turnToward, visibleGeom, yawOf, type P2 } from './aiCore'
+import { buddyBiome, buddyPerk, buddySave } from './buddy'
 import { createCone, createIndicator, type Cone, type IconKind, type Indicator } from './aiIndicators'
 import { buildCreature, type CreatureRig, type Mood } from './creatureModel'
 import { sprintState } from './player'
 
-export type GuardianState = 'nap' | 'patrol' | 'notice' | 'chase' | 'search' | 'return' | 'distracted' | 'shoo'
+export type GuardianState = 'nap' | 'patrol' | 'notice' | 'startled' | 'chase' | 'search' | 'return' | 'distracted' | 'shoo'
 export interface GuardianAgent { def: GuardianDef; pos: THREE.Vector3; state: GuardianState; notice: number; target: OwnerId | null; facing: number }
 export interface Guardians extends System { agents: GuardianAgent[] }
 
@@ -73,6 +73,13 @@ interface G extends GuardianAgent {
   bang: number
   stingAt: number
   bs: number
+  /** startled: seconds left of the double-take after a grab under its nose */
+  startle: number
+  /** highest notice the player reached in this sighting (marsh buddy: did the slower meter save you?) */
+  peak: number
+  /** the player banked one of its eggs; it says something comforting next time you pass (once per in-game day) */
+  robbed: boolean
+  comfortDay: number
 }
 
 export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
@@ -118,7 +125,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       rig, ind, cone, nest, napSpot, speed: 0, patrol, pi: 1 % patrol.length, pause: rng.range(0.5, 2), pauseTotal: 1, base: 0,
       napIn: 0, stuck: 0, napT: 0, zzz: 0, shoo: 0, shooCd: 0, noLos: 0, minD: 99, wind: 0, dash: 0, dashing: false, recover: 0,
       search: 0, eat: 0, eatAt: null, travel: 0, hold: 0, holdMood: 'idle', mood: '', coneA: 0, clock: rng.range(0, 10),
-      rear: 0, bang: 0, stingAt: -99, bs: rig.root.scale.x,
+      rear: 0, bang: 0, stingAt: -99, bs: rig.root.scale.x, startle: 0, peak: 0, robbed: false, comfortDay: -1,
     }
     g.base = g.facing
     g.napIn = napDelay(g)
@@ -222,7 +229,10 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     say(g, 'shoo')
   }
   const endChase = (g: G, k: Keeper | null) => {
-    if (k?.id === 'player' && g.minD < 1.5) events.emit('player:nearMiss', { guardianId: g.def.id })
+    if (k?.id === 'player' && g.minD < 1.5) {
+      events.emit('player:nearMiss', { guardianId: g.def.id })
+      if (buddyPerk(buddyBiome(ctx.state)).speed > 1) buddySave(g.def.name) // meadow buddy: a near miss is where +4% counts
+    }
     events.emit('guardian:lost', { guardianId: g.def.id })
     g.state = 'search'
     g.search = 2.5
@@ -243,6 +253,15 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
     g.shooCd = 1
   }
 
+  /** notice sting: a beat of freeze, a lens pinch, the guardian rears up and a '!' pops */
+  const sting = (g: G) => {
+    g.stingAt = ctx.time
+    g.rear = REAR_S
+    g.bang = 0.4
+    ctx.cam.hitstop(80)
+    ctx.cam.punch(-6, 500)
+  }
+
   // ---------------------------------------------------------------- sensing
 
   const sense = (g: G, dt: number) => {
@@ -260,7 +279,11 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       const own = k.id === 'player' && perk.hiddenSeeRange !== null // woods buddy: hidden player is seen from 1.5 m, not 2.5
       // risk dial: a heavy egg is easier to spot (+25%), a shiny one from twice as far
       const kRange = range * (carrier ? (k.carrying!.quirk === 'heavy' ? QUIRK.heavy.notice : k.carrying!.quirk === 'shiny' ? QUIRK.shiny.notice : 1) : 1)
-      if (!visibleGeom(g.pos, g.facing, k.pos, own && k.hidden ? Math.min(kRange, perk.hiddenSeeRange!) : kRange, def.viewAngleDeg, own ? false : k.hidden)) continue
+      if (!visibleGeom(g.pos, g.facing, k.pos, own && k.hidden ? Math.min(kRange, perk.hiddenSeeRange!) : kRange, def.viewAngleDeg, own ? false : k.hidden)) {
+        // woods buddy: the default hidden range would have seen you here
+        if (own && k.hidden && visibleGeom(g.pos, g.facing, k.pos, kRange, def.viewAngleDeg, true) && lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) buddySave(def.name)
+        continue
+      }
       if (!lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) continue
       const d = dist(g.pos, k.pos)
       const score = (carrier ? 0 : 1000) + d
@@ -271,23 +294,72 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
         g.state = 'notice'
         g.target = best.id
         events.emit('guardian:notice', { guardianId: def.id, target: best.id, at: { x: best.pos.x, z: best.pos.z } })
-        if (best.id === 'player' && ctx.time - g.stingAt > STING_GAP) {
-          // notice sting: a beat of freeze, a lens pinch, the guardian rears up and a '!' pops
-          g.stingAt = ctx.time
-          g.rear = REAR_S
-          g.bang = 0.4
-          ctx.cam.hitstop(80)
-          ctx.cam.punch(-6, 500)
-        }
+        g.peak = 0
+        if (best.id === 'player' && ctx.time - g.stingAt > STING_GAP) sting(g)
       }
       g.notice = stepNotice(g.notice, dt, true, noticeRate(def.noticeSeconds, ctx.state.upgrades.paws, best.running, bestD, bestRange, !best.running && best.speed > 0.5) * (best.id === 'player' ? perk.noticeRate : 1) * (best.id === 'player' && best.carrying && sprintState.dashing ? 2 : 1))
+      if (best.id === 'player') g.peak = Math.max(g.peak, g.notice)
       const carrier = !!best.carrying && best.carryNest === def.biome
       if (carrier && g.notice >= 0.5) best.seenThisRun = true
       if (g.notice >= 1) carrier ? startChase(g, best) : startShoo(g, best)
     } else if (g.state === 'notice') {
       g.notice = stepNotice(g.notice, dt, false, 0)
-      if (g.notice <= 0) toReturn(g)
+      if (g.notice > 0) return
+      // marsh buddy: the meter got within the perk's margin of full, so without it this was a chase
+      if (g.target === 'player' && perk.noticeRate < 1 && g.peak >= perk.noticeRate) buddySave(def.name)
+      toReturn(g)
     }
+  }
+
+  // ---------------------------------------------------------------- startle (the heist's middle)
+
+  const dozing = (g: G) => g.def.id === 'motherClover' && ctx.state.tutorial >= 0 && ctx.state.tutorial <= 2 // tutorial: Clover sleeps until the first bank
+  const startle = (g: G, k: Keeper) => {
+    if (g.state === 'nap') events.emit('guardian:nap', { guardianId: g.def.id, asleep: false })
+    g.state = 'startled'
+    g.target = k.id
+    k.seenThisRun = true // it did a double-take at the grabber: not a clean run even if they duck out before the chase
+    g.startle = startleSeconds(g.def)
+    g.napIn = napDelay(g)
+    g.notice = 0
+    g.minD = 99
+    g.dashing = false
+    g.recover = 0
+    g.rear = REAR_S // sits up
+    const lines = SYS.heist.startle[g.def.id]
+    if (lines?.length) g.ind.say(rng.pick(lines))
+  }
+  // a grab under its nose (or while it already watches the grabber) startles it once; the chase and its sting come after
+  events.on('egg:grab', ({ who, nestId, at }) => {
+    for (const g of agents) {
+      if (g.def.biome !== nestId || dozing(g)) continue
+      const watching = (g.state === 'notice' || g.state === 'shoo') && g.target === who
+      const k = ctx.keepers.find((x) => x.id === who)
+      if (k && startles(g.state, watching, dist(g.pos, at), dist(at, g.nest))) startle(g, k)
+    }
+  })
+  const updateStartle = (g: G, dt: number) => {
+    stand(g, dt)
+    const k = keeperOf(g)
+    // double-take: look back at the nest to recount, then snap round to the keeper
+    if (g.startle > startleSeconds(g.def) * 0.5) face(g, g.nest.x, g.nest.z, 6, dt)
+    else if (k) face(g, k.pos.x, k.pos.z, 10, dt)
+    if ((g.startle -= dt) > 0) return
+    if (!k || !k.carrying || k.carryNest !== g.def.biome) return toReturn(g)
+    const d = dist(g.pos, k.pos)
+    const perk = buddyPerk(buddyBiome(ctx.state))
+    const see = k.id === 'player' && perk.hiddenSeeRange !== null ? perk.hiddenSeeRange : HIDDEN_SEE_RANGE
+    if (dist(k.pos, g.nest) > g.def.leash || (k.hidden && d > see) || !lineOfSight(g.pos.x, g.pos.z, k.pos.x, k.pos.z)) {
+      g.state = 'search' // ducked out of sight during the recount
+      g.search = 2.5
+      g.target = null
+      say(g, 'lost')
+      return
+    }
+    if (k.id === 'player') sting(g)
+    events.emit('guardian:notice', { guardianId: g.def.id, target: k.id, at: { x: k.pos.x, z: k.pos.z } })
+    startChase(g, k)
+    if (g.def.trait === 'charger') { g.wind = 0; g.dashing = true; g.dash = Math.min(d + 5, 16) } // the startle was the wind-up
   }
 
   // ---------------------------------------------------------------- per-state updates
@@ -410,14 +482,31 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.dashing = false
       events.emit('guardian:distracted', { guardianId: g.def.id, at: { x: at.x, z: at.z } })
       say(g, 'berry')
+      // shortcut: counts your last berry as the bluffs buddy's extra one; exact only when you set out with a full pocket
+      if (ctx.state.berries === 0 && buddyBiome(ctx.state) === 'bluffs') buddySave(g.def.name)
     }
   })
 
+  // closure: a robbed guardian is fine, and says so once a day when you pass
+  events.on('egg:bank', ({ who, egg }) => {
+    if (who !== 'player' || egg.bought) return
+    for (const g of agents) if (g.def.biome === egg.biome) g.robbed = true
+  })
+  const comfort = (g: G) => {
+    const day = Math.floor(ctx.time / BASE.dayLengthSeconds)
+    if (!g.robbed || g.comfortDay === day || g.state !== 'patrol' || ctx.player.carrying || dist(g.pos, ctx.player.pos) > 9) return
+    const lines = SYS.heist.comfort[g.def.id]
+    if (!lines?.length) return
+    g.robbed = false
+    g.comfortDay = day
+    g.ind.say(rng.pick(lines))
+  }
+
   // ---------------------------------------------------------------- frame
 
-  const MOODS: Record<GuardianState, Mood> = { nap: 'sleep', patrol: 'idle', notice: 'alert', chase: 'chase', search: 'search', return: 'idle', distracted: 'alert', shoo: 'alert' }
-  const ICONS: Record<GuardianState, IconKind> = { nap: 'z', patrol: 'none', notice: 'q', chase: 'x', search: 'qs', return: 'none', distracted: 'none', shoo: 'xs' }
-  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.42, notice: 0.46, chase: 0.3, search: 0.2, return: 0.2, distracted: 0, shoo: 0.26 }
+  const MOODS: Record<GuardianState, Mood> = { nap: 'sleep', patrol: 'idle', notice: 'alert', startled: 'confused', chase: 'chase', search: 'search', return: 'idle', distracted: 'alert', shoo: 'alert' }
+  const ICONS: Record<GuardianState, IconKind> = { nap: 'z', patrol: 'none', notice: 'q', startled: 'qs', chase: 'x', search: 'qs', return: 'none', distracted: 'none', shoo: 'xs' }
+  const CONE_ALPHA: Record<GuardianState, number> = { nap: 0, patrol: 0.42, notice: 0.46, startled: 0.3, chase: 0.3, search: 0.2, return: 0.2, distracted: 0, shoo: 0.26 }
 
   const update = (dt: number) => {
     const px = ctx.player.pos.x
@@ -430,14 +519,14 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       if (g.bang > 0) g.bang -= dt
       if (g.state !== 'notice' && g.state !== 'chase') g.notice = stepNotice(g.notice, dt, false, 0)
       // tutorial fairness: Mother Clover dozes until the first egg is banked
-      if (g.def.id === 'motherClover' && ctx.state.tutorial >= 0 && ctx.state.tutorial <= 2) {
+      if (dozing(g)) {
         if (g.state !== 'nap') startNap(g)
         g.napT = Math.max(g.napT, 3)
       }
 
       if (SENSING.includes(g.state)) sense(g, dt)
       switch (g.state) {
-        case 'patrol': updatePatrol(g, dt); break
+        case 'patrol': updatePatrol(g, dt); comfort(g); break
         case 'nap': updateNap(g, dt); break
         case 'notice': {
           stand(g, dt)
@@ -445,6 +534,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
           if (k) face(g, k.pos.x, k.pos.z, 6, dt)
           break
         }
+        case 'startled': updateStartle(g, dt); break
         case 'chase': updateChase(g, dt); break
         case 'shoo': updateShoo(g, dt); break
         case 'distracted': updateDistracted(g, dt); break
@@ -478,7 +568,7 @@ export function createGuardians(ctx: Ctx, eggs: EggSystem): Guardians {
       g.rig.update(dt, g.speed)
 
       g.ind.group.position.set(g.pos.x, 0, g.pos.z)
-      g.ind.set(g.bang > 0 && g.state === 'notice' ? 'bang' : g.hold > 0 && g.state !== 'chase' ? 'none' : g.state === 'nap' && !asleep ? 'none' : ICONS[g.state], g.notice)
+      g.ind.set(g.bang > 0 && (g.state === 'notice' || g.state === 'chase') ? 'bang' : g.hold > 0 && g.state !== 'chase' ? 'none' : g.state === 'nap' && !asleep ? 'none' : ICONS[g.state], g.notice)
       g.ind.update(dt, ctx.camera, 1 - 340 / Math.max(1, ctx.renderer.domElement.clientHeight)) // bubble top >= 170 CSS px down
 
       const reach = 80 * buddyPerk(buddyBiome(ctx.state)).coneReach
