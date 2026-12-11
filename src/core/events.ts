@@ -65,6 +65,8 @@ export interface GameEvents {
   'stand:buy': { tier: string; cost: number }
   'trial:start': { biome: string }
   'trial:end': { biome: string; ms: number; beat: string[]; best: boolean }
+  'bond:up': { uid: string; level: number }
+  'goodbye': { uid: string; how: 'sanctuary' | 'migration' }
   'buddy:set': { uid: string | null }
   'wardrobe': { hat: string; colour: string }
   'unlock': { item: string; label: string }

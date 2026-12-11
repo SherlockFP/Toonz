@@ -2,7 +2,7 @@
 import { BIOME_DEFS, CREATURE_BY_ID, MUTATION_DEFS } from '../data/creatures'
 import { RIVALS } from '../data/types'
 import { backupSave } from '../native'
-import type { CreatureInstance, EggData, HatKind, MutationId, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
+import type { AlbumEntry, CreatureInstance, DayPhase, EggData, Origin, HatKind, MutationId, ProjectId, RequestState, RivalId, UpgradeId } from '../data/types'
 
 export const SAVE_KEY = 'nookhatch.save'
 export const SAVE_VERSION = 1
@@ -62,6 +62,8 @@ export interface GameState {
   stand: { stock: number }
   /** rival time trials: best time in ms per trial id */
   trials: Record<string, number>
+  /** creatures you said goodbye to, newest first (cap 200) */
+  album: AlbumEntry[]
   /** first-10-minutes quest strip step (0..6), -1 = finished */
   quest: number
   /** earned milestone ids */
@@ -105,6 +107,7 @@ export function freshState(now = Date.now()): GameState {
     finds: {},
     stand: { stock: 0 },
     trials: {},
+    album: [],
     quest: 0,
     milestones: [],
     counters: {},
@@ -125,6 +128,23 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const strs = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string')
 const mutationOf = (v: unknown): MutationId => (typeof v === 'string' && v in MUTATION_DEFS ? (v as MutationId) : 'plain')
 
+const PHASES: readonly DayPhase[] = ['dawn', 'day', 'dusk', 'night', 'shower']
+function origin(v: unknown): Origin | undefined {
+  if (!isObj(v) || typeof v.biome !== 'string' || !(v.biome in BIOME_DEFS) || !PHASES.includes(v.phase as DayPhase)) return undefined
+  const o: Origin = { biome: v.biome as Origin['biome'], phase: v.phase as DayPhase, day: count(v.day), clean: v.clean === true, chased: v.chased === true, berry: v.berry === true, hid: v.hid === true }
+  if (typeof v.tagged === 'string' && (RIVALS as readonly string[]).includes(v.tagged)) o.tagged = v.tagged as RivalId
+  return o
+}
+
+function albumEntry(v: unknown, now: number): AlbumEntry | null {
+  if (!isObj(v) || typeof v.uid !== 'string' || typeof v.defId !== 'string' || !(v.defId in CREATURE_BY_ID)) return null
+  const a: AlbumEntry = { uid: v.uid, defId: v.defId, mutation: mutationOf(v.mutation), bond: num(v.bond, 0), days: count(v.days), season: count(v.season), how: v.how === 'migration' ? 'migration' : 'sanctuary', at: Math.min(num(v.at, now), now) }
+  if (typeof v.nick === 'string') a.nick = v.nick.slice(0, 24)
+  const o = origin(v.origin)
+  if (o) a.origin = o
+  return a
+}
+
 function egg(v: unknown): EggData | null {
   if (!isObj(v) || typeof v.creatureId !== 'string' || !(v.creatureId in CREATURE_BY_ID)) return null
   const def = CREATURE_BY_ID[v.creatureId]
@@ -138,6 +158,8 @@ function egg(v: unknown): EggData | null {
   if (typeof v.ribbon === 'string' && (RIVALS as readonly string[]).includes(v.ribbon)) e.ribbon = v.ribbon as RivalId
   if (v.quirk === 'heavy' || v.quirk === 'shiny' || v.quirk === 'wobbly') e.quirk = v.quirk
   if (v.bought === true) e.bought = true
+  const o = origin(v.origin)
+  if (o) e.origin = o
   return e
 }
 
@@ -145,6 +167,10 @@ function creature(v: unknown, now: number): CreatureInstance | null {
   if (!isObj(v) || typeof v.uid !== 'string' || typeof v.defId !== 'string' || !(v.defId in CREATURE_BY_ID)) return null
   const c: CreatureInstance = { uid: v.uid, defId: v.defId, mutation: mutationOf(v.mutation), bornAt: Math.min(num(v.bornAt, now), now), bond: num(v.bond, 0) }
   if (typeof v.nick === 'string') c.nick = v.nick
+  const o = origin(v.origin)
+  if (o) c.origin = o
+  if (typeof v.trait === 'number' && Number.isInteger(v.trait) && v.trait >= 0 && v.trait < 16) c.trait = v.trait
+  if (typeof v.patDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.patDay)) c.patDay = v.patDay
   const held = num(v.held, 0)
   if (held > 0) c.held = held
   return c
@@ -210,6 +236,7 @@ export function migrate(raw: unknown, now = Date.now()): GameState {
     s.counters = {}
     if (isObj(raw.counters)) for (const [k, n] of Object.entries(raw.counters)) if (typeof n === 'number' && Number.isFinite(n) && n >= 0) s.counters[k] = Math.floor(n)
     s.stand = { stock: Math.min(2, count(isObj(raw.stand) ? raw.stand.stock : 0)) }
+    s.album = list(raw.album).map((x) => albumEntry(x, now)).filter((x): x is AlbumEntry => !!x).slice(0, 200)
     s.trials = {}
     if (isObj(raw.trials)) for (const [k, n] of Object.entries(raw.trials)) if (typeof n === 'number' && Number.isFinite(n) && n > 0) s.trials[k] = Math.floor(n)
     s.finds = {}

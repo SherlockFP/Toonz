@@ -140,6 +140,8 @@ export interface EggData {
   quirk?: 'heavy' | 'shiny' | 'wobbly'
   /** bought at the Egg Stand: never counts toward project hatch gates or wild-run goals */
   bought?: boolean
+  /** how this egg came home, filled at bank by the player's run; carried onto the creature at hatch */
+  origin?: Origin
   /** dare egg: a ribbon tied by this rival; banking it first wins the dare */
   ribbon?: RivalId
 }
@@ -157,6 +159,42 @@ export interface CreatureInstance {
   /** bond points; level = bondLevel(points) */
   bond: number
   nick?: string
+  /** the run that brought it home (missing for starter, basket, bought and pre-0.3 creatures) */
+  origin?: Origin
+  /** index into its species' trait pool, rolled once at hatch */
+  trait?: number
+  /** local date (YYYY-MM-DD) of the last 'first pat of the day' bond bonus */
+  patDay?: string
+}
+
+/** the story of one heist, remembered by the creature it brought home */
+export interface Origin {
+  biome: BiomeId
+  phase: DayPhase
+  /** in-game day index */
+  day: number
+  clean: boolean
+  chased: boolean
+  berry: boolean
+  hid: boolean
+  /** rival who tagged you on this run, if any */
+  tagged?: RivalId
+}
+
+/** a creature you said goodbye to (retired to the Sanctuary or flew off on Migration) */
+export interface AlbumEntry {
+  uid: string
+  defId: string
+  mutation: MutationId
+  nick?: string
+  bond: number
+  origin?: Origin
+  /** days it lived in your yard */
+  days: number
+  season: number
+  how: 'sanctuary' | 'migration'
+  /** epoch ms of the goodbye */
+  at: number
 }
 
 export type RequestKind = 'bringBiome' | 'bringMutation' | 'cleanRun' | 'hatchSpecies' | 'tagRival' | 'patTimes' | 'earnCoins'

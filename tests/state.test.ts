@@ -278,3 +278,20 @@ describe('post-launch fields survive a reload', () => {
   })
 })
 const T0_RELOAD = 1_700_000_000_000
+
+describe('memory fields survive a reload', () => {
+  it('keeps origin, trait, patDay and the album; drops junk', () => {
+    const now = 1_700_000_000_000
+    const s = freshState(now)
+    const origin = { biome: 'meadow' as const, phase: 'dawn' as const, day: 3, clean: true, chased: false, berry: true, hid: true, tagged: 'bram' as const }
+    s.pens = [{ uid: 'c1', defId: CREATURES[0].id, mutation: 'plain', bornAt: now - 1000, bond: 4, origin, trait: 2, patDay: '2026-12-11' }]
+    s.album = [{ uid: 'c0', defId: CREATURES[0].id, mutation: 'golden', nick: 'Pip', bond: 30, origin, days: 6, season: 1, how: 'migration', at: now - 5 }]
+    const back = migrate(JSON.parse(JSON.stringify(s)), now)
+    expect(back.pens[0].origin).toEqual(origin)
+    expect(back.pens[0].trait).toBe(2)
+    expect(back.pens[0].patDay).toBe('2026-12-11')
+    expect(back.album).toEqual(s.album)
+    const junk = migrate({ ...JSON.parse(JSON.stringify(s)), album: [{ uid: 1 }, { uid: 'x', defId: 'nope' }] }, now)
+    expect(junk.album).toEqual([])
+  })
+})
