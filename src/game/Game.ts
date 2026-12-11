@@ -12,6 +12,8 @@ import { createRivals } from '../entities/rival'
 import { createVillagers } from '../entities/villagers'
 import { createDaily } from '../systems/daily'
 import { createFinds } from '../systems/finds'
+import { createStand } from '../systems/stand'
+import { createTrials } from '../systems/trials'
 import { createStatues } from '../world/statues'
 import { createFx } from '../render/fx'
 import { dayAt } from '../systems/day'
@@ -98,6 +100,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const world = buildWorld(ctx)
   const eggs = createEggSystem(ctx)
   const playerSys = createPlayer(ctx, eggs)
+  const trials = createTrials(ctx, eggs)
   const rivals = createRivals(ctx, eggs)
   const guardians = createGuardians(ctx, eggs)
   const yard = createYardView(ctx, home)
@@ -105,6 +108,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   const ui = createUI(ctx, home)
   const villagers = createVillagers(ctx)
   const daily = createDaily(ctx)
+  const stand = createStand(ctx)
   const finds = createFinds(ctx)
   const statues = createStatues(ctx)
   events.on('project:funded', () => world.refreshGates())
@@ -112,7 +116,7 @@ export async function startGame(root: HTMLElement): Promise<void> {
   events.on('save', () => ctx.save())
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__nook = { ctx, home, eggs, guardians, world }
 
-  const systems: System[] = [eggs, playerSys, rivals, guardians, villagers, yard, world, daily, finds, statues, ctx.fx, audio, ui]
+  const systems: System[] = [eggs, playerSys, trials, rivals, guardians, villagers, yard, world, daily, stand, finds, statues, ctx.fx, audio, ui]
 
   // ---------- camera follow (~42° pitch, player-orbitable yaw + zoom, lead in travel direction)
   const camOffset = new THREE.Vector3(0, 9.5, 10.5)

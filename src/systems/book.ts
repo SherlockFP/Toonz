@@ -5,12 +5,14 @@ import type { MutationId } from '../data/types'
 import type { GameState } from '../game/state'
 
 export interface BookEntry { defId: string; counts: Record<MutationId, number>; total: number }
+/** every variant a row shows; prism is a flex, so 'all variants' checks use MUTATIONS (no prism) instead */
+export const BOOK_MUTATIONS: readonly MutationId[] = [...MUTATIONS, 'prism']
 
 export function bookEntries(state: GameState): BookEntry[] {
   return CREATURES.map((c) => {
     const counts = {} as Record<MutationId, number>
     let total = 0
-    for (const m of MUTATIONS) {
+    for (const m of BOOK_MUTATIONS) {
       counts[m] = state.book[`${c.id}:${m}`] ?? 0
       total += counts[m]
     }

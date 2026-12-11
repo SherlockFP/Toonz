@@ -100,6 +100,7 @@ export class Home {
       }
       this.state.basket.push(egg)
       this.fillIncubators(Date.now())
+      if (egg.bought) return // a bought egg is not a run: no run stats or clean bonus (the Stand restock lives in stand.ts)
       this.state.stats.runs++
       if (!clean) this.streak = 0
       if (clean) {
@@ -293,7 +294,7 @@ export class Home {
     const first = !s.book[key]
     s.book[key] = (s.book[key] ?? 0) + 1
     const firstEver = s.stats.hatches === 0
-    s.stats.hatches++
+    if (!egg.bought) s.stats.hatches++ // project and Migration hatch gates count wild eggs only
 
     if (firstEver) this.addStamp('firstHatch')
     this.addStamp(`hatch:${creature.defId}`)
@@ -559,6 +560,7 @@ const cap = (x: string): string => x[0].toLocaleUpperCase(LANG) + x.slice(1)
 
 export function stampLabel(id: string): string {
   if (STAMPS[id]) return STAMPS[id]
+  if (id === 'firstPrism') return SYS.prism.stamp
   if (id.startsWith('hatch:')) return `Hatched ${CREATURE_BY_ID[id.slice(6)]?.name ?? id.slice(6)}`
   if (id.startsWith('epic:')) return SYS.milestoneEpic(CREATURE_BY_ID[id.slice(5)]?.name ?? id.slice(5))
   if (id === 'allEpics') return 'All the epics'

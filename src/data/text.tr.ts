@@ -91,6 +91,10 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Beni bir kere yen, adını ıslıkla çalayım.',
       'Kısa yoldan gitmeye var mısın? Büyüğün yanından.',
     ],
+    prismSeen: [
+      'O prizma mıydı? Anneannem hiç prizma bulmadı!',
+      'Tamam. Bunu herkese anlatacağım.',
+    ],
   },
   bram: {
     greet: [
@@ -174,6 +178,10 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Kendime meydan okuyorum. Sen izle.',
       'Hazır mısın? Pardon. Başla. Pardon.',
     ],
+    prismSeen: [
+      'Renkleri buradan gördüm. Oturdum. Pardon.',
+      'Prizma. Işığı ölçtüm. Çok uzun.',
+    ],
   },
   nell: {
     greet: [
@@ -256,6 +264,10 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Koş bakalım. Bütün gün var vaktim. Bir de defterim.',
       'Skorlar eşit değil. Düzelt.',
       'Bir yarış daha. Kayıt için.',
+    ],
+    prismSeen: [
+      'Prizma. Not edildi. Kırkıncı sayfa, iki kez çizili.',
+      'Saatini yazdım. Renkleri de. Hepsini.',
     ],
   },
 }
@@ -621,6 +633,46 @@ export const SYS: SysText = {
   runaway: (biome) => `${biome} bölgesinde kaçak bir altın yumurta zıplıyor!`,
   epicFirst: (name) => `Bir ${name}. Fennel, bir tanesinin sadece çizimini görmüştü, diyor.`,
   homeSweet: 'Evim evim güzel evim',
+  trials: {
+    start: (biome, bram, tansy, nell) => `${biome} denemesi. Bayraklı yumurtayı paspasına getir. Bram ${bram}, Tansy ${tansy}, Nell ${nell}.`,
+    time: (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} sn`,
+    result: (time, best) => (best ? `${time}. Yeni kişisel rekor.` : `${time}.`),
+    caught: 'Yakalandın. Sorun yok. Bayrak hâlâ orada; yeniden dene.',
+    retry: 'Bayraklı yumurta başka yere gitti. Bayraktan yeniden dene.',
+    noEgg: 'Yuva şu an boş. Bir dakika bekle.',
+    cover: {
+      meadow: 'Sazların içinden mi geçtin? Tabii ki geçtin.',
+      marsh: 'Yine sazlardan. Gölet kokuyorsun.',
+      woods: 'Eğrelti patikası. Hushwing başını bile kaldırmadı.',
+      bluffs: 'Uzun otlara mı saklandın? Uçurumda?',
+    },
+    chased: {
+      tansy: 'Peşinde bir bekçi vardı ve yine kazandın. Ayıp.',
+      bram: 'Bütün yol seni kovaladı mı? Ben otururdum.',
+      nell: 'Kovalandın ve yine önümdesin. Bunu not ediyorum.',
+    },
+    dash: {
+      tansy: 'Koştun. Tozu gördüm. Yine de sayılır.',
+      bram: 'O son atak. İzlerken bacaklarım ağrıdı.',
+      nell: 'Güzel koşu. Notlarıma ekliyorum.',
+    },
+    clean: {
+      tansy: 'Dümdüz gidip geldin. Bir ıslık bile yok.',
+      bram: 'Düz bir çizgide koştun. Bu neden işe yaradı?',
+      nell: 'Düz koşu, siper yok. Yeni bir plan lazım.',
+    },
+    lost: (time) => `Benimki ${time}. Üstelik uzun yoldan gittim.`,
+    colour: { meadow: 'Yonca pembesi', marsh: 'Saz yeşili', woods: 'Fener yolu mavisi', bluffs: 'Uçurum kili' },
+  },
+  stand: {
+    title: 'Yumurta Tezgâhı',
+    sub: 'Tezgâhta iki yumurta var. Vahşi bir yumurta getir, bir tane daha gelsin.',
+    closed: 'Tezgâh, iskele onarılınca açılır. Yumurtalar kayıkla geliyor.',
+    empty: 'Hepsi satıldı. Vahşi bir yumurta getir, tezgâha yenisi gelsin.',
+    fresh: 'Kitabında henüz yok',
+    note: 'Satın alınan yumurtalar normal çıkar ama köy projelerine ve vahşi koşu hedeflerine sayılmaz.',
+    bought: (name) => `Peçeteye sarılı bir ${name} yumurtası. Boş bir kuluçka makinesine geçer, yoksa sepetinde bekler.`,
+  },
   daily: {
     title: 'Bugünün sepeti',
     sub: 'Birini al. İçindekiler bozulmaz.',
@@ -679,6 +731,11 @@ export const SYS: SysText = {
     dare1: 'Bir meydan okuma kazandın', dare5: '5 meydan okuma kazandın',
   },
   milestoneEpic: (name) => `${name} ile tanıştın`,
+  prism: {
+    milestone: 'Yüzlerde bir: prizma yumurta',
+    stamp: 'İlk prizma kuluçkası',
+    unlock: 'Prizma bere rengi',
+  },
   milestoneToast: (label) => `Başarı: ${label}`,
   rank: {
     chip: (n) => `${n}. sezon bekçisi`,
@@ -759,6 +816,13 @@ export const SYS: SysText = {
     costs: (name, n) => `${name} ${n} altın.`,
     bought: (name, n) => `${name} ${n} altına alındı.`,
     unlocked: (name) => `Çimene yeni: ${name}`,
+  },
+  prismVillage: {
+    hollis: ['Bahçenin üstünde bir ışık gördüm.\nKaşığı elimden bıraktım.', 'O {c} renk renk çıktı.\nGözlüğümü iki kere sildim.'],
+    wren: ['Bahçenin üstünde renkli bir çizgi.\nSaatini not ettim.', 'Tekne de gördü. O zamandan\nberi susmuyor.'],
+    pim: ['Prizma bir çıkış. Tutanağa\nyeni bir sayfa açıyorum.', 'O {c} için az kalsın zili\nçalıyordum. Zil daha asılmadı.'],
+    dottie: ['Bahçen renk renk oldu, hamurum\nerken kabardı. Tesadüf.', 'Her renginden bir {c}. Ekmeğe\nad koymayacağım. Belki koyarım.'],
+    marlow: ['Çimenin üstünde renkler. Kimse\nböyle bir şey kaybetmedi.', 'O {c} kaybolursa sandığımda\nolmayacak. Baktım.'],
   },
   pets: {
     giftCoins: (name, n) => `${name} çitin dibinde ${n} altın buldu ve getirdi.`,

@@ -116,3 +116,7 @@ and tidy up. Ban words: adorable, magical, journey, whimsical, epic, ultimate, l
   sets unlock decorations). Balance: heavy straight runs from 8 m caught ~77%, with a berry ~12%.
 - 2026-12-10 — Camera: player feedback "can't look around". Lower pitch (~42°), right-half drag orbits the camera (Z/C keys, mouse drag),
   pinch / wheel zoom 0.7–1.4, stick is camera-relative. Photo mode keeps its own orbit.
+- 2026-12-11 — Wave C after a Codex critique (adopted selectively): Prism mutation kept as a flex, not a payday (income = golden, 1/250, skippable
+  ceremony) because x25 would skip biome gates; nest rolls seeded from the save (no reload farming). Egg Stand sells two named Book-gap eggs, stock
+  refilled by wild banks (no clock, no lottery); bought eggs never count toward gates. Rankings board rejected (rewards grinding) in favour of Rival
+  Time Trials with a fixed loadout. Second egg teaches the reeds/berry escape.

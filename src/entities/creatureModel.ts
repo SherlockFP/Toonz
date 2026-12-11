@@ -42,6 +42,8 @@ function palette(c: CreatureLook['colors'], mut: MutationId) {
   else if (mut === 'mossy') { main = mix(main, '#62b83e', 0.24); accent = mix(accent, '#3f8f2c', 0.2) }
   else if (mut === 'starry') { main = mix(main, '#2c1c85', 0.86); belly = mix(belly, '#6f5de0', 0.7); accent = mix(accent, '#ffe680', 0.55) }
   else if (mut === 'golden') { main = new THREE.Color('#ffb400'); belly = new THREE.Color('#fff3a8'); accent = new THREE.Color('#ff7a00') }
+  // pearly base: the prism body shader paints the colours on top
+  else if (mut === 'prism') { main = mix(main, '#f4ecff', 0.7); belly = mix(belly, '#ffffff', 0.6); accent = mix(accent, '#ffb8ec', 0.4) }
   return { main, belly, accent }
 }
 
@@ -741,7 +743,7 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
       d.b.add('oct', '#fff2a6', p, [0.04 + R() * 0.03, 0.04 + R() * 0.03, 0.012], [e.x, e.y, e.z + R() * 3], { ol: false, ao: 0 })
     }
     hasGlint = true
-  } else if (mut === 'golden') {
+  } else if (mut === 'golden' || mut === 'prism') {
     hasGlint = true
   }
   if (hasGlint) {
@@ -754,9 +756,10 @@ export function buildCreature(look: CreatureLook, opts: { mutation?: MutationId;
   }
 
   // =================================================================== assemble
-  const bodyMat = mut === 'golden' || mut === 'starry' ? rareBodyMat(mut) : vcMat(0.17, 0, true)
+  const rare = mut === 'golden' || mut === 'starry' || mut === 'prism'
+  const bodyMat = rare ? rareBodyMat(mut) : vcMat(0.17, 0, true)
   let shimmer: Shimmer | null = null
-  if (mut === 'golden' || mut === 'starry') {
+  if (rare) {
     shimmer = opts.shimmers?.acquire(mut, size * gscale, lay.bc, lay.br, root) ?? createShimmer(mut, size * gscale, lay.bc, lay.br)
     if (shimmer.mesh) root.add(shimmer.mesh)
   }

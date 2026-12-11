@@ -5,6 +5,7 @@ import { CREATURE_BY_ID, GUARDIAN_BY_ID } from '../data/creatures'
 import { ALL_ROUTES, ALL_WATER, BIOME_LAYOUT, biomeAt } from '../game/layout'
 import { AREAS, coinMidi, heartbeatGapByDist, midiToFreq, musicStep, rateLimiter, rivalWarns, snoreVolume, stepSeconds, tierSting } from './theory'
 import type { AreaId, Inst, Voice } from './theory'
+import { prismSpots, shimmerVolume } from '../render/prism'
 
 export interface Audio extends System {
   /** call from a user gesture (Play button) to unlock WebAudio on iOS */
@@ -45,6 +46,9 @@ export function createAudio(ctx: Ctx): Audio {
   let stepDist = 0
   let wasWet = false
   let cricketT = 0
+  let shimmerT = 0
+  /** the prism ceremony's rising chord: its own gain so the reveal (or a skip) can fade it */
+  let riseBus: GainNode | null = null
   let lastPhase = ''
   const stats = { started: 0, ended: 0 }
   const coinGate = rateLimiter(0.07)
@@ -210,6 +214,20 @@ export function createAudio(ctx: Ctx): Audio {
       tone(95, t + 0.8, 0.9, { to: 62, vol: 0.18 * v, a: 0.15 })
     },
     click(t: number) { tone(700, t, 0.05, { type: 'triangle', to: 520, vol: 0.18 }) },
+    /** prism build-up: a chord stacking upward over ~3 s with an airy swell */
+    prismRise(t: number) {
+      const bus = ac!.createGain()
+      bus.connect(sfx)
+      riseBus = bus
+      setTimeout(() => bus.disconnect(), 9000)
+      ;[60, 64, 67, 71, 74, 79, 83].forEach((m, i) => tone(midiToFreq(m), t + i * 0.4, 3.6 - i * 0.4, { type: 'triangle', vol: 0.07, a: 0.3, bus }))
+      noise(t, 3.2, { type: 'highpass', f: 5000, to: 9000, vol: 0.05, a: 2.6, bus })
+    },
+    /** prism reveal: one soft bell and its octave */
+    prismBell(t: number) {
+      mallet(84, t, 0.5, 'bell')
+      mallet(96, t + 0.35, 0.25, 'bell')
+    },
     good(t: number) { run([79, 84, 88], t, 0.08, 0.45, 'bell') },
     ding(t: number) { mallet(91, t, 0.5, 'bell') },
     relief(t: number) { run([79, 74, 71], t, 0.12, 0.35) },
@@ -373,7 +391,10 @@ export function createAudio(ctx: Ctx): Audio {
     ctx.events.on(k, (p) => { try { fn(p) } catch { /* audio must never break the game */ } })
 
   on('egg:grab', (e) => { if (isPlayer(e.who)) S(fx.grab) })
-  on('hatch:begin', () => S(fx.wobble))
+  on('hatch:begin', (e) => {
+    S(fx.wobble)
+    if (e.mutation === 'prism') { S(fx.prismRise); duckMusic() }
+  })
   on('coin:collect', () => {
     if (!ac) return
     const t = ac.currentTime
@@ -427,7 +448,14 @@ export function createAudio(ctx: Ctx): Audio {
   })
   on('player:nearMiss', () => S(fx.nearMiss))
   on('berry:throw', () => S(fx.throw))
-  on('hatch', (e) => { S((t) => { fx.tier(t, CREATURE_BY_ID[e.creature.defId]?.rarity ?? 'common'); if (e.first) run([88, 91, 96], t + 1.0, 0.12, 0.55, 'bell') }); vibrate(ctx, [30, 40, 30, 40, 70]) })
+  on('hatch', (e) => {
+    S((t) => {
+      if (e.creature.mutation === 'prism') { riseBus?.gain.setTargetAtTime(0, t, 0.08); riseBus = null; fx.prismBell(t) }
+      else fx.tier(t, CREATURE_BY_ID[e.creature.defId]?.rarity ?? 'common')
+      if (e.first) run([88, 91, 96], t + 1.0, 0.12, 0.55, 'bell')
+    })
+    vibrate(ctx, [30, 40, 30, 40, 70])
+  })
   on('creature:pat', (e) => S((t) => fx.pat(t, e.bondLevelUp)))
   on('coins', (e) => { if (e.delta > 0 && ac && ac.currentTime - lastCollect > 0.15 && coinGate(ac.currentTime)) S(fx.coins) })
   on('creature:retire', () => S(fx.coins))
@@ -491,6 +519,17 @@ export function createAudio(ctx: Ctx): Audio {
       n.next = t + 2.8
       const v = snoreVolume(Math.hypot(n.x - p.pos.x, n.z - p.pos.z))
       if (v > 0.02) fx.snore(t, v)
+    }
+
+    // prism beams: a faint high twinkle, only when standing near one
+    if (prismSpots.length && (shimmerT -= dt) <= 0) {
+      shimmerT = 0.4 + Math.random() * 0.5
+      const v = shimmerVolume(Math.min(...prismSpots.map((s) => Math.hypot(s.x - p.pos.x, s.z - p.pos.z))))
+      if (v > 0) {
+        const m = [96, 100, 103, 108][Math.floor(Math.random() * 4)]
+        tone(midiToFreq(m), t, 0.6, { vol: v, a: 0.05 })
+        tone(midiToFreq(m + 7), t + 0.08, 0.4, { vol: v * 0.5, a: 0.05 })
+      }
     }
 
     // night crickets

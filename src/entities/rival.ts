@@ -8,6 +8,7 @@ import { BIOMES, RIVALS } from '../data/types'
 import type { Ctx, Keeper, System } from '../game/context'
 import { ALL_COVERS, ALL_ROUTES, BIOME_LAYOUT, biomeAt, inHidingCover, moveWithin, routeOpen, routeWaypoints, segDist, YARDS, type Pt, type RouteDef } from '../game/layout'
 import { DARE_BIOME, DARE_COOLDOWN, type EggSystem } from '../systems/eggs'
+import { trialState } from '../systems/trials'
 import { forward, guardianOf, turnToward, yawOf } from './aiCore'
 import { buildKeeper, KEEPER_STYLES, type KeeperRig } from './keeperModel'
 
@@ -131,6 +132,8 @@ export const inView = (cam: THREE.Camera, x: number, z: number) => {
 const routeLen = (r: RouteDef) => r.points.reduce((s, p, i) => (i ? s + Math.hypot(p.x - r.points[i - 1].x, p.z - r.points[i - 1].z) : 0), 0)
 /** A rival may only start a tag when it is empty-handed, out of grace and not stunned. */
 export const rivalMayTag = (k: Pick<Keeper, 'carrying' | 'grace' | 'stunned'>) => !k.carrying && k.grace <= 0 && k.stunned <= 0
+/** The player is a tag target only while carrying, not stunned, and not in a time trial (rivals are the times being raced, not hazards). */
+export const playerTaggable = (p: Pick<Keeper, 'carrying' | 'stunned'>, inTrial: boolean) => !!p.carrying && p.stunned <= 0 && !inTrial
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.z - b.z)
 /** A rival may dare only in the village, close to an empty-handed player, once the cooldown is up and no dare runs. */
 export const dareReady = (o: { tutorial: number; now: number; last: number; dist: number; inVillage: boolean; rivalFree: boolean; playerFree: boolean; running: boolean }) =>
@@ -343,7 +346,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
 
   const nearPlayerYard = (p: Pt) => dist(p, YARDS.player.mat) < 12
   const canTag = (b: Brain) =>
-    rivalMayTag(b.k) && !!player.carrying && player.stunned <= 0 && ctx.time - b.tagAt >= TAG_COOLDOWN &&
+    rivalMayTag(b.k) && playerTaggable(player, trialState.on) && ctx.time - b.tagAt >= TAG_COOLDOWN &&
     dist(b.k.pos, player.pos) < 6 && inView(ctx.camera, b.k.pos.x, b.k.pos.z) && !nearPlayerYard(player.pos) && !nearPlayerYard(b.k.pos) &&
     (b.state === 'yard' || b.state === 'travel' || b.state === 'home' || b.state === 'cover' || b.state === 'watch' || b.state === 'approach')
 
@@ -411,6 +414,13 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
   events.on('dare:end', (e) => {
     const b = brainOf(e.by)
     if (b) say(b, 'idle', true, DARE_END[e.by][LANG][e.playerWon ? 'lose' : 'win'])
+  })
+  // a prism hatch: the closest active rival has something to say about it
+  events.on('hatch', (e) => {
+    if (e.creature.mutation !== 'prism') return
+    let best: Brain | null = null
+    for (const b of brains) if (isActive(b.id) && (!best || b.k.pos.distanceTo(ctx.player.pos) < best.k.pos.distanceTo(ctx.player.pos))) best = b
+    if (best) say(best, 'prismSeen', true)
   })
   events.on('egg:grab', (e) => { if (e.who === 'player') for (const b of brains) b.hist = {} })
   events.on('egg:drop', (e) => {
@@ -620,7 +630,7 @@ export function createRivals(ctx: Ctx, eggs: EggSystem): System {
       }
       case 'tag': {
         b.t -= dt
-        if (b.t <= 0 || !player.carrying || k.carrying || nearPlayerYard(player.pos) || nearPlayerYard(k.pos)) return goHome(b)
+        if (b.t <= 0 || !player.carrying || trialState.on || k.carrying || nearPlayerYard(player.pos) || nearPlayerYard(k.pos)) return goHome(b)
         if (b.t > 5) {
           // wind-up: stand, face the player and shout before running
           b.moving = false

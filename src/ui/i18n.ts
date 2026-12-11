@@ -33,7 +33,7 @@ const en = {
   questReward: 'Quest reward!', questTwo: 'Bank two eggs',
   hintCarry: 'Bring it home! Follow the arrow', hintDropped: 'Dropped it! Grab an egg again.',
   tutLabels: ['Eggs here!', 'Eggs here!', 'Home!', 'Incubator!', 'Pat me!'],
-  actions: { Grab: 'Grab', Tag: 'Tag', Pat: 'Pat', Hatch: 'Hatch', Board: 'Board', Home: 'Home', Travel: 'Travel', Talk: 'Talk', Basket: 'Basket', 'Pick up': 'Pick up' } as Record<string, string>,
+  actions: { Grab: 'Grab', Tag: 'Tag', Pat: 'Pat', Hatch: 'Hatch', Board: 'Board', Home: 'Home', Travel: 'Travel', Talk: 'Talk', Basket: 'Basket', 'Pick up': 'Pick up', Stand: 'Stand', Trial: 'Trial' } as Record<string, string>,
   phases: { dawn: 'Dawn', day: 'Sunny', shower: 'Rain', dusk: 'Dusk', night: 'Night' } as Record<string, string>,
   soon: (p: string) => `${p} soon`,
   epicSoon: (p: string, c: string, b: string) => `${p} soon: ${c} eggs in ${b}`,
@@ -83,6 +83,7 @@ const en = {
     '#3d8bff': ['Puddle', 'Hatch every marsh creature.'], '#8e44ec': ['Dusk', 'Hatch every woods creature.'],
     '#ff6b35': ['Ember', 'Hatch every bluffs creature.'], '#ffffff': ['Cloud', 'Make best friends: bond level 5.'],
     '#2b1d3a': ['Close call', 'Get away with a near miss.'], '#ffb020': ['Marigold', 'Finish the first steps quest.'],
+    '#ff7ad9': ['Prism', 'Hatch a prism egg.'],
   } as Record<string, [string, string]>,
   // events
   another: (mut: string, name: string, where: string) => `Another ${mut ? mut + ' ' : ''}${name}! → ${where}`,
@@ -115,6 +116,14 @@ const en = {
   decorSlot: (n: number) => `Spot ${n}`, decorPicked: (n: string) => `Where does ${n} go?`, decorPlaced: 'On the lawn',
   decorNew: 'New decoration', decorNeedCoins: 'Not enough coins.',
   quirkName: { heavy: 'Heavy x3', shiny: 'Shiny', wobbly: 'Wobbly' } as Record<string, string>,
+  // wave C: prism, egg stand, trials, taught escape
+  prismLine: 'A prism egg. It earns like a golden one. It mostly wants to be looked at.',
+  standStock: (n: number) => `${n} of 2 in stock`, standRestock: 'Restocks when you bring home wild eggs', standNoCoins: 'Not enough coins',
+  trials: 'Trials', trialsLead: 'Start at the fork signpost', trialBest: (t: string) => `Your best: ${t}`, trialNone: 'No time yet',
+  trialBeaten: 'Beaten', trialNotYet: 'Not yet', trialDone: 'Trial done', trialNewBest: 'New best!',
+  trialBeat: (names: string) => `You beat ${names}`, trialBeatNone: 'Nobody beaten this time. They will be insufferable about it.',
+  coachEscape: 'Duck into the tall grass, or throw a berry (Q / berry button)', coachDone: "That's how it's done.",
+  trialKit: 'Same kit for everyone: no berries, no Swift Sneakers, no buddy boost.', trialNoBerries: 'No berries in a trial. Same pockets for everyone.',
   up: (s: string) => s.toUpperCase(),
 }
 
@@ -149,7 +158,7 @@ const tr: Dict = {
   questReward: 'Görev ödülü!', questTwo: 'İki yumurta getir',
   hintCarry: 'Eve götür! Oku takip et', hintDropped: 'Düşürdün! Yine bir yumurta kap.',
   tutLabels: ['Yumurtalar burada!', 'Yumurtalar burada!', 'Ev!', 'Kuluçka makinesi!', 'Beni sev!'],
-  actions: { Grab: 'Kap', Tag: 'Dokun', Pat: 'Sev', Hatch: 'Çıkar', Board: 'Pano', Home: 'Ev', Travel: 'Yola çık', Talk: 'Konuş', Basket: 'Sepet', 'Pick up': 'Topla' },
+  actions: { Grab: 'Kap', Tag: 'Dokun', Pat: 'Sev', Hatch: 'Çıkar', Board: 'Pano', Home: 'Ev', Travel: 'Yola çık', Talk: 'Konuş', Basket: 'Sepet', 'Pick up': 'Topla', Stand: 'Tezgâh', Trial: 'Yarış' },
   phases: { dawn: 'Şafak', day: 'Güneşli', shower: 'Yağmur', dusk: 'Akşam', night: 'Gece' },
   soon: (p) => `Yakında: ${p}`,
   epicSoon: (p, c, b) => `Yakında ${p}: ${b} bölgesinde ${c} yumurtaları`,
@@ -196,6 +205,7 @@ const tr: Dict = {
     '#3d8bff': ['Su birikintisi', 'Bataklıktaki her yaratığı çıkar.'], '#8e44ec': ['Alacakaranlık', 'Ormandaki her yaratığı çıkar.'],
     '#ff6b35': ['Kor', 'Uçurumlardaki her yaratığı çıkar.'], '#ffffff': ['Bulut', 'En iyi arkadaş ol: bağ seviyesi 5.'],
     '#2b1d3a': ['Burun farkı', 'Kıl payı yakalanmaktan kurtul.'], '#ffb020': ['Kadife çiçeği', 'İlk adımlar görevini bitir.'],
+    '#ff7ad9': ['Prizma', 'Bir prizma yumurtası çıkar.'],
   },
   another: (mut, name, where) => `Bir ${mut ? mut + ' ' : ''}${name} daha! → ${where}`,
   wherePorch: 'veranda', wherePen: 'kulübe',
@@ -226,6 +236,13 @@ const tr: Dict = {
   decorSlot: (n) => `${n}. yer`, decorPicked: (n) => `${n} nereye gitsin?`, decorPlaced: 'Çimende',
   decorNew: 'Yeni süs', decorNeedCoins: 'Altın yetmiyor.',
   quirkName: { heavy: 'Ağır x3', shiny: 'Parlak', wobbly: 'Sallantılı' },
+  prismLine: 'Prizma yumurta. Altın kadar kazandırır. Asıl derdi bakılmak.',
+  standStock: (n) => `Stokta ${n} / 2`, standRestock: 'Vahşi yumurta getirdikçe yenilenir', standNoCoins: 'Altın yetmiyor',
+  trials: 'Yarışlar', trialsLead: 'Yol ayrımındaki tabeladan başla', trialBest: (t) => `En iyin: ${t}`, trialNone: 'Henüz süre yok',
+  trialBeaten: 'Geçtin', trialNotYet: 'Henüz değil', trialDone: 'Yarış bitti', trialNewBest: 'Yeni rekor!',
+  trialBeat: (names) => `${names} geride kaldı`, trialBeatNone: 'Bu sefer kimseyi geçemedin. Bir süre bundan bahsedecekler.',
+  coachEscape: 'Uzun otların içine dal ya da bir böğürtlen at (Q / böğürtlen düğmesi)', coachDone: 'İşte böyle yapılır.',
+  trialKit: 'Herkes aynı donanımla koşar: böğürtlen yok, Çevik Ayakkabılar yok, dost desteği yok.', trialNoBerries: 'Yarışta böğürtlen yok. Herkesin cebi aynı.',
   up: (s) => s.toLocaleUpperCase('tr'),
 }
 

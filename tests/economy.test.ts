@@ -151,7 +151,7 @@ function simulate(seed: number, needHatches = NEED_HATCHES): Result {
       if (first || !rng.chance(CAUGHT)) {
         const egg = first
           ? { id: 'first', creatureId: 'buttonback', biome: 'meadow' as BiomeId, rarity: 'common' as const, mutation: 'plain' as const }
-          : rollEgg(rng, b, dayAt(t).phase, 'egg' + res.runs)
+          : rollEgg(rng, b, dayAt(t).phase, 'egg' + res.runs, 1, 1, false, true) // wild nest egg: prism in the roll
         events.emit('egg:bank', { who: 'player', egg, clean: first || rng.chance(CLEAN) })
       }
       for (let i = 0; i < state.incubators.length; i++) if (home.isReady(i, now)) home.hatch(i, now)

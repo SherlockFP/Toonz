@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { Events } from '../src/core/events'
 import type { GameEvents } from '../src/core/events'
@@ -5,9 +6,12 @@ import { Rng } from '../src/core/rng'
 import { BASE, PROJECTS, UPGRADES } from '../src/data/economy'
 import { SYS, TUTORIAL } from '../src/data/text'
 import type { CreatureInstance, EggData, RequestState } from '../src/data/types'
+import type { Ctx } from '../src/game/context'
 import { freshState } from '../src/game/state'
-import { bookSummary } from '../src/systems/book'
+import { bookEntries, bookSummary } from '../src/systems/book'
+import { checkMilestones, milestoneLabel, MILESTONES } from '../src/systems/milestones'
 import { Home, hatchBonus, stampLabel, streakMult, unseenBonus } from '../src/systems/home'
+import { createStand } from '../src/systems/stand'
 
 const T0 = 1_700_000_000_000
 
@@ -650,5 +654,65 @@ describe('egg quirks', () => {
     expect(run(0.3, 'other')).toBe(plain)
     unseenBonus.eggId = ''
     unseenBonus.pct = 0
+  })
+})
+
+describe('bought eggs and the Egg Stand', () => {
+  const ready = (state: ReturnType<typeof freshState>) => { state.incubators[0].startedAt = T0 - state.incubators[0].hatchMs - 1 }
+  it('a wild bank restocks the Stand by 1, up to 2; a bought egg neither restocks nor counts as a run', () => {
+    const { state, events } = setup()
+    // the game wires both Home and the Stand to the same egg:bank
+    createStand({ events, state, scene: new THREE.Scene(), addInteraction: () => () => {}, save() {} } as unknown as Ctx)
+    bank(events, { ...egg(), bought: true }, true)
+    expect(state.stand.stock).toBe(0)
+    expect(state.stats.runs).toBe(0)
+    expect(state.stats.cleanRuns).toBe(0)
+    expect(state.incubators[0].egg?.bought).toBe(true)
+    bank(events, egg())
+    expect(state.stand.stock).toBe(1)
+    for (let i = 0; i < 2; i++) bank(events, egg())
+    expect(state.stand.stock).toBe(2)
+    bank(events, egg(), false, 'tansy')
+    expect(state.stand.stock).toBe(2)
+  })
+  it('a bought hatch fills the Book but not the hatch gates', () => {
+    const { state, home, events } = setup((s) => { s.stats.hatches = 1 })
+    bank(events, { ...egg('tasselhop'), bought: true })
+    ready(state)
+    expect(home.hatch(0, T0)).not.toBeNull()
+    expect(state.stats.hatches).toBe(1)
+    expect(state.book['tasselhop:plain']).toBe(1)
+    bank(events, egg('tasselhop'))
+    ready(state)
+    home.hatch(0, T0)
+    expect(state.stats.hatches).toBe(2)
+  })
+})
+
+describe('prism', () => {
+  it('counts on the Book row and in variants, labels its stamp', () => {
+    const { state, home, events } = setup((s) => { s.stats.hatches = 1 })
+    bank(events, egg('buttonback', 'prism'))
+    state.incubators[0].startedAt = T0 - state.incubators[0].hatchMs - 1
+    home.hatch(0, T0)
+    const row = bookEntries(state).find((e) => e.defId === 'buttonback')!
+    expect(row.counts.prism).toBe(1)
+    expect(row.total).toBe(1)
+    expect(bookSummary(state).variants).toBe(1)
+    expect(state.stamps).toContain('firstPrism')
+    expect(stampLabel('firstPrism')).toBe(SYS.prism.stamp)
+  })
+  it('first prism milestone unlocks its colour once', () => {
+    const state = freshState(T0)
+    state.stamps.push('firstPrism')
+    const events = new Events<GameEvents>()
+    const unlocks: string[] = []
+    events.on('unlock', (u) => unlocks.push(u.item))
+    const won = checkMilestones(state, events, () => {}, 3).map((m) => m.id)
+    expect(won).toContain('prism')
+    expect(milestoneLabel(MILESTONES.find((m) => m.id === 'prism')!)).toBe(SYS.prism.milestone)
+    expect(state.wardrobe.owned).toContain('colour:#ff7ad9')
+    checkMilestones(state, events, () => {}, 3)
+    expect(unlocks).toEqual(['colour:#ff7ad9'])
   })
 })

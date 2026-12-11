@@ -63,10 +63,12 @@ export function refreshDaily(state: GameState, now: number): boolean {
   return true
 }
 
-/** Call after stats.hatches went up: every 10th hatch stores one more pick (cap 2). */
+/** Call after a 'hatch': every 10th hatch stores one more pick (cap 2). Pays once per count, so bought hatches (which leave stats.hatches alone) never repeat it. */
 export function hatchBonus(state: GameState): boolean {
   const n = state.stats.hatches
-  if (n <= 0 || n % HATCH_BONUS_EVERY !== 0 || state.daily.stored >= DAILY_CAP) return false
+  if (n <= (state.counters.dailyHatchMark ?? 0)) return false
+  state.counters.dailyHatchMark = n
+  if (n % HATCH_BONUS_EVERY !== 0 || state.daily.stored >= DAILY_CAP) return false
   state.daily.stored++
   return true
 }
@@ -145,6 +147,8 @@ function basketGeo(): THREE.BufferGeometry {
 }
 
 export function createDaily(ctx: Ctx) {
+  // saves from before the mark: their current count was already paid under the old rule
+  ctx.state.counters.dailyHatchMark ??= ctx.state.stats.hatches
   const mesh = new THREE.Mesh(basketGeo(), wmat({ lift: 0.24, rim: 1 }))
   mesh.name = 'dailyBasket'
   mesh.position.set(AT.x, 0, AT.z)

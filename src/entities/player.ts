@@ -12,6 +12,7 @@ import { flat } from '../render/toon'
 import type { EggSystem } from '../systems/eggs'
 import { QUIRK } from '../systems/home'
 import { installSignposts } from '../systems/runSignposts'
+import { trialState } from '../systems/trials'
 import { guardianOf } from './aiCore'
 import { buddyBiome, buddyPerk, createBuddy } from './buddy'
 import { buildKeeper, KEEPER_STYLES, type KeeperRig, type KeeperStyle } from './keeperModel'
@@ -216,7 +217,7 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     }
 
     // ---- berry
-    if (input.consume('berry') && free && ctx.state.berries > 0) throwBerry()
+    if (input.consume('berry') && free && ctx.state.berries > 0 && !trialState.on) throwBerry() // trials: fixed loadout
 
     // ---- movement
     const mag = free ? input.move.mag : 0
@@ -226,8 +227,8 @@ export function createPlayer(ctx: Ctx, eggs: EggSystem): System {
     if (dashing && free) runMode = true
     if (stumbleT > 0) stumbleT -= dt
     const stumbling = !dashing && stumbleT > 0
-    let target = runMode ? MOVE.run * (1 + SNEAKERS_PER_LEVEL * ctx.state.upgrades.sneakers) * (dashing ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1) : MOVE.walk * Math.min(1, mag / RUN_THRESHOLD)
-    target *= buddyPerk(buddyBiome(ctx.state)).speed
+    let target = runMode ? MOVE.run * (1 + SNEAKERS_PER_LEVEL * (trialState.on ? 0 : ctx.state.upgrades.sneakers)) * (dashing ? SPRINT.speed : stumbling ? SPRINT.stumbleSpeed : 1) : MOVE.walk * Math.min(1, mag / RUN_THRESHOLD)
+    if (!trialState.on) target *= buddyPerk(buddyBiome(ctx.state)).speed
     const heavy = k.carrying?.quirk === 'heavy'
     if (k.carrying) target *= (chasers.size ? CHASED_CARRY : MOVE.carryFactor) * (heavy ? QUIRK.heavy.carry / MOVE.carryFactor : 1)
     const tx = mag > 0 ? (input.move.x / mag) * target : 0

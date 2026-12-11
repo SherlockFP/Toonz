@@ -4,6 +4,10 @@ import type { EggData, MutationId } from '../data/types'
 import { CREATURE_BY_ID } from '../data/creatures'
 import { QUIRK } from '../systems/home'
 import { B, hullMat, mix, rng, vcMat } from './parts/build'
+import { prismCalm } from '../render/prism'
+
+/** a prism egg looks plain until its hatch ceremony: the surprise is the point */
+export const shellMutation = (m: MutationId, reveal: boolean): MutationId => (m === 'prism' && !reveal ? 'plain' : m)
 
 const H = 0.55
 const RMAX = 0.2
@@ -42,8 +46,9 @@ function texture(pattern: string, c0: string, c1: string, mut: MutationId, rare:
   const g = cv.getContext('2d')!
   const R = rng(pattern.length * 977 + c1.charCodeAt(2) * 31 + c1.charCodeAt(4))
   const gold = mut === 'golden'
-  const base = gold ? '#ffe27a' : c0
-  const ink = gold ? '#ff9d00' : c1
+  const prism = mut === 'prism'
+  const base = gold ? '#ffe27a' : prism ? '#f7f1ff' : c0
+  const ink = gold ? '#ff9d00' : prism ? '#e6d8ff' : c1
   g.fillStyle = base
   g.fillRect(0, 0, W, HT)
   // soft vertical glaze: lighter on top, slightly tinted at the base
@@ -172,6 +177,8 @@ function texture(pattern: string, c0: string, c1: string, mut: MutationId, rare:
 const matCache = new Map<string, THREE.MeshToonMaterial>()
 /** shared clock for the epic shimmer band, set per frame from the shell's onBeforeRender */
 const epicT = { value: 0 }
+/** prism band clock: stands still with reduce motion */
+const prismT = { value: 0 }
 function shellMat(tex: THREE.CanvasTexture, key: string, mut: MutationId, epic = false, shiny = false): THREE.MeshToonMaterial {
   let m = matCache.get(key)
   if (m) return m
@@ -206,6 +213,21 @@ uniform float uT;`)
     }
     m.customProgramCacheKey = () => 'shinyEgg'
   }
+  if (mut === 'prism') {
+    // slow rainbow bands climbing the shell; outranks epic / shiny looks (it is rarer than both)
+    m.emissive.set(0x302838)
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uT = prismT
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vP = position;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vP;\nuniform float uT;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ float hue = fract(vP.y * 2.8 - uT * 0.05);
+ vec3 rb = clamp(abs(mod(hue * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+ float band = 0.5 + 0.5 * sin(vP.y * 22.0 - uT * 0.7);
+ totalEmissiveRadiance += rb * (0.22 + 0.38 * band);`)
+    }
+    m.customProgramCacheKey = () => 'prismEgg'
+  }
   matCache.set(key, m)
   return m
 }
@@ -232,8 +254,9 @@ const heavyParts = () => (heavyBits ??= {
 let glint: THREE.MeshBasicMaterial | null = null
 const glintMat = () => (glint ??= new THREE.MeshBasicMaterial({ vertexColors: true }))
 
-/** Egg mesh ~0.55 m tall at scale 1, origin at its base. Shell pattern/colours from the creature def, look by mutation. */
-export function buildEgg(egg: EggData, scale = 1): THREE.Group {
+/** Egg mesh ~0.55 m tall at scale 1, origin at its base. Shell pattern/colours from the creature def, look by mutation (prism only with `reveal`). */
+export function buildEgg(egg: EggData, scale = 1, reveal = false): THREE.Group {
+  const mut = shellMutation(egg.mutation, reveal)
   const epic = egg.rarity === 'epic'
   const shiny = egg.quirk === 'shiny'
   const heavy = egg.quirk === 'heavy'
@@ -244,10 +267,11 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   const [c0, c1] = def ? def.eggColors : (['#fff6e0', '#ff9a3c'] as [string, string])
   const pattern = def ? def.eggPattern : 'spots'
   const rare = egg.rarity === 'rare'
-  const tex = texture(pattern, c0, c1, egg.mutation, rare)
-  const key = `${pattern}|${c0}|${c1}|${egg.mutation}|${rare}|${epic}|${shiny}`
-  const shell = new THREE.Mesh(shellGeo(), shellMat(tex, key, egg.mutation, epic, shiny))
+  const tex = texture(pattern, c0, c1, mut, rare)
+  const key = `${pattern}|${c0}|${c1}|${mut}|${rare}|${epic}|${shiny}`
+  const shell = new THREE.Mesh(shellGeo(), shellMat(tex, key, mut, epic, shiny))
   if (epic || shiny) shell.onBeforeRender = () => { epicT.value = performance.now() / 1000 }
+  if (mut === 'prism') shell.onBeforeRender = () => { if (!prismCalm.on) prismT.value = performance.now() / 1000 }
   shell.scale.setScalar(scale)
   shell.position.y = (H / 2) * scale
   const hull = new THREE.Mesh(shellGeo(), hullMat())
@@ -272,13 +296,13 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
   }
 
   // 3D bits: dew drops, moss tufts, golden glints (the merged mesh is cached: eggs come and go, geometry must not leak)
-  const decoKey = `${egg.mutation}|${egg.creatureId.length}|${scale}`
+  const decoKey = `${mut}|${egg.creatureId.length}|${scale}`
   let deco = decoCache.get(decoKey)
-  if (!deco && egg.mutation !== 'plain') {
+  if (!deco && mut !== 'plain') {
     const R = rng(egg.creatureId.length * 131 + 7)
     const b = new B(0, 0, 0, 0)
     const at = (h: number, a: number, off = 1.0): [number, number, number] => [Math.cos(a) * radiusAt(h) * off * scale, h * H * scale, Math.sin(a) * radiusAt(h) * off * scale]
-    if (egg.mutation === 'dewy') {
+    if (mut === 'dewy') {
       for (let i = 0; i < 7; i++) {
         const h = 0.25 + R() * 0.6
         const a = R() * 6.28
@@ -287,7 +311,7 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
         b.sph('#d6f6ff', p, [r, r * 1.25, r], { ol: false, ao: 0 })
         b.sph('#ffffff', [p[0] + Math.cos(a) * 0.01 * scale, p[1] + r * 0.4, p[2] + Math.sin(a) * 0.01 * scale], [r * 0.3, r * 0.3, r * 0.3], { ol: false, ao: 0 })
       }
-    } else if (egg.mutation === 'mossy') {
+    } else if (mut === 'mossy') {
       for (let i = 0; i < 6; i++) {
         const h = 0.04 + R() * 0.3
         const a = R() * 6.28
@@ -295,8 +319,8 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
         const r = (0.04 + R() * 0.035) * scale
         b.sph(R() > 0.5 ? '#5fae3a' : '#86d44e', p, [r, r * 0.8, r], { ol: false, ao: 0.2 })
       }
-    } else if (egg.mutation === 'starry' || egg.mutation === 'golden') {
-      const c = egg.mutation === 'golden' ? '#fff3a0' : '#fff2a6'
+    } else if (mut === 'starry' || mut === 'golden') {
+      const c = mut === 'golden' ? '#fff3a0' : '#fff2a6'
       for (let i = 0; i < 3; i++) {
         const a = (i / 3) * 6.28 + 0.5
         const h = 0.35 + 0.2 * i
@@ -306,7 +330,7 @@ export function buildEgg(egg: EggData, scale = 1): THREE.Group {
         b.oct(c, p, [r * 1.5, r * 0.5, r * 0.4], [0, -a, 0.2], { ol: false, ao: 0 })
       }
     }
-    const built = b.build(egg.mutation === 'starry' || egg.mutation === 'golden' ? glintMat() : vcMat(0.2), null)
+    const built = b.build(mut === 'starry' || mut === 'golden' ? glintMat() : vcMat(0.2), null)
     if (built) { decoCache.set(decoKey, built); deco = built }
   }
   if (deco) g.add(deco.clone())

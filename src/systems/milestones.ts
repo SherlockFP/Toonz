@@ -26,7 +26,7 @@ export const MILESTONES: MilestoneDef[] = [
   def('hatch10', 1, 10, stat('hatches')), def('hatch50', 2, 50, stat('hatches')), def('hatch100', 3, 100, stat('hatches')),
   def('allMeadow', 1, 1, stamp('allMeadow')), def('allMarsh', 2, 1, stamp('allMarsh')), def('allWoods', 3, 1, stamp('allWoods')), def('allBluffs', 3, 1, stamp('allBluffs')),
   ...CREATURES.filter((c) => c.rarity === 'epic').map((c) => def(`epic:${c.id}`, 3, 1, stamp(`epic:${c.id}`), c.name)),
-  def('golden', 2, 1, stamp('firstGolden')), def('lantern', 2, 1, counter('festivals')),
+  def('golden', 2, 1, stamp('firstGolden')), def('prism', 2, 1, stamp('firstPrism')), def('lantern', 2, 1, counter('festivals')),
   def('mig1', 3, 1, (s) => s.season), def('mig3', 3, 3, (s) => s.season),
   def('nick1', 1, 1, counter('nicknames')), def('nick10', 2, 10, counter('nicknames')),
   def('photo1', 1, 1, counter('photos')), def('photo10', 2, 10, counter('photos')),
@@ -37,8 +37,10 @@ export const MILESTONES: MilestoneDef[] = [
 
 const BERRY_REWARD = new Set(['near1', 'tag1', 'nick1', 'photo1', 'berry10', 'pat50'])
 const COINS = { 1: 60, 2: 300, 3: 1500 } as const
+/** milestone id -> wardrobe item it also unlocks (cosmetic) */
+export const MILESTONE_UNLOCKS: Record<string, { item: string; label: () => string }> = { prism: { item: 'colour:#ff7ad9', label: () => SYS.prism.unlock } }
 
-export const milestoneLabel = (m: MilestoneDef): string => (m.name ? SYS.milestoneEpic(m.name) : SYS.milestones[m.id] ?? m.id)
+export const milestoneLabel = (m: MilestoneDef): string => (m.name ? SYS.milestoneEpic(m.name) : m.id === 'prism' ? SYS.prism.milestone : SYS.milestones[m.id] ?? m.id)
 export const milestoneProgress = (m: MilestoneDef, s: GameState): number => Math.max(0, Math.min(1, m.value(s) / m.goal))
 export const milestoneReward = (m: MilestoneDef): { coins: number } | { berry: true } => (BERRY_REWARD.has(m.id) ? { berry: true } : { coins: COINS[m.tier] })
 
@@ -51,6 +53,11 @@ export function checkMilestones(s: GameState, events: Events<GameEvents>, grant:
     const r = milestoneReward(m)
     if ('coins' in r) grant(r.coins)
     else s.berries = Math.max(s.berries, Math.min(berriesMax, s.berries + 1)) // never take one away when already over the cap
+    const u = MILESTONE_UNLOCKS[m.id]
+    if (u && !s.wardrobe.owned.includes(u.item)) {
+      s.wardrobe.owned.push(u.item)
+      events.emit('unlock', { item: u.item, label: u.label() })
+    }
     const label = milestoneLabel(m)
     events.emit('milestone', { id: m.id, label })
     events.emit('toast', { text: SYS.milestoneToast(label), tone: 'good' })
@@ -67,7 +74,7 @@ export function createMilestones(state: GameState, events: Events<GameEvents>, h
   events.on('player:nearMiss', () => bump(state, 'nearMisses'))
   events.on('berry:throw', () => bump(state, 'berriesThrown'))
   events.on('festival', ({ on }) => { if (on) bump(state, 'festivals') })
-  events.on('egg:bank', ({ who }) => { if (who === 'player') bump(state, 'banked') })
+  events.on('egg:bank', ({ who, egg }) => { if (who === 'player' && !egg.bought) bump(state, 'banked') })
   let t = 0
   return {
     update(dt: number) {

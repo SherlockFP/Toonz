@@ -4,6 +4,10 @@ All notable changes to Nookhatch. Versions follow [semver](https://semver.org); 
 
 ## [Unreleased] — 0.2.0 beta candidate
 ### Added
+- Prism: the rarest variant (about 1 in 250 wild eggs). Golden-level income, a skippable rainbow hatch, a beam over your yard, and the village notices.
+- Egg Stand in the plaza (after the Marsh opens): two named eggs that fill gaps in your Book; restocks when you bring home wild eggs. Bought eggs never count toward project gates.
+- Rival Time Trials: start at a biome's flag, beat Tansy, Bram and Nell's times on a fixed loadout, keep your best, earn colours.
+- The second egg teaches a real escape: hide in tall grass or throw a berry, with a coach line the first time a guardian spots you.
 - Real app icons and splash screens; version, privacy and credits in Settings; saves mirrored to native storage on phones.
 - Camera recentre (double-tap the look side or X); the keeper slides around round rocks.
 - Stone cairn decoration for the Bluffs Pocket Finds set.
@@ -22,6 +26,7 @@ All notable changes to Nookhatch. Versions follow [semver](https://semver.org); 
 - No third-party requests: the web font is no longer loaded from Google Fonts.
 
 ### Fixed
+- Nest eggs no longer reroll on reload (no reload farming).
 - 42 issues from the release-readiness audit (overlapping UI, off-screen rival tags, Turkish leftovers, re-collectable finds, stuck hatch ceremony, Android back button, photo save on Android).
 - Quest, milestones and counters reset on every reload.
 - Egg quirks were lost when a save reloaded.

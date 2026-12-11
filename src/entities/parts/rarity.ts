@@ -8,8 +8,20 @@ const clock = { value: 0 }
 export const tickRarityClock = () => { clock.value = performance.now() * 0.001 }
 
 const cache = new Map<string, THREE.MeshToonMaterial>()
-/** Vertex-coloured toon material with a metallic sheen (golden) or twinkling object-space star dots (starry). */
-export function rareBodyMat(kind: 'golden' | 'starry'): THREE.MeshToonMaterial {
+export type RareKind = 'golden' | 'starry' | 'prism'
+
+/** prism: view-angle hue shift (fresnel) plus a slow drift; unlit verts (eyes, outline hull) are left alone */
+const PRISM_GLSL = `
+      vec3 vd = normalize(vViewPosition);
+      float fr = 1.0 - abs(dot(normal, vd));
+      float hue = fract(fr * 0.9 + vOP.y * 0.7 + uTime * 0.05);
+      vec3 rb = clamp(abs(mod(hue * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+      diffuseColor.rgb *= mix(vec3(1.0), 0.55 + 0.6 * rb, 0.65 * (1.0 - vU));
+      totalEmissiveRadiance += (diffuseColor.rgb * 0.3 + rb * pow(fr, 2.0) * 0.55) * (1.0 - vU);
+      `
+
+/** Vertex-coloured toon material with a metallic sheen (golden), twinkling object-space star dots (starry) or an iridescent hue shift (prism). */
+export function rareBodyMat(kind: RareKind): THREE.MeshToonMaterial {
   let m = cache.get(kind)
   if (m) return m
   m = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() })
@@ -29,7 +41,7 @@ export function rareBodyMat(kind: 'golden' | 'starry'): THREE.MeshToonMaterial {
       float sheen = pow(max(dot(normal, normalize(vec3(0.45, 0.6, 0.65))), 0.0), 5.0);
       float sweep = smoothstep(0.82, 1.0, sin(vOP.y * 9.0 + vOP.x * 5.0 - uTime * 2.4));
       totalEmissiveRadiance += vec3(1.0, 0.96, 0.7) * (sheen * 0.8 + sweep * 0.5);
-      ` : `
+      ` : kind === 'prism' ? PRISM_GLSL : `
       totalEmissiveRadiance += diffuseColor.rgb * 0.35;
       vec3 q = vOP * 11.0;
       vec3 id = floor(q);
@@ -124,11 +136,13 @@ function shimmerBuffers(nq: number) {
 type Buffers = ReturnType<typeof shimmerBuffers>
 
 /** colours of the quads q0..q0+QUADS-1 (halo first) */
-function paintShimmer(b: Buffers, q0: number, gold: boolean): void {
-  const colH = new THREE.Color(gold ? '#ffcf3a' : '#7d6bff')
+function paintShimmer(b: Buffers, q0: number, kind: RareKind): void {
+  const gold = kind === 'golden'
+  const colH = new THREE.Color(gold ? '#ffcf3a' : kind === 'prism' ? '#ff9be8' : '#7d6bff')
   const colS = new THREE.Color(gold ? '#fff4b0' : '#fff2a6')
+  const rainbow = new THREE.Color()
   for (let q = 0; q < QUADS; q++) {
-    const cc = q === 0 ? colH : colS
+    const cc = q === 0 ? colH : kind === 'prism' ? rainbow.setHSL((q - 1) / STARS, 0.9, 0.7) : colS
     for (let v = 0; v < 4; v++) { const o = (q0 + q) * 4 + v; b.col[o * 3] = cc.r; b.col[o * 3 + 1] = cc.g; b.col[o * 3 + 2] = cc.b }
   }
   b.aCol.needsUpdate = true
@@ -178,10 +192,10 @@ const PHASES = Array.from({ length: STARS }, (_, i) => i * 2.399 + 0.7)
 const reachOf = (rad: readonly [number, number, number]) => Math.max(rad[0], rad[2], rad[1] * 0.8)
 
 /** one draw call for one creature: a pulsing halo quad plus STARS twinkling stars, drawn in the creature's own root. */
-export function createShimmer(kind: 'golden' | 'starry', size: number, ctr: readonly [number, number, number], rad: readonly [number, number, number]): Shimmer {
+export function createShimmer(kind: RareKind, size: number, ctr: readonly [number, number, number], rad: readonly [number, number, number]): Shimmer {
   const gold = kind === 'golden'
   const b = shimmerBuffers(QUADS)
-  paintShimmer(b, 0, gold)
+  paintShimmer(b, 0, kind)
   const reach = reachOf(rad)
   const set = (q: number, x: number, y: number, z: number, sz: number, alpha: number, kindF: number, rot: number) => putQuad(b, q, x, y, z, sz, alpha, kindF, rot)
   return {
@@ -211,13 +225,13 @@ export class ShimmerPool {
   }
 
   /** null when the pool is full (caller falls back to createShimmer) */
-  acquire(kind: 'golden' | 'starry', size: number, ctr: readonly [number, number, number], rad: readonly [number, number, number], root: THREE.Object3D): Shimmer | null {
+  acquire(kind: RareKind, size: number, ctr: readonly [number, number, number], rad: readonly [number, number, number], root: THREE.Object3D): Shimmer | null {
     const slot = this.free.pop()
     if (slot === undefined) return null
     const b = this.b
     const gold = kind === 'golden'
     const q0 = slot * QUADS
-    paintShimmer(b, q0, gold)
+    paintShimmer(b, q0, kind)
     const reach = reachOf(rad)
     const v = new THREE.Vector3()
     const set = (q: number, x: number, y: number, z: number, sz: number, alpha: number, kindF: number, rot: number) => {

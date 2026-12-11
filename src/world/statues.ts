@@ -1,9 +1,9 @@
 // Migration rank flex: the keeper's laurel (rank = state.season) and up to 5 plaza statues of each season's top earner.
-// Statue data lives in state.counters as numbers: 'statue:<season>' = CREATURES index, 'statuem:<season>' = MUTATIONS index.
+// Statue data lives in state.counters as numbers: 'statue:<season>' = CREATURES index, 'statuem:<season>' = STATUE_MUTATIONS index.
 import * as THREE from 'three'
 import { CREATURES } from '../data/creatures'
 import { SYS } from '../data/text'
-import { MUTATIONS, type CreatureInstance } from '../data/types'
+import { MUTATIONS, type CreatureInstance, type MutationId } from '../data/types'
 import { MUTATION_DEFS } from '../data/creatures'
 import type { Ctx, System } from '../game/context'
 import type { GameState } from '../game/state'
@@ -15,6 +15,8 @@ const MAX_STATUES = 5
 // ring spots clear of the three roads, the yard entrances and the villagers' props
 const SPOTS: [number, number][] = [[10.5, 5.2], [-5.5, 6.5], [5.5, 7], [-8.5, 0.5], [13.5, -3]]
 const PLINTH_H = 0.5
+/** saved statue mutation indices; prism is appended so indices from older saves keep their meaning */
+export const STATUE_MUTATIONS: readonly MutationId[] = [...MUTATIONS, 'prism']
 
 const income = (c: CreatureInstance): number => (CREATURES.find((d) => d.id === c.defId)?.income ?? 0) * (MUTATION_DEFS[c.mutation]?.mult ?? 1)
 /** the pen creature that earns the most right now (what a Migration would freeze) */
@@ -91,7 +93,7 @@ export function createStatues(ctx: Ctx): System {
       const ci = state.counters[`statue:${season}`]
       const def = ci === undefined ? undefined : CREATURES[ci]
       if (!def) continue
-      const mut = MUTATIONS[state.counters[`statuem:${season}`] ?? 0] ?? 'plain'
+      const mut = STATUE_MUTATIONS[state.counters[`statuem:${season}`] ?? 0] ?? 'plain'
       const row = n
       const [x, z] = SPOTS[n++]
       const g = new THREE.Group()
@@ -151,7 +153,7 @@ export function createStatues(ctx: Ctx): System {
   let snap: { ci: number; mi: number } | null = null
   const remember = () => {
     const c = topPen(state)
-    if (c) snap = { ci: CREATURES.findIndex((d) => d.id === c.defId), mi: Math.max(0, MUTATIONS.indexOf(c.mutation)) }
+    if (c) snap = { ci: CREATURES.findIndex((d) => d.id === c.defId), mi: Math.max(0, STATUE_MUTATIONS.indexOf(c.mutation)) }
   }
   remember()
   ctx.events.on('migrate', ({ season }) => {

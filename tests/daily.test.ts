@@ -1,7 +1,10 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
+import { Events, type GameEvents } from '../src/core/events'
 import { Rng } from '../src/core/rng'
-import { freshState } from '../src/game/state'
-import { DAILY_CAP, chooseDaily, coinBasket, hatchBonus, localDate, refreshDaily } from '../src/systems/daily'
+import type { Ctx } from '../src/game/context'
+import { freshState, migrate } from '../src/game/state'
+import { DAILY_CAP, chooseDaily, coinBasket, createDaily, hatchBonus, localDate, refreshDaily } from '../src/systems/daily'
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).getTime()
 
@@ -56,10 +59,21 @@ describe('hatch bonus', () => {
     expect(hatchBonus(s)).toBe(false)
     s.stats.hatches = 10
     expect(hatchBonus(s)).toBe(true)
+    s.stats.hatches = 20
     expect(hatchBonus(s)).toBe(true)
+    s.stats.hatches = 30
     expect(hatchBonus(s)).toBe(false)
     expect(s.daily.stored).toBe(2)
     s.stats.hatches = 0
+    s.daily.stored = 0
+    expect(hatchBonus(s)).toBe(false)
+  })
+  it('pays a count once: bought hatches leave stats.hatches alone and must not repeat it', () => {
+    const s = freshState()
+    s.daily.stored = 0
+    s.stats.hatches = 10
+    expect(hatchBonus(s)).toBe(true)
+    expect(hatchBonus(s)).toBe(false)
     s.daily.stored = 0
     expect(hatchBonus(s)).toBe(false)
   })
@@ -123,5 +137,29 @@ describe('chooseDaily', () => {
     s.daily.stored = 0
     expect(chooseDaily(s, 'coins', new Rng(1), NOW)).toBeNull()
     expect(s.coins).toBe(0)
+  })
+})
+
+describe('hatch bonus on an old save', () => {
+  const boot = (hatches: number) => {
+    const old = freshState(0)
+    old.stats.hatches = hatches
+    old.daily.stored = 0
+    delete old.counters.dailyHatchMark // written before the mark existed
+    const state = migrate(JSON.parse(JSON.stringify(old)))
+    const events = new Events<GameEvents>()
+    createDaily({ events, state, scene: new THREE.Scene(), addInteraction: () => () => {} } as unknown as Ctx)
+    return { state, events }
+  }
+  it('a bought hatch at an already-paid 10th hatch pays nothing', () => {
+    const { state, events } = boot(20)
+    events.emit('hatch', { creature: {} } as never) // a Stand egg: stats.hatches stays 20
+    expect(state.daily.stored).toBe(0)
+  })
+  it('the next real 10th hatch still pays', () => {
+    const { state, events } = boot(19)
+    state.stats.hatches = 20
+    events.emit('hatch', { creature: {} } as never)
+    expect(state.daily.stored).toBe(1)
   })
 })

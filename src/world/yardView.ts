@@ -7,6 +7,7 @@ import { RIVALS } from '../data/types'
 import { buildCreature, type CreatureRig } from '../entities/creatureModel'
 import { ShimmerPool } from '../entities/parts/rarity'
 import { buildEgg } from '../entities/eggModel'
+import { PRISM_AFTER, PRISM_PRE, PRISM_SKIP_AFTER, prismCalm, prismGlow, prismSpots } from '../render/prism'
 import type { Ctx, System } from '../game/context'
 import { YARDS, insideYard } from '../game/layout'
 import { addOutline, blobShadow, flat, toon } from '../render/toon'
@@ -188,8 +189,10 @@ interface Ceremony {
   pop: Pet | null
   shells: Shell[]
   egg: EggData
-  /** 0 common, 1 uncommon, 2 rare, 3 epic / golden / any mutation */
+  /** 0 common, 1 uncommon, 2 rare, 3 epic / golden / any mutation, 4 prism */
   tier: number
+  /** prism only: a tap asked to jump straight to the reveal */
+  skip: boolean
   tint: string
   focus: THREE.Vector3
   glow: number
@@ -203,7 +206,11 @@ const PRE = 0.8
 /** four wobbles: start and duration in seconds, the period shrinks 120 -> 60 ms */
 const WOBBLES: readonly (readonly [number, number])[] = [[0, 0.12], [0.26, 0.1], [0.46, 0.08], [0.62, 0.06]]
 const TINTS: Record<string, string> = { common: '#fff2a8', uncommon: '#8dffb0', rare: '#7cc4ff', epic: '#d08cff' }
-const tierOf = (e: EggData) => (e.mutation !== 'plain' || e.rarity === 'epic' ? 3 : e.rarity === 'rare' ? 2 : e.rarity === 'uncommon' ? 1 : 0)
+const tierOf = (e: EggData) => (e.mutation === 'prism' ? 4 : e.mutation !== 'plain' || e.rarity === 'epic' ? 3 : e.rarity === 'rare' ? 2 : e.rarity === 'uncommon' ? 1 : 0)
+const PRISM_TINT = '#ff9be8'
+/** one rainbow beam over each prism creature, all in one instanced draw */
+const BEAM_MAX = 8
+const BEAM_H = 26
 
 interface Slot {
   i: number
@@ -608,6 +615,56 @@ export function createYardView(ctx: Ctx, home: Home): System {
   )
   lightShaft.visible = false
   root.add(flash, lightShaft)
+  // prism ceremony: a soft wash over the whole view (the camera rarely sees sky, so the light itself changes colour) and a tall column
+  const tintGeo = new THREE.SphereGeometry(150, 16, 8)
+  const tc = new THREE.Color()
+  const tcTop = new THREE.Color('#a99bff')
+  const tintCols: number[] = []
+  const tp = tintGeo.attributes.position
+  for (let i = 0; i < tp.count; i++) { tc.set('#ffb0e6').lerp(tcTop, clamp01(tp.getY(i) / 120)); tintCols.push(tc.r, tc.g, tc.b) }
+  tintGeo.setAttribute('color', new THREE.Float32BufferAttribute(tintCols, 3))
+  const skyTint = new THREE.Mesh(tintGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false }))
+  skyTint.renderOrder = -50
+  skyTint.frustumCulled = false
+  skyTint.visible = false
+  root.add(skyTint)
+  /** 0..1, set each frame by a running prism ceremony */
+  let prismK = 0
+
+  const beamGeo = new THREE.CylinderGeometry(0.08, 0.12, BEAM_H, 6, 16, true)
+  const bp = beamGeo.attributes.position
+  const beamCols: number[] = []
+  for (let i = 0; i < bp.count; i++) {
+    const h = bp.getY(i) / BEAM_H + 0.5
+    const fade = Math.min(1, h / 0.05) * (1 - h) ** 1.4
+    tc.setHSL((h * 4) % 1, 0.9, 0.5).multiplyScalar(fade)
+    beamCols.push(tc.r, tc.g, tc.b)
+  }
+  beamGeo.setAttribute('color', new THREE.Float32BufferAttribute(beamCols, 3))
+  const beams = new THREE.InstancedMesh(beamGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }), BEAM_MAX)
+  beams.frustumCulled = false
+  beams.renderOrder = 3
+  beams.count = 0
+  beams.visible = false
+  beams.userData.noOutline = true
+  root.add(beams)
+  const beamM = new THREE.Matrix4()
+  const updateBeams = () => {
+    prismSpots.length = 0
+    for (const p of pets.values()) {
+      if (p.inst.mutation !== 'prism' || prismSpots.length >= BEAM_MAX) continue
+      const h = p.holder.position
+      beamM.makeTranslation(h.x, h.y + 1.1 * p.baseScale + BEAM_H / 2, h.z)
+      beams.setMatrixAt(prismSpots.length, beamM)
+      prismSpots.push({ x: h.x, z: h.z })
+    }
+    beams.count = prismSpots.length
+    beams.visible = beams.count > 0 && !ctx.photo.on
+    if (!beams.visible) return
+    beams.instanceMatrix.needsUpdate = true
+    beams.material.opacity = prismCalm.on ? 0.65 : 0.55 + 0.15 * Math.sin(ctx.time * 1.6)
+  }
+
   const fl = { t: 1, dur: 1, s0: 1, s1: 1 }
   let shaftT = 1
   const doFlash = (x: number, y: number, z: number, color: string, dur: number, s0: number, s1: number) => {
@@ -621,6 +678,16 @@ export function createYardView(ctx: Ctx, home: Home): System {
     flash.visible = k < 1
     if (flash.visible) { flash.material.opacity = 1 - k; flash.scale.setScalar(fl.s0 + (fl.s1 - fl.s0) * k) }
     shaftT += dt
+    skyTint.visible = prismK > 0
+    if (prismK > 0) {
+      skyTint.position.copy(ctx.camera.position)
+      skyTint.material.opacity = 0.2 * prismK
+      lightShaft.visible = true
+      lightShaft.material.opacity = 0.4 * prismK
+      lightShaft.material.color.setHSL(prismCalm.on ? 0.88 : (ctx.time * 0.15) % 1, 0.75, 0.6)
+      lightShaft.scale.set(0.5 + 0.5 * prismK, 1.6, 0.5 + 0.5 * prismK)
+      return
+    }
     const sk = shaftT / 0.3
     lightShaft.visible = sk < 1
     if (lightShaft.visible) { lightShaft.material.opacity = 0.4 * (1 - sk); lightShaft.scale.set(1 + sk * 0.3, 1, 1 + sk * 0.3) }
@@ -630,9 +697,23 @@ export function createYardView(ctx: Ctx, home: Home): System {
     const def = CREATURE_BY_ID[egg.creatureId]
     const shells: Shell[] = []
     const tier = tierOf(egg)
-    const tint = egg.mutation === 'golden' ? '#ffd23f' : TINTS[egg.rarity] ?? TINTS.common
-    const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, tier, tint, focus: new THREE.Vector3(slot.x, 0, slot.z), glow: 0, burst2: false, crack: () => {}, cleanup: () => {} }
+    const tint = tier === 4 ? PRISM_TINT : egg.mutation === 'golden' ? '#ffd23f' : TINTS[egg.rarity] ?? TINTS.common
+    const cer: Ceremony = { t: 0, cracked: false, pop: null, shells, egg, tier, tint, skip: false, focus: new THREE.Vector3(slot.x, 0, slot.z), glow: 0, burst2: false, crack: () => {}, cleanup: () => {} }
     slot.cer = cer
+    // prism: the shell shows its colours at last, the column rises, and any tap / key jumps to the reveal
+    const onSkip = (e: Event) => { if (!(e instanceof KeyboardEvent && e.repeat) && cer.t > PRISM_SKIP_AFTER) cer.skip = true }
+    if (tier === 4) {
+      if (slot.egg) {
+        const shown = buildEgg(egg, 1.1, true)
+        shown.position.copy(slot.egg.position)
+        slot.group.remove(slot.egg)
+        slot.group.add(shown)
+        slot.egg = shown
+      }
+      lightShaft.position.set(slot.x, 5.6, slot.z)
+      addEventListener('pointerdown', onSkip, true)
+      addEventListener('keydown', onSkip, true)
+    }
     // bonded creatures come back to their pens to watch
     for (const q of pets.values()) if (q.bonded) { q.recall = 8; q.tx = q.hx; q.tz = q.hz; if (!q.sleeping) q.wait = Math.min(q.wait, 0.2) }
     ctx.events.emit('hatch:begin', { slot: slot.i, rarity: egg.rarity, mutation: egg.mutation })
@@ -665,11 +746,12 @@ export function createYardView(ctx: Ctx, home: Home): System {
         const a = (i / 10) * Math.PI * 2
         ctx.fx.burst('sparkle', tmp.set(slot.x + Math.cos(a) * 1.1, 0.8, slot.z + Math.sin(a) * 1.1), 2)
       }
-      if (tier === 2) { lightShaft.position.set(slot.x, 3.5, slot.z); shaftT = 0 }
-      if (tier === 3) {
-        ctx.cam.slowmo(700, 0.3)
-        doFlash(slot.x, 0.9, slot.z, tint, 0.45, 3, 20)
+      if (tier === 2) { lightShaft.position.set(slot.x, 3.5, slot.z); lightShaft.material.color.set('#fff6c0'); shaftT = 0 }
+      if (tier >= 3) {
+        if (!cer.skip) ctx.cam.slowmo(tier === 4 ? 1100 : 700, tier === 4 ? 0.25 : 0.3)
+        doFlash(slot.x, 0.9, slot.z, tint, tier === 4 ? 0.8 : 0.45, 3, tier === 4 ? 30 : 20)
       }
+      if (tier === 4) ctx.fx.burst('stars', tmp.set(slot.x, 1.2, slot.z), 14)
       if (def) cer.pop = makePet(root, shimmers, { uid: 'hatching', mutation: egg.mutation }, def, slot.x, slot.z, 0, { earn: false, instant: true, sx: slot.x, sz: slot.z })
       if (cer.pop) {
         cer.pop.rig.setMood('happy')
@@ -678,6 +760,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       }
     }
     cer.cleanup = (hatch = true) => {
+      removeEventListener('pointerdown', onSkip, true)
+      removeEventListener('keydown', onSkip, true)
       for (const s of shells) { root.remove(s.mesh); s.mesh.geometry.dispose() }
       if (cer.pop) drop(cer.pop)
       slot.cer = null
@@ -694,16 +778,25 @@ export function createYardView(ctx: Ctx, home: Home): System {
 
   const updateCeremony = (slot: Slot, dt: number) => {
     const cer = slot.cer!
+    if (cer.skip) {
+      if (!cer.cracked) cer.crack()
+      cer.cleanup()
+      return
+    }
     cer.t += dt
     ctx.cam.focus(cer.focus, 0.6)
     ctx.cam.dolly(0.25)
+    const pre = cer.tier === 4 ? PRISM_PRE : PRE
+    if (cer.tier === 4) prismK = prismGlow(cer.t)
     if (!cer.cracked) {
-      if (cer.t >= PRE) cer.crack()
+      if (cer.t >= pre) cer.crack()
       else if (slot.egg) {
-        const k = cer.t / PRE
+        const k = cer.t / pre
+        // the four wobbles stretch over a longer build-up
+        const wt = cer.t * (PRE / pre)
         let ang = 0
         WOBBLES.forEach(([st, dur], i) => {
-          const w = (cer.t - st) / dur
+          const w = (wt - st) / dur
           if (w >= 0 && w < 1) ang = Math.sin(w * Math.PI * 2) * (0.16 + i * 0.07)
         })
         slot.egg.position.y = 0.48
@@ -715,14 +808,15 @@ export function createYardView(ctx: Ctx, home: Home): System {
         cer.glow += ((k >= 0.7 ? 1 : k >= 0.4 ? 0.5 : 0) - cer.glow) * Math.min(1, dt * 18)
         const g = slot.glow
         g.visible = true
-        g.material.color.set(cer.tint)
+        if (cer.tier === 4 && !prismCalm.on) g.material.color.setHSL((cer.t * 0.4) % 1, 0.9, 0.72)
+        else g.material.color.set(cer.tint)
         g.material.opacity = 0.3 + cer.glow * 0.7
         g.scale.setScalar(2.4 + cer.glow * 1.2)
       }
       return
     }
-    const u = cer.t - PRE
-    const end = cer.tier === 3 ? 1.6 : 0.6
+    const u = cer.t - pre
+    const end = cer.tier === 4 ? PRISM_AFTER : cer.tier === 3 ? 1.6 : 0.6
     slot.glow.visible = false
     if (cer.tier === 2 && !cer.burst2 && u >= 0.38) {
       cer.burst2 = true
@@ -741,7 +835,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
     if (p) {
       let y = 0
       let sy = 1
-      if (cer.tier === 3) {
+      if (cer.tier >= 3) {
         // three squash-bounces, each lower than the last, then settle
         const n = Math.min(2, Math.floor(u / 0.45))
         const k = u < 1.35 ? (u - n * 0.45) / 0.45 : 0
@@ -1071,6 +1165,8 @@ export function createYardView(ctx: Ctx, home: Home): System {
       const incNext = Y.incubators[count]
       if (incNext) incTag.show(home.upgradeCost('nursery'), incNext.x, incNext.z)
       else incTag.spr.visible = false
+      prismCalm.on = state.settings.reduceMotion
+      prismK = 0
       for (const s of slots) slotUpdate(s, dt, now, s.i < count)
 
       // creatures
@@ -1117,6 +1213,7 @@ export function createYardView(ctx: Ctx, home: Home): System {
         for (const s of slots) s.label.visible = s.ring.visible = s.sale.visible = false
       }
       decor.update(dt, photo)
+      updateBeams()
       stepFx(dt)
       updateBubbles(dt, photo)
       shadows.instanceMatrix.needsUpdate = true

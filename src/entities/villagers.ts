@@ -5,12 +5,14 @@ import { SYS } from '../data/text'
 import type { ProjectId } from '../data/types'
 import type { Ctx, FxKind, System } from '../game/context'
 import { VILLAGE_PROPS } from '../world/structures'
+import { YARDS } from '../game/layout'
 import { turnToward, yawOf } from './aiCore'
 import { buildKeeper, VILLAGER_STYLES, type KeeperRig, type KeeperTell } from './keeperModel'
 
 const TALK_RANGE = 2.2
 const SHOW_RANGE = 55 // beyond this the rig is hidden and not animated (keeps draw calls down)
 const FACE_HOLD = 4 // seconds the villager keeps looking at you after talking
+const PRISM_LOOK = 8 // seconds the plaza stares at the yard after a prism hatch
 
 interface Def {
   id: keyof typeof VILLAGER_STYLES
@@ -51,12 +53,21 @@ export function createVillagers(ctx: Ctx): System {
 
   // the player's last hatch, for the barks
   let hatch: { rare: boolean; name: string; at: number } | null = null
+  // a prism hatch: everyone turns to the yard, and the next villager you talk to mentions it (once)
+  let prism: { name: string; at: number } | null = null
+  let prismToTell = false
   events.on('hatch', ({ creature }) => {
     const d = CREATURE_BY_ID[creature.defId]
-    hatch = { rare: d?.rarity === 'rare' || d?.rarity === 'epic' || creature.mutation === 'golden' || creature.mutation === 'starry', name: d?.name ?? '', at: ctx.time }
+    hatch = { rare: d?.rarity === 'rare' || d?.rarity === 'epic' || creature.mutation === 'golden' || creature.mutation === 'starry' || creature.mutation === 'prism', name: d?.name ?? '', at: ctx.time }
+    if (creature.mutation === 'prism') { prism = { name: creature.nick ?? d?.name ?? '', at: ctx.time }; prismToTell = true }
   })
+  const yard = YARDS.player.rect
 
   const bark = (v: V): string => {
+    if (prismToTell && prism) {
+      prismToTell = false
+      return (v.last = rng.pick(SYS.prismVillage[v.def.id]).replace('{c}', prism.name))
+    }
     const b = SYS.villagers[v.def.id]
     const pool = [...b.phase[ctx.day.phase]]
     if (hatch && ctx.time - hatch.at < 240) pool.push(...(hatch.rare ? b.hatch.rare : b.hatch.plain).map((l) => l.replace('{c}', hatch!.name)))
@@ -94,7 +105,7 @@ export function createVillagers(ctx: Ctx): System {
         v.root.visible = near
         if (!near) continue
         v.faceT = Math.max(0, v.faceT - dt)
-        const want = v.faceT > 0 ? yawOf(p.x - v.def.x, p.z - v.def.z) : v.def.yaw
+        const want = v.faceT > 0 ? yawOf(p.x - v.def.x, p.z - v.def.z) : prism && ctx.time - prism.at < PRISM_LOOK ? yawOf(yard.x - v.def.x, yard.z - v.def.z) : v.def.yaw
         v.yaw = turnToward(v.yaw, want, 4 * dt)
         v.root.rotation.y = v.yaw
         v.rig.update(dt, { speed: 0, running: false, carrying: false, stunned: false, hidden: false })

@@ -3,8 +3,8 @@ import { Rng } from '../src/core/rng'
 import { BIOME_DEFS, CREATURE_BY_ID, CREATURES } from '../src/data/creatures'
 import { BIOMES, RARITIES } from '../src/data/types'
 import { RIVAL_STORY } from '../src/data/text'
-import { freshState } from '../src/game/state'
-import { activeEpic, applyDareWin, DARE_BIOME, rollEgg, rollMutation, rollQuirk, rollRarity } from '../src/systems/eggs'
+import { freshState, migrate } from '../src/game/state'
+import { activeEpic, applyDareWin, DARE_BIOME, nestEgg, nestKey, nestRng, nestRollKey, rollEgg, rollMutation, rollQuirk, rollRarity, seededNestEgg, takeNestRoll } from '../src/systems/eggs'
 
 const N = 20000
 
@@ -124,5 +124,66 @@ describe('egg quirks', () => {
       expect(rollQuirk(rng, epic)).toBeUndefined()
       expect(rollQuirk(rng, ribbon)).toBeUndefined()
     }
+  })
+})
+
+describe('prism', () => {
+  it('rolls about 1 in 250 only when asked (wild nest eggs), never on epics', () => {
+    const rng = new Rng(9)
+    let n = 0
+    for (let i = 0; i < 100000; i++) if (rollMutation(rng, 'day', 1, 1, true) === 'prism') n++
+    expect(n / 100000).toBeGreaterThan(0.003)
+    expect(n / 100000).toBeLessThan(0.005)
+    for (let i = 0; i < 20000; i++) expect(rollMutation(rng, 'day')).not.toBe('prism')
+    for (let i = 0; i < 20000; i++) {
+      const e = rollEgg(rng, 'woods', 'night', 'x', 1, 1, true, true)
+      if (e.rarity === 'epic') expect(e.mutation).not.toBe('prism')
+    }
+  })
+})
+
+describe('nest rolls survive a reload', () => {
+  const T = 1_700_000_000_000
+  const load = (json: string) => migrate(JSON.parse(json), T + 1000)
+  const strip = ({ id: _id, ...rest }: ReturnType<typeof nestEgg>) => rest
+  it('two loads of the same save roll identical nest eggs', () => {
+    const saved = freshState(T)
+    saved.counters[nestKey('meadow')] = 7
+    const json = JSON.stringify(saved)
+    const a = load(json)
+    const b = load(json)
+    for (const biome of BIOMES) {
+      for (let n = 0; n < 40; n++) {
+        const ea = nestEgg(nestRng(a.created, biome, n), a, biome, 'day', false, true)
+        const eb = nestEgg(nestRng(b.created, biome, n), b, biome, 'day', false, true)
+        expect(strip(ea)).toEqual(strip(eb))
+      }
+    }
+    expect(a.counters[nestKey('meadow')]).toBe(7)
+  })
+  it('an untaken roll keeps the phase and festival it first spawned under, so reloading later rerolls nothing', () => {
+    const saved = freshState(T)
+    const first = [...BIOMES].flatMap((b) => Array.from({ length: 200 }, (_, n) => strip(seededNestEgg(saved, b, n, 'night', true))))
+    const later = load(JSON.stringify(saved))
+    for (const phase of ['dawn', 'day', 'dusk'] as const) {
+      expect([...BIOMES].flatMap((b) => Array.from({ length: 200 }, (_, n) => strip(seededNestEgg(later, b, n, phase, false))))).toEqual(first)
+    }
+  })
+  it('taking a roll forgets the phase of every roll up to it', () => {
+    const s = freshState(T)
+    for (let n = 0; n < 4; n++) seededNestEgg(s, 'woods', n, 'day', false)
+    takeNestRoll(s, 'woods', 2)
+    expect([0, 1, 2, 3].map((n) => nestRollKey('woods', n) in s.counters)).toEqual([false, false, false, true])
+  })
+  it('taking a roll moves the nest past it for good; prism shows up in the stream', () => {
+    const s = freshState(T)
+    takeNestRoll(s, 'marsh', 1)
+    expect(s.counters[nestKey('marsh')]).toBe(2)
+    takeNestRoll(s, 'marsh', 0) // an older roll never moves it back
+    expect(s.counters[nestKey('marsh')]).toBe(2)
+    let prism = 0
+    for (let n = 0; n < 20000; n++) if (nestEgg(nestRng(s.created, 'meadow', n), s, 'meadow', 'day', false, true).mutation === 'prism') prism++
+    expect(prism).toBeGreaterThan(40)
+    expect(prism).toBeLessThan(130)
   })
 })

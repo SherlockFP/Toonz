@@ -1,7 +1,7 @@
 // English copy. Speech lines stay <= 60 characters. text.ts picks the language.
 import type { DayPhase, RequestKind, RivalId } from './types'
 
-export type RivalLineKey = 'greet' | 'grab' | 'tagged' | 'tagYou' | 'tagWarn' | 'caught' | 'bank' | 'idle' | 'dare'
+export type RivalLineKey = 'greet' | 'grab' | 'tagged' | 'tagYou' | 'tagWarn' | 'caught' | 'bank' | 'idle' | 'dare' | 'prismSeen'
 export type GuardianLineKey = 'notice' | 'chase' | 'lost' | 'catch' | 'nap' | 'shoo' | 'berry'
 
 export const RIVAL_INFO: Record<RivalId, { name: string; blurb: string; habit: string }> = {
@@ -93,6 +93,10 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Beat me once and I will whistle your name.',
       'Dare you to go the short way. Past the big one.',
     ],
+    prismSeen: [
+      'Was that a prism? Grandma never got a prism!',
+      'Okay. That one I am telling everyone about.',
+    ],
   },
   bram: {
     greet: [
@@ -176,6 +180,10 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'I dare myself. You can watch.',
       'Ready? Sorry. Go. Sorry.',
     ],
+    prismSeen: [
+      'I saw the colours from here. I sat down. Sorry.',
+      'A prism. I measured the beam. It is very tall.',
+    ],
   },
   nell: {
     greet: [
@@ -258,6 +266,10 @@ export const RIVAL_LINES: Record<RivalId, Record<RivalLineKey, string[]>> = {
       'Go ahead and run. I have all day. And a notebook.',
       'Scores are not even. Fix that.',
       'One more race. For the record.',
+    ],
+    prismSeen: [
+      'Prism. Noted. Page forty, underlined twice.',
+      'I wrote down the time. And the colours. All of them.',
     ],
   },
 }
@@ -571,6 +583,31 @@ export interface SysText {
   runaway: (biome: string) => string
   epicFirst: (name: string) => string
   homeSweet: string
+  /** rival time trials (src/systems/trials.ts); cover = remark when you hid on the way, lost = Bram when nobody was beaten */
+  trials: {
+    start: (biome: string, bram: string, tansy: string, nell: string) => string
+    time: (ms: number) => string
+    result: (time: string, best: boolean) => string
+    caught: string
+    retry: string
+    noEgg: string
+    cover: Record<'meadow' | 'marsh' | 'woods' | 'bluffs', string>
+    chased: Record<RivalId, string>
+    dash: Record<RivalId, string>
+    clean: Record<RivalId, string>
+    lost: (time: string) => string
+    colour: Record<'meadow' | 'marsh' | 'woods' | 'bluffs', string>
+  }
+  /** Egg Stand in the plaza (src/systems/stand.ts) */
+  stand: {
+    title: string
+    sub: string
+    closed: string
+    empty: string
+    fresh: string
+    note: string
+    bought: (name: string) => string
+  }
   daily: {
     title: string
     sub: string
@@ -600,8 +637,12 @@ export interface SysText {
   /** milestone labels by id (epic ones come from milestoneEpic) */
   milestones: Record<string, string>
   milestoneEpic: (name: string) => string
+  /** prism mutation: milestone label, stamp label, wardrobe unlock toast */
+  prism: { milestone: string; stamp: string; unlock: string }
   milestoneToast: (label: string) => string
   villagers: Record<string, VillagerBarks>
+  /** said once, by the next villager you talk to, after a prism hatch ({c} = creature name) */
+  prismVillage: Record<string, [string, string]>
   /** Migration rank flex: laurel + plaza statues */
   rank: {
     chip: (n: number) => string
@@ -647,13 +688,53 @@ export const SYS: SysText = {
     hushwing: 'Three in a row. Hushwing did not hear a thing. Again.',
     grumbleram: 'Three in a row. Grumbleram is stamping at the wrong patch of grass.',
   },
-  mutation: { plain: 'Plain', dewy: 'Dewy', mossy: 'Mossy', starry: 'Starry', golden: 'Golden' },
+  mutation: { plain: 'Plain', dewy: 'Dewy', mossy: 'Mossy', starry: 'Starry', golden: 'Golden', prism: 'Prism' },
   projectDone: (name) => `${name}: done!`,
   requestDone: (by) => `${by} is happy: request done!`,
   dareToast: (who, biome) => `${who} dares you: the ribbon egg in ${biome}.`,
   runaway: (biome) => `A runaway golden egg is hopping around ${biome}!`,
   epicFirst: (name) => `A ${name}. Fennel says he has only ever seen a drawing of one.`,
   homeSweet: 'Home sweet yard',
+  trials: {
+    start: (biome, bram, tansy, nell) => `${biome} trial. Bring the flagged egg to your mat. Bram ${bram}, Tansy ${tansy}, Nell ${nell}.`,
+    time: (ms) => `${(ms / 1000).toFixed(1)} s`,
+    result: (time, best) => (best ? `${time}. New personal best.` : `${time}.`),
+    caught: 'Caught. No harm done. The flag is still there; try again.',
+    retry: 'The flagged egg went somewhere else. Try again from the flag.',
+    noEgg: 'The nest is empty right now. Give it a minute.',
+    cover: {
+      meadow: 'You went through the reeds? Of course you did.',
+      marsh: 'Through the reeds again. You smell like pond.',
+      woods: 'The fern trail. Hushwing never even looked up.',
+      bluffs: 'You hid in the long grass? On a cliff?',
+    },
+    chased: {
+      tansy: 'You had a guardian on your heels and still won. Rude.',
+      bram: 'It chased you the whole way? I would have sat down.',
+      nell: 'Chased and still ahead of me. I am writing that down.',
+    },
+    dash: {
+      tansy: 'You sprinted. I saw the dust. It still counts.',
+      bram: 'That last burst. My legs hurt just watching.',
+      nell: 'Good sprint. I am adding it to my notes.',
+    },
+    clean: {
+      tansy: 'Straight there and back. Not even a whistle.',
+      bram: 'You just ran in a line. Why did that work?',
+      nell: 'Straight run, no cover. I will need a new plan.',
+    },
+    lost: (time) => `Mine was ${time}. And I took the wide path.`,
+    colour: { meadow: 'Clover pink', marsh: 'Reed green', woods: 'Lantern-path blue', bluffs: 'Cliff clay' },
+  },
+  stand: {
+    title: 'Egg Stand',
+    sub: 'Two eggs on the counter. Bring a wild egg home and another one turns up.',
+    closed: 'The stand opens once the boardwalk is mended. The eggs are coming by ferry.',
+    empty: 'Sold out. Bank a wild egg and the stand gets another.',
+    fresh: 'Not in your Book yet',
+    note: 'Bought eggs hatch like any other, but they do not count toward village projects or wild-run goals.',
+    bought: (name) => `A ${name} egg, wrapped in a napkin. It goes to a free incubator, or waits in your basket.`,
+  },
   daily: {
     title: "Today's basket",
     sub: 'Take one. Nothing in here expires.',
@@ -712,6 +793,11 @@ export const SYS: SysText = {
     dare1: 'Won a dare', dare5: 'Won 5 dares',
   },
   milestoneEpic: (name) => `Met ${name}`,
+  prism: {
+    milestone: 'One in a few hundred: a prism egg',
+    stamp: 'First prism hatch',
+    unlock: 'Prism beanie colour',
+  },
   milestoneToast: (label) => `Milestone: ${label}`,
   rank: {
     chip: (n) => `Season ${n} keeper`,
@@ -792,6 +878,13 @@ export const SYS: SysText = {
     costs: (name, n) => `${name} costs ${n} coins.`,
     bought: (name, n) => `Bought ${name} for ${n} coins.`,
     unlocked: (name) => `New for the lawn: ${name}`,
+  },
+  prismVillage: {
+    hollis: ['Saw a light over your yard.\nI put the spoon down for it.', 'That {c} came out in colours.\nI checked my glasses twice.'],
+    wren: ['A stripe of colours over your\nyard. I wrote the time down.', 'The boat saw it too. It has\nnot stopped talking about it.'],
+    pim: ['A prism hatch. I am adding a\nnew page to the minutes.', 'I nearly rang the bell for\nthat {c}. It is not hung yet.'],
+    dottie: ['Your yard went all colours and\nmy dough rose early. Coincidence.', 'A {c} in every colour. I am\nnot naming a loaf. I might.'],
+    marlow: ['Colours over your lawn. Nobody\nhas ever lost one of those.', 'If that {c} gets lost, it will\nnot be in my crate. I checked.'],
   },
   pets: {
     giftCoins: (name, n) => `${name} found ${n} coins in the hedge and brought them over.`,

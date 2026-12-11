@@ -1,7 +1,7 @@
 // Egg system: nests that refill, carrying, tagging, loose eggs rolling home, banking, runaway golden eggs.
 import { FEATHER, QUIRK, UNSEEN, unseenBonus } from './home'
 import * as THREE from 'three'
-import { uid, type Rng } from '../core/rng'
+import { Rng, uid } from '../core/rng'
 import { BIOME_DEFS, CREATURES, MUTATION_DEFS } from '../data/creatures'
 import { MOVE } from '../data/economy'
 import { RIVAL_INFO, RIVAL_STORY, SYS } from '../data/text'
@@ -11,6 +11,7 @@ import { buildEgg } from '../entities/eggModel'
 import { createJuice } from '../render/fx'
 import type { Ctx, Keeper, System } from '../game/context'
 import type { GameState } from '../game/state'
+import { DAY_PHASES } from './day'
 import { createFestival, FESTIVAL_REFILL_MULT, FESTIVAL_STARRY_MULT } from './festival'
 import { BIOME_GATE, BIOME_LAYOUT, moveWithin, onMat, walkable, YARDS } from '../game/layout'
 
@@ -75,8 +76,9 @@ export function rollCreatureId(rng: Rng, biome: BiomeId, rarity: Rarity): string
   return rng.pick(pool.length ? pool : CREATURES.filter((c) => c.biome === biome)).id
 }
 
-/** Golden is phase independent; otherwise the mutation tied to the current phase gets its chance. */
-export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1, starryMult = 1): MutationId {
+/** Prism (wild nest eggs only) goes first, golden is phase independent; otherwise the mutation tied to the current phase gets its chance. */
+export function rollMutation(rng: Rng, phase: DayPhase, goldenMult = 1, starryMult = 1, prism = false): MutationId {
+  if (prism && rng.chance(MUTATION_DEFS.prism.chance)) return 'prism'
   if (rng.chance(MUTATION_DEFS.golden.chance * goldenMult)) return 'golden'
   for (const m of Object.values(MUTATION_DEFS)) if (m.phase === phase && rng.chance(m.chance * (m.id === 'starry' ? starryMult : 1))) return m.id
   return 'plain'
@@ -101,11 +103,40 @@ export function activeEpic(biome: BiomeId, phase: DayPhase, festival: boolean): 
   return (c.only.phase !== undefined && c.only.phase === phase) || (c.only.festival === true && festival) ? c.id : null
 }
 
-export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1, starryMult = 1, festival = false): EggData {
+/** prism: this is a wild nest egg (never an epic) */
+export function rollEgg(rng: Rng, biome: BiomeId, phase: DayPhase, id = uid('egg'), goldenMult = 1, starryMult = 1, festival = false, prism = false): EggData {
   const epic = activeEpic(biome, phase, festival)
   if (epic && rng.chance(EPIC_CHANCE)) return { id, creatureId: epic, biome, rarity: 'epic', mutation: rollMutation(rng, phase, goldenMult, starryMult) }
   const rarity = rollRarity(rng, biome)
-  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase, goldenMult, starryMult) }
+  return { id, creatureId: rollCreatureId(rng, biome, rarity), biome, rarity, mutation: rollMutation(rng, phase, goldenMult, starryMult, prism) }
+}
+
+/** A nest's n-th egg rolls from a seed fixed by the save, so reloading cannot reroll a nest (or farm prism). */
+export const nestRng = (created: number, biome: BiomeId, n: number): Rng =>
+  new Rng(((created % 4294967296) ^ Math.imul(BIOMES.indexOf(biome) + 1, 0x85ebca6b) ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0)
+
+/** nest egg with its quirk; wild = may be prism (dare eggs pass false) */
+export function nestEgg(rng: Rng, s: GameState, biome: BiomeId, phase: DayPhase, festival: boolean, wild: boolean): EggData {
+  const egg = rollEgg(rng, biome, phase, undefined, s.feathers >= FEATHER.goldenAt ? 2 : 1, festival ? FESTIVAL_STARRY_MULT : 1, festival, wild)
+  const q = rollQuirk(rng, egg)
+  if (q) egg.quirk = q
+  return egg
+}
+
+/** counters['nest:<biome>'] = first nest roll not yet taken; a reload refills the nest from there */
+export const nestKey = (biome: BiomeId) => `nest:${biome}`
+/** counters['nestRoll:<biome>:<n>'] = phase index * 2 + festival, as roll n first saw them; kept until the roll is taken */
+export const nestRollKey = (biome: BiomeId, n: number) => `nestRoll:${biome}:${n}`
+export function takeNestRoll(s: GameState, biome: BiomeId, n: number) {
+  const from = s.counters[nestKey(biome)] ?? 0
+  for (let k = from; k <= n; k++) delete s.counters[nestRollKey(biome, k)]
+  s.counters[nestKey(biome)] = Math.max(from, n + 1)
+}
+
+/** Nest roll n with the phase and festival it first spawned under, so a reload in another phase rolls the same egg. */
+export function seededNestEgg(s: GameState, biome: BiomeId, n: number, phase: DayPhase, festival: boolean): EggData {
+  const v = (s.counters[nestRollKey(biome, n)] ??= Math.max(0, DAY_PHASES.findIndex((p) => p.phase === phase)) * 2 + (festival ? 1 : 0))
+  return nestEgg(nestRng(s.created, biome, n), s, biome, DAY_PHASES[v >> 1]?.phase ?? phase, (v & 1) === 1, true)
 }
 
 // ---------------------------------------------------------------- runtime
@@ -131,6 +162,8 @@ interface Rec {
   fl: Flight | null
   /** grab juice: the egg arcs from the nest to the keeper's hands before the rig takes it */
   arc: { t: number; from: THREE.Vector3; k: Keeper } | null
+  /** seeded nest roll number (-1 = forced / not from the nest stream) */
+  seq: number
 }
 /** banked egg hopping to its incubator (visual only; the rec is already gone) */
 interface Hop { mesh: THREE.Group; from: THREE.Vector3; to: THREE.Vector3; t: number }
@@ -138,7 +171,7 @@ const RIM = 3 // plain eggs sit on the rim (slots 0-2); a heavy egg takes the ce
 const CENTRE = 3
 const ARC_S = 0.25
 const HOP_S = 0.9
-interface NestRt { info: NestInfo; slots: (string | null)[]; spots: THREE.Vector3[]; timer: number }
+interface NestRt { info: NestInfo; slots: (string | null)[]; spots: THREE.Vector3[]; timer: number; next: number }
 
 function ribbonDecor(colour: number): THREE.Group {
   const g = new THREE.Group()
@@ -172,7 +205,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       return new THREE.Vector3(pos.x + Math.cos(a) * 0.55, 0.1, pos.z + Math.sin(a) * 0.55)
     })
     spots.push(new THREE.Vector3(pos.x, 0.1, pos.z))
-    return { info: { id: b, biome: b, pos, eggs: [] }, slots: [null, null, null, null], spots, timer: rng.range(18, 30) }
+    return { info: { id: b, biome: b, pos, eggs: [] }, slots: [null, null, null, null], spots, timer: rng.range(18, 30), next: ctx.state.counters[nestKey(b)] ?? 0 }
   })
   const nestById = (id: string) => nests.find((n) => n.info.id === id)
   let guardianSpots: THREE.Vector3[] = []
@@ -190,18 +223,12 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     const mesh = buildEgg(egg, 1.1)
     mesh.position.copy(at)
     scene.add(mesh)
-    const rec: Rec = { egg, mesh, state, nestId, slot, phase: rng.range(0, 6.28), pop: 0, squash: 0, loose: null, run: null, fl: null, arc: null }
+    const rec: Rec = { egg, mesh, state, nestId, slot, phase: rng.range(0, 6.28), pop: 0, squash: 0, loose: null, run: null, fl: null, arc: null, seq: -1 }
     recs.set(egg.id, rec)
     return rec
   }
 
   const festival = createFestival(ctx)
-  const rollNestEgg = (biome: BiomeId) => {
-    const egg = rollEgg(rng, biome, ctx.day.phase, undefined, ctx.state.feathers >= FEATHER.goldenAt ? 2 : 1, festival.on ? FESTIVAL_STARRY_MULT : 1, festival.on)
-    const q = rollQuirk(rng, egg)
-    if (q) egg.quirk = q
-    return egg
-  }
 
   /** a free rim slot, or -1 when the nest already holds 3 eggs (the centre counts) */
   const freeSlot = (n: NestRt) => (n.slots.filter(Boolean).length >= RIM ? -1 : n.slots.indexOf(null))
@@ -209,14 +236,15 @@ export function createEggSystem(ctx: Ctx): EggSystem {
   const spawnInNest = (n: NestRt, forced?: EggData, slot = freeSlot(n)) => {
     let i = slot
     if (i < 0) return
-    const egg = forced ?? rollNestEgg(n.info.biome)
+    const seq = forced ? -1 : n.next++
+    const egg = forced ?? seededNestEgg(ctx.state, n.info.biome, seq, ctx.day.phase, festival.on)
     if (!forced && egg.quirk === 'heavy') {
       if (n.slots[CENTRE] === null) i = CENTRE // the jackpot sits in the middle, next to the guardian's nap
       else delete egg.quirk
     }
     n.slots[i] = egg.id
     n.info.eggs.push(egg)
-    mk(egg, 'nest', n.info.id, i, n.spots[i])
+    mk(egg, 'nest', n.info.id, i, n.spots[i]).seq = seq
     ctx.fx.burst('sparkle', n.spots[i], 3)
   }
   for (const n of nests) {
@@ -309,7 +337,7 @@ export function createEggSystem(ctx: Ctx): EggSystem {
       n.info.eggs.splice(n.info.eggs.indexOf(old.egg), 1)
       vanish(old)
     }
-    const egg = rollNestEgg(n.info.biome)
+    const egg = nestEgg(rng, ctx.state, n.info.biome, ctx.day.phase, festival.on, false)
     delete egg.quirk
     egg.ribbon = by
     spawnInNest(n, egg, slot)
@@ -398,6 +426,8 @@ export function createEggSystem(ctx: Ctx): EggSystem {
     if (rec.state === 'nest') {
       const n = nestById(rec.nestId)!
       n.info.eggs.splice(n.info.eggs.indexOf(rec.egg), 1)
+      if (rec.seq >= 0) takeNestRoll(ctx.state, n.info.biome, rec.seq)
+      rec.seq = -1
     } else {
       removeLoose(rec)
       if (rec.run) {

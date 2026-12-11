@@ -13,11 +13,13 @@ import { sprintState } from '../entities/player'
 import { topPen } from '../world/statues'
 import { MIGRATE_HATCHES, stampLabel, type Home, type OfflineReport } from '../systems/home'
 import { MILESTONES, createMilestones, milestoneLabel, milestoneProgress } from '../systems/milestones'
+import { trialState } from '../systems/trials'
 import { APP_VERSION, clearSaveBackup, haptic } from '../native'
 import { S } from './i18n'
 import { fmt, initial, rate } from './format'
 import { createQuest, questTarget } from './quest'
 import { createWaveB } from './waveB'
+import { createWaveC } from './waveC'
 import './ui.css'
 
 export interface UI extends System {
@@ -261,6 +263,7 @@ epicChip.hidden = true
   })
   berryBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault()
+    if (trialState.on) { ev.emit('toast', { text: T.trialNoBerries, tone: 'info' }); return } // player.ts: trials run a fixed loadout
     if (st.berries <= 0) return
     ctx.input.trigger('berry')
     berryBtn.classList.remove('press'); void berryBtn.offsetWidth; berryBtn.classList.add('press')
@@ -343,7 +346,7 @@ epicChip.hidden = true
       rankChip.hidden = rankKey < 1
       rankChip.replaceChildren(laurelIcon(rankKey), Text.SYS.rank.chip(rankKey))
     }
-    berryBtn.classList.toggle('off', st.berries <= 0)
+    berryBtn.classList.toggle('off', st.berries <= 0 || trialState.on)
     let holders = 0
     for (const c of st.pens) if ((c.held ?? 0) >= 1) holders++
     collectBtn.hidden = holders < 5 || st.tutorial >= 0
@@ -642,7 +645,7 @@ epicChip.hidden = true
   let wardHint = ''
 
   const TABS: Record<PanelKind, [string, string][]> = {
-    board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop], ['migration', T.migration]],
+    board: [['requests', T.requests], ['projects', T.projects], ['shop', T.shop], ['trials', T.trials], ['migration', T.migration]],
     book: [['book', T.book], ['stamps', T.stamps], ['milestones', T.milestones], ['finds', T.finds], ['yard', T.yard]],
     settings: [],
     wardrobe: [],
@@ -690,7 +693,7 @@ epicChip.hidden = true
     wallet.hidden = kind === 'settings' || kind === 'wardrobe'
     const t = tab[kind]
     const content =
-      kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : t === 'migration' ? viewMigration() : viewShop())
+      kind === 'board' ? (t === 'requests' ? viewRequests() : t === 'projects' ? viewProjects() : t === 'migration' ? viewMigration() : t === 'trials' ? waveC.viewTrials() : viewShop())
       : kind === 'book' ? (t === 'book' ? (bookDetail ? viewDetail(bookDetail) : viewBook()) : t === 'stamps' ? viewStamps() : t === 'milestones' ? viewMilestones() : t === 'finds' ? wave.viewFinds() : viewYard())
       : kind === 'wardrobe' ? viewWardrobe()
       : viewSettings()
@@ -866,13 +869,15 @@ epicChip.hidden = true
   })
 
   // ---- Book
-  const hatched = (id: string) => MUTATIONS.some((m) => (st.book[`${id}:${m}`] ?? 0) > 0)
+  // prism is a flex: it counts as a hatch and gets a stamp once earned, but is never a gap in the 5-variant rows
+  const BOOK_MUTS: readonly MutationId[] = [...MUTATIONS, 'prism']
+  const hatched = (id: string) => BOOK_MUTS.some((m) => (st.book[`${id}:${m}`] ?? 0) > 0)
   function viewBook() {
     const g = h('div', 'grid tiles')
     for (const def of Object.values(CREATURE_BY_ID)) {
       const got = hatched(def.id)
       const hint = !got && def.rarity === 'epic' ? lockHint(def) : ''
-      const t = h('button', `tile${got ? '' : ' dark'}${hint ? ' epic' : ''}`, img(`creatures/${def.id}.webp`, got ? def.name : '?'), !got && h('span', 'q', '?'), (got || hint) && h('span', 'nm', got ? def.name : hint))
+      const t = h('button', `tile${got ? '' : ' dark'}${hint ? ' epic' : ''}${(st.book[`${def.id}:prism`] ?? 0) > 0 ? ' prism' : ''}`, img(`creatures/${def.id}.webp`, got ? def.name : '?'), !got && h('span', 'q', '?'), (got || hint) && h('span', 'nm', got ? def.name : hint))
       t.addEventListener('click', () => goBook(def.id))
       g.append(t)
     }
@@ -888,9 +893,10 @@ epicChip.hidden = true
     const got = hatched(id)
     const por = h('div', `portrait${got ? '' : ' tile dark'}${!got && def.rarity === 'epic' ? ' epic' : ''}`, img(`creatures/${id}.webp`))
     const stamps = h('div', 'stamps')
-    for (const m of MUTATIONS) {
+    for (const m of BOOK_MUTS) {
       const n = st.book[`${id}:${m}`] ?? 0
-      const s = h('div', `mstamp${n ? '' : ' no'}`, n ? MUTATION_DEFS[m].name : '?')
+      if (m === 'prism' && !n) continue
+      const s = h('div', `mstamp${n ? '' : ' no'}${m === 'prism' ? ' prism' : ''}`, n ? MUTATION_DEFS[m].name : '?')
       s.style.setProperty('--tint', MUTATION_DEFS[m].tint)
       stamps.append(s)
     }
@@ -1122,6 +1128,7 @@ epicChip.hidden = true
 
   // ================= event feedback =================
   const GOLD = ['#ffd23f', '#fff3a0', '#ffb300', '#ffffff']
+  const PRISM = ['#ff7ad9', '#ffd23f', '#7ee8a8', '#6cc8ff', '#b48cff', '#ffffff']
   const confetti = (parent: HTMLElement, n = 26, pal: readonly string[] = COLORS, stars = false) => {
     const c = h('div', 'confetti')
     for (let i = 0; i < n; i++) {
@@ -1144,6 +1151,12 @@ epicChip.hidden = true
     h, icon, fmt, root, worldLayer, toScreen, showCard, transient,
     syncModal: (d) => { overlays += d; syncModal() },
     rerender: () => renderPanel(),
+  })
+  const waveC = createWaveC(ctx, {
+    h, icon, fmt, root, worldLayer, toScreen, showCard, transient,
+    syncModal: (d) => { overlays += d; syncModal() },
+    rerender: () => renderPanel(),
+    placeArrow: (el, t) => placeArrow(el, t), berryBtn, top: tc, img, nameTag: (id) => nameTag(id),
   })
 
   // hatch reveal queue
@@ -1171,20 +1184,21 @@ epicChip.hidden = true
     const stage = h('div', 'stage', egg, h('div', 'flash'), h('div', 'portrait', img('creatures/' + def.id + '.webp', def.name)))
     const banner = h('div', 'rv-banner rv-in', mut ? S.up(MUTATION_DEFS[m].name) + '! ' : '', S.up(T.rarity[def.rarity] ?? def.rarity))
     banner.style.setProperty('--b', mut ? tint : (RAR[def.rarity] ?? '#fff'))
-    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', pick(Text.HATCH_LINES)), nameIn, ok)
-    const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : '') + (def.rarity === 'epic' ? ' epic' : ''),
+    const prism = m === 'prism'
+    const text = h('div', 'rv-text', h('h2', 'rv-in', def.name), h('p', 'line rv-in', def.quirk), h('p', 'line small rv-in', prism ? T.prismLine : pick(Text.HATCH_LINES)), nameIn, ok)
+    const card = h('div', 'panel narrow reveal' + (mut ? ' mut' : '') + (m === 'golden' ? ' gold' : '') + (prism ? ' prism' : '') + (def.rarity === 'epic' ? ' epic' : ''),
       h('div', 'rays'), banner, r.first && h('span', 'new rv-in', T.newInBook), h('div', 'rv-main', stage, text))
     card.style.setProperty('--tint', tint)
     // twinkles sit on the edges, clear of the banner and text
-    if (mut || def.rarity === 'epic') TWINKLE.slice(0, m === 'golden' || def.rarity === 'epic' ? 8 : 5).forEach(([x, y], i) => { const t = h('i', 'tw'); t.style.cssText = `left:${x}%;top:${y}%;--d:${i * 0.37}s`; card.append(t) })
+    if (mut || def.rarity === 'epic') TWINKLE.slice(0, m === 'golden' || prism || def.rarity === 'epic' ? 8 : 5).forEach(([x, y], i) => { const t = h('i', 'tw'); t.style.cssText = `left:${x}%;top:${y}%;--d:${i * 0.37}s`; card.append(t) })
     overlays++; syncModal()
     const { close } = showCard(card, () => { overlays--; syncModal(); setTimeout(nextReveal, 200) }, false)
     ok.addEventListener('click', () => { if (nameIn.value.trim()) setNick(c, nameIn.value); close() })
     // wobble -> crack -> flash (1s), then the pop and the bursts
     setTimeout(() => {
-      confetti(stage, def.rarity === 'epic' ? 50 : 34, m === 'golden' || def.rarity === 'epic' ? GOLD : COLORS, mut || def.rarity === 'epic')
-      if (mut) setTimeout(() => confetti(stage, 26, m === 'golden' ? GOLD : [tint, '#ffffff'], true), 380)
-      if (st.settings.haptics) haptic(m === 'golden' ? 'heavy' : 'medium')
+      confetti(stage, def.rarity === 'epic' || prism ? 50 : 34, m === 'golden' || def.rarity === 'epic' ? GOLD : prism ? PRISM : COLORS, mut || def.rarity === 'epic')
+      if (mut) setTimeout(() => confetti(stage, 26, m === 'golden' ? GOLD : prism ? PRISM : [tint, '#ffffff'], true), 380)
+      if (st.settings.haptics) haptic(m === 'golden' || prism ? 'heavy' : 'medium')
     }, 1000)
   }
   ev.on('hatch', (r) => {
@@ -1473,6 +1487,7 @@ epicChip.hidden = true
       updateArrow()
       updateBubbles(dt)
       wave.update(dt)
+      waveC.update(dt)
       if (panel) {
         setText(walletCoins, fmt(st.coins))
         setText(walletBerries, `${st.berries}/${home.berriesMax()}`)
